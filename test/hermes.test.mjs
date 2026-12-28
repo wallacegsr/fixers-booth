@@ -19,4 +19,13 @@ test('a request runs and finishes', async () => {
 test('approval uses the exact request Hermes is waiting on', async () => { await say('please approve'); const h = await me('needs'); assert.deepEqual(h.ask.detail, ['rm -rf build', 'Deletes a folder']); await booth.act({ type: 'approve', id: 'hermes', ask: h.ask.id }); await until(async () => (await last()) === 'Choice was once.', 'the answer'); await me('idle'); });
 test('stop', async () => { await say('wait here'); await me('working'); await booth.act({ type: 'stop', id: 'hermes' }); await me('idle'); assert.equal(await last(), 'Stopped'); });
 test('a failure is shown until it is seen', async () => { await say('break'); const h = await me('error'); assert.equal(h.now, 'The model is not set up'); await booth.act({ type: 'seen', id: 'hermes' }); await me('idle'); });
+test('a restart in the middle of a reply does not lock the conversation', async () => {
+  await say('wait again'); await me('working'); await new Promise((r) => setTimeout(r, 150)); hermes.restart(); await until(async () => /its reply is lost/.test(await last()), 'the explanation'); await me('idle');
+  await say('carry on'); await until(async () => (await last()) === 'All done.', 'the answer'); assert.equal(hermes.calls.findLast((c) => c.path === '/v1/runs').body.session_id, 'booth-old');
+});
+test('a conversation that was already locked is left for a new one, and the request runs once', async () => {
+  hermes.lock('booth-old'); await say('after the lock'); await until(async () => (await last()) === 'All done.', 'the answer'); await me('idle');
+  const sent = hermes.calls.filter((c) => c.path === '/v1/runs' && c.body.input === 'after the lock'); assert.equal(sent.length, 2); assert.equal(sent[0].body.session_id, 'booth-old'); assert.match(sent[1].body.session_id, /^booth-[0-9a-f-]{36}$/);
+  assert.ok(hermes.calls.some((c) => /\/cancel$/.test(c.path))); const lines = (await booth.lines('hermes')).map((l) => l.text); assert.ok(lines.some((l) => /locked that conversation/.test(l))); assert.ok(!lines.some((l) => /unknown_execution/.test(l)));
+});
 test('without OpenCode, starting a job there is refused', async () => { await assert.rejects(booth.act({ type: 'start', repo: 'x', text: 'y' }), /not set up/); });
