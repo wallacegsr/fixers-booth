@@ -36,3 +36,11 @@ test('a conversation that was already locked is left for a new one, and the requ
   assert.ok(hermes.calls.some((c) => /\/cancel$/.test(c.path))); const lines = (await booth.lines('hermes')).map((l) => l.text); assert.ok(lines.some((l) => /locked that conversation/.test(l))); assert.ok(!lines.some((l) => /unknown_execution/.test(l)));
 });
 test('without OpenCode, starting a job there is refused', async () => { await assert.rejects(booth.act({ type: 'start', repo: 'x', text: 'y' }), /not set up/); });
+test('a new conversation, with the button or /new, and other commands stay out of the model', async () => {
+  const runs = () => hermes.calls.filter((c) => c.method === 'POST' && c.path === '/v1/runs').map((c) => c.body); const lines = () => booth.lines('hermes'); const status = async (action) => (await booth.post('/api/act', action)).status;
+  await say('overflow'); await me('error'); assert.match((await lines()).at(-1).text, /press New conversation or send \/new/); const before = runs().at(-1).session_id; const count = runs().length;
+  for (const text of ['/compress', ' /compress focus on code', '/model gemma', '/help']) assert.equal(await status({ type: 'say', id: 'hermes', text, when: 'next' }), 409, text); assert.equal(runs().length, count, 'no command reached the model');
+  await say('/new'); await me('idle'); assert.equal(runs().length, count); assert.deepEqual((await lines()).map((l) => l.kind), ['note']); assert.match((await lines())[0].text, /^New conversation/);
+  await say('/workspace is the folder, list it'); await until(async () => (await lines()).some((l) => l.text === 'All done.'), 'the answer'); const after = runs().at(-1).session_id; assert.notEqual(after, before); assert.match(after, /^booth-/);
+  await say('wait here'); await me('working'); assert.equal(await status({ type: 'new', id: 'hermes' }), 409, 'not in the middle of a reply'); await booth.act({ type: 'stop', id: 'hermes' }); await me('idle'); await booth.act({ type: 'new', id: 'hermes' }); await say('once more'); await until(() => runs().at(-1).input === 'once more', 'the request'); assert.notEqual(runs().at(-1).session_id, after); await me('idle');
+});

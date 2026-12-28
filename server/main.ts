@@ -14,6 +14,7 @@ const board = new Board(store, { hermes, opencode }, config.data);
 /** Everything that starts work goes through the board, so it has a card there. */
 async function act(a: Action | BoardAction): Promise<void> {
   if ('card' in a || a.type === 'card-add' || a.type === 'cards-clear') return board.act(a); if (a.type === 'start') return board.act({ type: 'card-add', text: a.text, repo: a.repo, to: 'opencode' });
+  if (a.type === 'say' && a.id === HERMES && /^\s*\/(new|reset)\s*$/i.test(a.text)) a = { type: 'new', id: HERMES };
   const started = await pick(a.id).act(a); if (started && a.type === 'say') board.attach(a.text, started);
 }
 

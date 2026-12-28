@@ -1,4 +1,5 @@
 // Made-up agents for looking around and for screenshots. Connects to nothing.
+import { NEW } from './hermes.ts';
 import { Refused, type Action, type Ask, type Backend, type FileChange, type Job, type Status, type Store } from './store.ts';
 
 const ANY = ['Reading README.md', 'Searching the code for main', 'Editing src/index.ts', 'Running: npm test', 'Running: git diff --stat'];
@@ -60,10 +61,10 @@ export class Demo implements Backend {
     const s = this.#store.state;
     if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return j.id; }
     if (a.id === 'hermes') {
-      if (a.type === 'stop') { this.#hermes(this.#run, 'stopped', 'Stopped'); return; } if (a.type !== 'say') return; this.#store.line('hermes', 'you', a.text); if (this.#run && a.when === 'now') { this.#store.changed(); return; }
+      if (a.type === 'stop') { this.#hermes(this.#run, 'stopped', 'Stopped'); return; } if (a.type === 'new') { if (this.#run) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); this.#store.restart('hermes', NEW); return; } if (a.type !== 'say') return; this.#store.line('hermes', 'you', a.text); if (this.#run && a.when === 'now') { this.#store.changed(); return; }
       this.#hermes(this.#run, 'done', 'This is the demo, so nothing was sent.'); const run = `run_demo${++this.#n}`; this.#run = run; Object.assign(s.hermes, { status: 'working', now: 'Thinking' }); this.#tool('hermes', 'Using terminal: git log --oneline -5'); this.#store.onRun(run, 'working', ''); setTimeout(() => this.#hermes(run, 'done', 'This is the demo, so nothing was sent.'), 8000); this.#store.changed(); return run;
     }
-    const j = s.jobs.find((x) => x.id === a.id); if (!j) throw new Refused('That job is no longer there.');
+    const j = s.jobs.find((x) => x.id === a.id); if (!j || a.type === 'new') throw new Refused('That job is no longer there.');
     if (a.type === 'say') { this.#store.line(j.id, 'you', a.text); if (j.status !== 'working' && j.status !== 'paused') this.#set(j, 'working'); }
     else if (a.type === 'seen') { j.seen = true; if (j.status === 'done' || j.status === 'error') j.status = 'idle'; } else { this.#store.line(j.id, 'note', { pause: 'Paused by you', resume: 'Resumed by you', stop: 'Stopped', approve: 'Approved', deny: 'Denied', reply: 'Answered' }[a.type]); this.#set(j, a.type === 'pause' ? 'paused' : a.type === 'stop' ? 'idle' : a.type === 'deny' && !a.why ? 'idle' : 'working'); }
     this.#store.changed();

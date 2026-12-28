@@ -43,7 +43,7 @@ export function printed(text: string, head = 4000, tail = 12_000): string {
   return `${a}\n\n[ the middle is left out: ${Math.max(1, Math.round((text.length - a.length - b.length) / 1000))}k characters ]\n\n${b}`;
 }
 
-type Listener = (event: 'state' | 'line' | 'cards', data: string) => void;
+type Listener = (event: 'state' | 'line' | 'lines' | 'cards', data: string) => void;
 /** Answers and prompts can hold whole files, so they may be long. */
 export const LONG = 16_000; const MOST_TEXT = 400_000;
 
@@ -68,6 +68,8 @@ export class Store {
     this.#lines.set(id, list); const data = JSON.stringify({ id, line }); for (const fn of this.#listeners) fn('line', data);
   }
   lines(id: string): Line[] { return this.#lines.get(id) ?? []; }
+  /** Clears what is shown and says why, on every open page. */
+  restart(id: string, why: string): void { const lines: Line[] = [{ t: Date.now(), kind: 'note', text: why }]; this.#lines.set(id, lines); const data = JSON.stringify({ id, lines }); for (const l of this.#listeners) l('lines', data); }
   setLines(id: string, lines: Line[]): void { this.#lines.set(id, lines.filter((l) => l.text.trim()).slice(-80)); }
   forget(id: string): void { this.#lines.delete(id); }
   subscribe(fn: Listener): () => void { this.#listeners.add(fn); return () => { this.#listeners.delete(fn); }; }
@@ -78,6 +80,8 @@ export class Refused extends Error {}
 
 export type Action =
   | { type: 'pause' | 'resume' | 'stop' | 'seen'; id: string }
+  /** Hermes only: goes on in a new conversation. */
+  | { type: 'new'; id: string }
   | { type: 'approve'; id: string; ask: string }
   | { type: 'deny'; id: string; ask: string; why: string }
   | { type: 'reply'; id: string; ask: string; answer: Record<string, string | number | boolean | string[]> }

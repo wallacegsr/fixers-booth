@@ -22,6 +22,7 @@ export async function fakeHermes(key) {
         emit(run, 'tool.started', { tool: 'terminal', preview: 'opencode run', tool_call_id: `call_${run.id}` });
         if (/approve/.test(run.input)) { run.status = 'waiting_for_approval'; run.controls = [{ kind: 'approval', request_id: 'appr_1', execution_generation: 7 }]; emit(run, 'approval.request', { command: 'rm -rf build', description: 'Deletes a folder', choices: ['once', 'deny'] }); }
         else if (/wait/.test(run.input)) { /* keeps running until stopped */ } else if (/break/.test(run.input)) end(run, 'failed', { error: 'The model is not set up' });
+        else if (/overflow/.test(run.input)) end(run, 'failed', { error: "This conversation has grown too long for stub to read, and Hermes couldn't shrink it enough automatically. Start a new session with /new (your history is kept), or try /compress once more." });
         else {
           const text = JSON.stringify({ output: 'line\n'.repeat(200) + 'the end\n', exit_code: 2, error: null }); if (!/unsaved/.test(run.input)) kept.push({ role: 'tool', tool_call_id: `call_${run.id}`, content: text });
           emit(run, 'tool.completed', { tool: 'terminal', duration: 0.1, error: false, tool_call_id: `call_${run.id}`, preview: text.slice(0, 497) + '...' }); end(run, 'completed', { output: /show code/.test(run.input) ? CODE : 'All done.', usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }); }

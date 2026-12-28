@@ -59,14 +59,16 @@ They come from the open page and don't pass through a push service, so keep a ta
 - Start a job through Hermes, or straight in OpenCode in a project you pick.
 - Pause, resume and stop one job or all of them.
 - Add instructions at a job's next step, or for when it finishes.
+- Start a **New conversation** with Hermes, or send `/new`. Its other slash commands only work in its own apps.
 - Approve a command once, deny it, or deny it with a reason so the job carries on another way.
 - Hide all titles, text and commands with **Hide details** when someone is looking over your shoulder.
 - Go on in OpenCode's or Hermes's own web page for anything else, with a link on each job. See `OPENCODE_PAGE` and `HERMES_PAGE` below.
 
 ## Tokens
 
-Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on what you press. Three things to know:
+Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on what you press. Four things to know:
 
+- Hermes reads the whole conversation again with every request, so a long one costs more each time. Start a new one for a new subject.
 - Every card you drop on an agent is a new request, and costs what that request costs.
 - Extra instructions are part of the conversation, so they cost what they would cost anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt cache. The next step then pays full price for the conversation so far.
@@ -130,6 +132,7 @@ Please report security problems [privately](SECURITY.md).
 
 - Pause takes effect before the next model call or tool call. A command that is already running finishes first.
 - Only its own conversation with Hermes is shown. Chats you have with Hermes elsewhere stay there, but the OpenCode jobs they start do appear.
+- If Hermes soon says that a conversation has grown too long, check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service.
 - For Hermes, output can be opened for steps since Fixer's Booth last started, and there is no list of changed files.
 - Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation and source, and tested against a stand-in.
 

@@ -10,7 +10,10 @@ interface Run { run_id: string; status: string; output?: string; error?: unknown
 const KEY = "Hermes did not accept HERMES_KEY. If API_SERVER_KEY has the same value in the Hermes service, Hermes is using an older key of its own: remove the API_SERVER_KEY line from /opt/data/.env in the Hermes container, then restart Hermes.";
 const ENDED = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 const LOCKED = /\bunknown_execution\b/;
+/** Hermes only knows its slash commands in its own apps. Over the API they would reach the model as ordinary text. */
+const COMMAND = /^\s*\/(?:[a-z][a-z_-]*\s*$|(?:compress|model|personality|title|resume)\s)/i;
 export const HERMES = 'hermes';
+export const NEW = 'New conversation. Hermes does not see what was said before. That is still in its own history.';
 /** Hermes wraps what a command printed in JSON. */
 function unwrap(content: unknown): string {
   let v = content; if (typeof v === 'string') try { v = JSON.parse(v); } catch { return printed(content as string); } if (!v || typeof v !== 'object') return printed(String(content ?? ''));
@@ -113,6 +116,8 @@ export class HermesLink implements Backend {
   }
   #apply(id: string, type: string, e: any): string {
     const say = (kind: 'agent' | 'tool' | 'note' | 'error', text: unknown, ref = ''): void => this.#store.line(HERMES, kind, clean(text), Date.now(), ref); const step = typeof e.tool_call_id === 'string' && e.tool_call_id.length <= 200 ? e.tool_call_id : '';
+    // Hermes suggests commands that only work in its own apps.
+    const full = (text: unknown): void => { if (/\bsession with \/new\b/.test(String(text))) say('note', 'Here, press New conversation or send /new. Then ask again: Hermes will not see what was said before.'); };
     switch (type) {
       case 'tool.started': { const text = clean(`Using ${String(e.tool ?? 'a tool').replaceAll('_', ' ')}${e.preview ? `: ${String(e.preview).split('\n')[0]}` : ''}`, 300); if (step) { this.#steps.delete(step); this.#steps.set(step, { session: this.#session, start: null }); if (this.#steps.size > 300) this.#steps.delete(this.#steps.keys().next().value!); } say('tool', text, step); this.#show('working', text); break; }
       case 'tool.completed': { const s = this.#steps.get(step); if (s) s.start = String(e.preview ?? '').slice(0, 1000); } if (e.error) say('error', clean(e.preview, 400) || 'That did not work'); this.#show('working', 'Thinking'); break;
@@ -121,8 +126,8 @@ export class HermesLink implements Backend {
       case 'subagent.complete': say('note', `Helper finished${e.summary ? `: ${clean(e.summary, 300)}` : ''}`); break;
       case 'approval.request': void this.#approval(id, e); break;
       case 'approval.responded': case 'approval.resolved': this.#show('working', 'Thinking'); break;
-      case 'run.completed': { const n = Number(e.usage?.total_tokens ?? 0); this.#store.state.hermes.tokens += Number.isFinite(n) ? n : 0; say('agent', e.output); this.#over(id, 'done'); this.#finish('idle', 'Ready for a request', id); return 'completed'; }
-      case 'run.failed': case 'run.interrupted': { const text = clean(typeof e.error === 'string' ? e.error : e.error?.message, 400) || 'Hermes stopped with an error'; say('error', text); this.#over(id, 'error'); this.#finish('error', text, id); return 'failed'; }
+      case 'run.completed': { const n = Number(e.usage?.total_tokens ?? 0); this.#store.state.hermes.tokens += Number.isFinite(n) ? n : 0; say('agent', e.output); full(e.output); this.#over(id, 'done'); this.#finish('idle', 'Ready for a request', id); return 'completed'; }
+      case 'run.failed': case 'run.interrupted': { const text = clean(typeof e.error === 'string' ? e.error : e.error?.message, 400) || 'Hermes stopped with an error'; say('error', text); full(text); this.#over(id, 'error'); this.#finish('error', text, id); return 'failed'; }
       case 'run.cancelled': say('note', 'Stopped'); this.#over(id, 'stopped'); this.#finish('idle', 'Ready for a request', id); return 'cancelled';
     }
     return '';
@@ -151,8 +156,9 @@ export class HermesLink implements Backend {
     this.#store.line(HERMES, 'you', text); this.#show('working', 'Thinking'); void this.#follow(run.run_id, text); return joins ? '' : run.run_id;
   }
   async act(a: Action): Promise<string | void> {
-    if (a.type === 'say') return this.send(a.text, a.when);
+    if (a.type === 'say') { if (COMMAND.test(a.text)) throw new Refused('Hermes does not take its own commands from here. To start over, send /new or press New conversation.'); return this.send(a.text, a.when); }
     if (this.#store.state.links.hermes !== 'up') throw new Refused('Hermes is not connected right now.');
+    if (a.type === 'new') { if (this.#runs.size) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); this.#open(`booth-${randomUUID()}`); this.#store.restart(HERMES, NEW); this.#show('idle', 'Ready for a request'); return; }
     if (a.type === 'seen') { if (this.#store.state.hermes.status === 'error') this.#show('idle', 'Ready for a request'); return; }
     if (a.type === 'stop') { for (const id of this.#runs) if (!this.#stopped.has(id)) { this.#stopped.add(id); await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/stop`).catch((e) => { this.#stopped.delete(id); if (e.status !== 409) throw e; }); } return; }
     if (a.type === 'approve' || a.type === 'deny') {

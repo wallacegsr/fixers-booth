@@ -29,6 +29,7 @@ export function parseAction(b: any): Action | BoardAction {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
   switch (b.type) {
     case 'pause': case 'resume': case 'stop': case 'seen': return { type: b.type, id: target(b.id) };
+    case 'new': return { type: 'new', id: 'hermes' };
     case 'approve': return { type: 'approve', id: target(b.id), ask: askID(b.ask) };
     case 'deny': return { type: 'deny', id: target(b.id), ask: askID(b.ask), why: b.why ? text(b.why, 2000, 'The reason') : '' };
     case 'say': return { type: 'say', id: target(b.id), text: text(b.text, 12_000, 'The message'), when: b.when === 'next' ? 'next' : 'now' };
