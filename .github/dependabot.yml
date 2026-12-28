@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups: { npm: { update-types: [minor, patch] } }
+    ignore:
+      # Follows the Node version in the Dockerfile.
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    ignore:
+      - { dependency-name: node, update-types: ["version-update:semver-major"] }
+    cooldown: { default-days: 7 }

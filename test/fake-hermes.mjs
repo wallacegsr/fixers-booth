@@ -1,0 +1,34 @@
+// A stand-in for the Hermes API server, written from its documentation. It proves this side
+// of the conversation; it is not proof that a real Hermes behaves the same.
+import { createServer } from 'node:http';
+
+export async function fakeHermes(key) {
+  const runs = new Map(); const calls = []; let n = 0; const sessions = [{ id: 'booth-old', source: 'api_server' }];
+  const emit = (run, event, data = {}) => { const frame = `event: ${event}\ndata: ${JSON.stringify({ event, run_id: run.id, ...data })}\n\n`; run.log.push(frame); for (const r of run.watch) r.write(frame); };
+  const end = (run, status, data = {}) => { run.status = status; emit(run, `run.${status}`, data); for (const r of run.watch) r.end(); };
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const c of req) raw += c; const body = raw ? JSON.parse(raw) : null; const path = req.url.split('?')[0]; calls.push({ method: req.method, path, body });
+    const json = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
+    if (req.headers.authorization !== `Bearer ${key}`) return json(401, { error: 'Invalid API key' });
+    if (path === '/v1/capabilities') return json(200, { object: 'hermes.api_server.capabilities', features: { run_submission: true, run_events_sse: true, run_stop: true } });
+    if (path === '/api/sessions') return json(200, { object: 'list', data: sessions });
+    if (path === '/api/sessions/booth-old/messages') return json(200, { object: 'list', data: [{ role: 'user', content: 'Earlier request', timestamp: 1790000000 }, { role: 'assistant', content: 'Earlier answer', timestamp: 1790000005 }] });
+    if (path === '/v1/runs' && req.method === 'POST') {
+      const run = { id: `run_${++n}`, status: 'running', log: [], watch: new Set(), input: body.input, controls: [] }; runs.set(run.id, run); json(202, { run_id: run.id, status: 'started' });
+      setTimeout(() => {
+        emit(run, 'tool.started', { tool: 'terminal', preview: 'opencode run' });
+        if (/approve/.test(run.input)) { run.status = 'waiting_for_approval'; run.controls = [{ kind: 'approval', request_id: 'appr_1', execution_generation: 7 }]; emit(run, 'approval.request', { command: 'rm -rf build', description: 'Deletes a folder', choices: ['once', 'deny'] }); }
+        else if (/wait/.test(run.input)) { /* keeps running until stopped */ } else if (/break/.test(run.input)) end(run, 'failed', { error: 'The model is not set up' });
+        else { emit(run, 'tool.completed', { tool: 'terminal', duration: 0.1, error: false }); end(run, 'completed', { output: 'All done.', usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }); }
+      }, 60); return;
+    }
+    const [, id, what] = path.match(/^\/v1\/runs\/(\w+)(?:\/(\w+))?$/) ?? []; const run = runs.get(id); if (!run) return json(404, { error: 'not found' });
+    if (!what) return json(200, { run_id: id, status: run.status, pending_controls: run.controls });
+    if (what === 'events') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': keepalive\n\n'); for (const f of run.log) res.write(f); if (['completed', 'failed', 'cancelled'].includes(run.status)) return res.end(); run.watch.add(res); res.on('close', () => run.watch.delete(res)); return; }
+    if (what === 'stop') { json(200, { run_id: id, status: 'stopping' }); setTimeout(() => end(run, 'cancelled'), 40); return; }
+    if (what === 'approval') { if (body.request_id !== 'appr_1' || body.execution_generation !== 7) return json(409, { error: 'stale' }); json(200, { resolved: 1 }); run.controls = []; run.status = 'running'; emit(run, 'approval.responded', { choice: body.choice }); setTimeout(() => end(run, 'completed', { output: `Choice was ${body.choice}.`, usage: { total_tokens: 20 } }), 40); return; }
+    json(404, { error: 'not found' });
+  });
+  const port = await new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
+  return { url: `http://127.0.0.1:${port}`, calls, close: () => { server.closeAllConnections(); server.close(); } };
+}

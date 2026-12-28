@@ -1,0 +1,51 @@
+// Made-up agents for looking around and for screenshots. Connects to nothing.
+import { Refused, type Action, type Ask, type Backend, type Job, type Status, type Store } from './store.ts';
+
+const ANY = ['Reading README.md', 'Searching the code for main', 'Editing src/index.ts', 'Running: npm test', 'Running: git diff --stat'];
+const STEPS: Record<string, string[]> = {
+  KITE: ['Reading src/cart/total.ts', 'Searching the code for roundPrice', 'Editing src/cart/total.ts', 'Running: npm test -- cart'],
+  MOTH: ['Reading src/server.ts', 'Asking a helper: check how other routes handle limits', 'Editing src/limits.ts', 'Running: npm test -- limits', 'Editing src/server.ts'],
+  RAVEN: ['Reading docs/install.md', 'Running: npm run docs', 'Editing docs/install.md'],
+  EMBER: ['Searching the code for describe(', 'Editing test/cart.test.ts', 'Running: npm test', 'Editing test/login.test.ts', 'Editing package.json'],
+  LYNX: ['Searching the code for icons/', 'Editing src/icons/index.ts', 'Running: npm run build'],
+};
+const ASK: Ask = { id: 'demo-ask', kind: 'permission', title: 'Wants to run a command', detail: ['npm install decimal.js'], fields: [] };
+const QUESTION: Ask = { id: 'demo-question', kind: 'question', title: 'How should old orders be handled?', detail: [], fields: [{ key: 'plan', label: 'Old orders', hint: 'How should old orders be handled?', type: 'one', required: true, free: true, options: [{ value: 'keep', label: 'Leave them as they are', hint: 'Only new orders use the new rounding' }, { value: 'fix', label: 'Recalculate them', hint: 'Slower, and totals on old receipts can change' }] }] };
+const START: [string, string, string, string, Status][] = [
+  ['KITE', 'Fix the cart total rounding', 'demo-shop', 'fix-cart-total', 'needs'], ['MOTH', 'Add a rate limit to the API', 'demo-api', 'rate-limit', 'working'], ['RAVEN', 'Update the install guide', 'demo-docs', 'main', 'paused'],
+  ['EMBER', 'Move the tests to the new runner', 'demo-shop', 'new-runner', 'working'], ['LYNX', 'Tidy up unused icons', 'demo-app', 'tidy-icons', 'done']];
+
+export class Demo implements Backend {
+  #store: Store; #timer: NodeJS.Timeout | null = null; #n = 0;
+  constructor(store: Store) { this.#store = store; }
+  start(): void {
+    const s = this.#store.state; s.links = { opencode: 'up', hermes: 'up' }; s.canPause = true; s.repos = ['demo-api', 'demo-app', 'demo-docs', 'demo-shop']; s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null };
+    START.forEach(([code, title, repo, branch, status], i) => { const j = this.#job(code, title, repo, branch, i); s.jobs.push(j); this.#set(j, status); this.#store.line(j.id, 'you', title); this.#store.line(j.id, 'tool', this.#step(j, 0)); });
+    this.#store.line('hermes', 'you', 'Add a rate limit to the demo API and fix the cart rounding bug.'); this.#store.line('hermes', 'agent', 'I split that into two jobs. MOTH has the rate limit and KITE has the rounding bug.');
+    this.#timer = setInterval(() => this.#tick(), 1800); this.#store.changed();
+  }
+  stop(): void { if (this.#timer) clearInterval(this.#timer); }
+  async history(): Promise<void> { /* already there */ }
+  #job(code: string, title: string, repo: string, branch: string, i: number): Job { return { id: `ses_demo${String(i).padStart(12, '0')}`, code, look: i % 6, title, repo, branch, status: 'idle', now: '', tokens: 9000 + i * 7100, cached: 40_000, started: Date.now() - i * 420_000, updated: Date.now(), helpers: i === 1 ? 1 : 0, queued: 0, ask: null, seen: false }; }
+  #step(j: Job, n: number): string { const list = STEPS[j.code] ?? ANY; return list[n % list.length]!; }
+  #set(j: Job, status: Status): void {
+    j.status = status; j.updated = Date.now(); j.ask = status === 'needs' ? (this.#n++ % 2 ? QUESTION : ASK) : null; if (status !== 'working') j.helpers = 0;
+    j.now = { needs: `${j.ask?.title}${j.ask?.detail[0] ? `: ${j.ask.detail[0]}` : ''}`, working: this.#step(j, this.#n), paused: 'On hold before its next step', done: 'Finished', error: 'Tests failed: 2 of 48', idle: 'Stopped' }[status];
+  }
+  #tick(): void {
+    this.#n++; const s = this.#store.state; const busy = s.jobs.filter((j) => j.status === 'working'); const j = busy[this.#n % Math.max(1, busy.length)]; if (!j) return;
+    j.now = this.#step(j, this.#n >> 1); j.tokens += 180 + (this.#n * 37) % 400; j.updated = Date.now(); this.#store.line(j.id, 'tool', j.now); this.#store.changed();
+  }
+  async act(a: Action): Promise<void> {
+    const s = this.#store.state;
+    if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return; }
+    if (a.id === 'hermes') {
+      if (a.type === 'say') { this.#store.line('hermes', 'you', a.text); this.#store.line('hermes', 'agent', 'This is the demo, so nothing was sent.'); } else if (a.type === 'stop') { s.hermes.status = 'idle'; s.hermes.now = 'Ready for a request'; }
+      this.#store.changed(); return;
+    }
+    const j = s.jobs.find((x) => x.id === a.id); if (!j) throw new Refused('That job is no longer there.');
+    if (a.type === 'say') { this.#store.line(j.id, 'you', a.text); if (j.status !== 'working' && j.status !== 'paused') this.#set(j, 'working'); }
+    else if (a.type === 'seen') { j.seen = true; j.status = 'idle'; } else { this.#store.line(j.id, 'note', { pause: 'Paused by you', resume: 'Resumed by you', stop: 'Stopped', approve: 'Approved', deny: 'Denied', reply: 'Answered' }[a.type]); this.#set(j, a.type === 'pause' ? 'paused' : a.type === 'stop' ? 'idle' : a.type === 'deny' && !a.why ? 'idle' : 'working'); }
+    this.#store.changed();
+  }
+}

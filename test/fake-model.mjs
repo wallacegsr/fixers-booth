@@ -1,0 +1,37 @@
+// A scripted stand-in for a language model, so tests never use real tokens.
+// The last user message decides what it does:
+//   say <text>        reply with text
+//   run <command>     one shell call, then a short reply
+//   loop <n>          n shell calls one after another
+//   delegate <text>   start a subagent with that prompt
+//   slow <seconds>    trickle a reply out
+//   fail              refuse the request
+//   ask <text>        ask the person a question with two choices
+import { createServer } from 'node:http';
+
+export function fakeModel({ onRequest } = {}) {
+  const calls = [];
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const c of req) raw += c;
+    if (!req.url.endsWith('/chat/completions')) { res.writeHead(404).end(); return; }
+    const body = JSON.parse(raw); const text = (m) => (typeof m.content === 'string' ? m.content : (m.content ?? []).map((p) => p.text ?? '').join('\n'));
+    const users = body.messages.filter((m) => m.role === 'user').map(text); const isTitle = !body.tools?.length;
+    const at = body.messages.findLastIndex((m) => m.role === 'user' && /^\s*(say|run|loop|delegate|slow|fail|ask)\b/m.test(text(m)));
+    const ask = at < 0 ? '' : text(body.messages[at]); const [, verb = 'say', rest = 'ok'] = ask.match(/^\s*(say|run|loop|delegate|slow|fail|ask)\b[ :]*(.*)$/m) ?? [];
+    const done = body.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
+    calls.push({ at: Date.now(), title: isTitle, verb, rest, done, users }); onRequest?.(body);
+    if (verb === 'fail' && !isTitle) { res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'The fake model was told to fail.', type: 'invalid_request_error' } })); return; }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const id = 'chatcmpl-' + calls.length; const send = (delta, finish = null, extra = {}) => res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
+    const end = (finish) => { send({}, finish); res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: body.model, choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\n`); res.end('data: [DONE]\n\n'); };
+    const call = (name, args) => { send({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + calls.length, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); end('tool_calls'); };
+    if (isTitle) { send({ role: 'assistant', content: 'Sample title' }); end('stop'); return; }
+    if (verb === 'run' && !done) return call('shell', { command: rest, description: 'Run a command' });
+    if (verb === 'loop' && done < Number(rest)) return call('shell', { command: `sleep 0.3 && echo step ${done + 1}`, description: `Step ${done + 1}` });
+    if (verb === 'delegate' && !done) { const t = body.tools.find((x) => x.function.name === 'subagent'); return call('subagent', { agent: 'general', description: 'Helper job', prompt: rest, ...(t?.function.parameters.properties.background ? { background: false } : {}) }); }
+    if (verb === 'ask' && !done) return call('question', { questions: [{ question: rest, header: 'Choice', options: [{ label: 'Left', description: 'Go left' }, { label: 'Right', description: 'Go right' }] }] });
+    if (verb === 'slow') { send({ role: 'assistant', content: '' }); for (let i = 0; i < Number(rest) * 4 && !res.destroyed; i++) { send({ content: 'word ' }); await new Promise((r) => setTimeout(r, 250)); } end('stop'); return; }
+    send({ role: 'assistant', content: verb === 'say' ? rest : 'Finished.' }); end('stop');
+  });
+  return { server, calls, listen: () => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port))), close: () => { server.closeAllConnections(); server.close(); } };
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0616">
+<title>Fixer's Booth</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath fill='%230a0616' d='M0 0h10v10H0z'/%3E%3Cpath fill='%23ff2a55' d='M1 4h6v4H1zM8 5h1v2H8z'/%3E%3Cpath fill='%2322f0e0' d='M2 1h1v2H2zM5 1h1v2H5z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section id="door" hidden>
+  <form id="door-form">
+    <h1 id="door-name">Fixer's Booth</h1>
+    <input type="text" name="username" autocomplete="username" value="booth" hidden>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required maxlength="500">
+    <button class="act main">Sign in</button>
+    <p id="door-note" role="alert"></p>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <section id="room" aria-label="The scene">
+    <canvas id="view" tabindex="0" aria-label="3D scene. Drag or use the arrow keys to rotate, scroll or press plus and minus to zoom."></canvas>
+    <div id="labels"></div>
+    <header id="top">
+      <h1 id="name">Fixer's Booth</h1>
+      <p class="link" id="link-hermes"><b>Hermes</b> <span></span></p>
+      <p class="link" id="link-opencode"><b>OpenCode</b> <span></span></p>
+      <p id="gauge"><b id="total">0</b> tokens</p>
+      <p id="demo" hidden>Demo with made-up data</p>
+      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false">Street</button><button type="button" data-place="room" aria-pressed="false">Café</button><button type="button" data-place="alley" aria-pressed="false">Alley</button></div>
+      <p id="alert" role="status" hidden></p>
+    </header>
+    <p id="offline" role="alert" hidden>Not connected. Trying again…</p>
+    <p id="flat" hidden>The 3D view needs WebGL 2. Everything else still works.</p>
+    <div id="tools">
+      <button type="button" id="pause-all" hidden>Pause all</button>
+      <button type="button" id="resume-all" hidden>Resume all</button>
+      <button type="button" id="stop-all" hidden>Stop all</button>
+      <span></span>
+      <button type="button" id="effects" aria-pressed="false">Fewer effects</button>
+      <button type="button" id="hide" aria-pressed="false">Hide details</button>
+      <button type="button" id="leave">Sign out</button>
+    </div>
+  </section>
+
+  <aside id="side" aria-label="Agents">
+    <div id="listbar"><h2>Agents</h2><button type="button" id="new" aria-pressed="false">New job</button></div>
+    <div id="list"></div>
+
+    <form id="fresh" hidden>
+      <label for="job">What should be done?</label>
+      <textarea id="job" rows="5" maxlength="12000"></textarea>
+      <fieldset id="via"><legend>Who should take it?</legend>
+        <label class="pick"><input type="radio" name="via" value="hermes" checked><span>Hermes</span></label>
+        <label class="pick"><input type="radio" name="via" value="opencode"><span>OpenCode</span></label>
+      </fieldset>
+      <p class="hint" id="via-hint"></p>
+      <div id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>
+      <button class="act main" id="begin">Start</button>
+    </form>
+
+    <section id="detail" aria-live="off">
+      <div id="head"></div>
+      <div id="ask" hidden></div>
+      <div id="acts" class="row"></div>
+      <div id="facts"></div>
+      <ol id="log" aria-label="Activity" tabindex="0"></ol>
+      <form id="talk">
+        <label for="say" id="say-label">Add instructions</label>
+        <textarea id="say" rows="2" maxlength="12000"></textarea>
+        <div class="row">
+          <fieldset id="when" aria-label="When to pass it on"><label><input type="radio" name="when" value="now" checked><span>At its next step</span></label><label><input type="radio" name="when" value="next"><span>When it finishes</span></label></fieldset>
+          <button class="act main" id="send">Send</button>
+        </div>
+      </form>
+    </section>
+    <p id="note" role="alert" hidden></p>
+  </aside>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+// Watches one OpenCode server and passes on instructions. It reads status and forwards what
+// the person asks for; it never talks to a model itself.
+import { basename, relative } from 'node:path';
+import type { Config } from './config.ts';
+import { sse } from './sse.ts';
+import { Refused, clean, type Action, type Ask, type Backend, type Field, type Job, type Line, type Store } from './store.ts';
+
+interface Tokens { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
+interface Info {
+  id: string; parentID?: string; projectID: string; title?: string; tokens: Tokens; outcome?: 'succeeded' | 'failed' | 'interrupted';
+  time: { created: number; updated: number; idle?: number; viewed?: number; archived?: number }; location: { directory: string };
+}
+interface Session {
+  id: string; parent: string; dir: string; project: string; title: string; tokens: Tokens; created: number; updated: number; idle: number; viewed: number;
+  outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>;
+}
+interface Event { type: string; created: number; location?: { directory: string }; data: Record<string, any> }
+
+const TYPES = ['session.created', 'session.renamed', 'session.moved', 'session.archived', 'session.unarchived', 'session.deleted', 'session.viewed', 'session.usage.updated',
+  'session.inbox.enqueued', 'session.inbox.delivered', 'session.inbox.cancelled', 'session.execution.started', 'session.execution.succeeded', 'session.execution.failed',
+  'session.execution.interrupted', 'session.step.started', 'session.text.ended', 'session.tool.input.started', 'session.tool.called', 'session.tool.success', 'session.tool.failed',
+  'session.retry.scheduled', 'session.compaction.started', 'permission.asked', 'permission.replied', 'form.created', 'form.replied', 'form.cancelled', 'vcs.branch.updated', 'rpc.booth-hold.changed'];
+const NAMES = ['KITE', 'MOTH', 'RAVEN', 'EMBER', 'LYNX', 'ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER', 'DRIFT', 'ECHO', 'FLINT', 'GHOST', 'HALO', 'INDIGO', 'JINX', 'KOI', 'LUMEN', 'MIRAGE', 'NOVA'];
+const LOOKS = 6;
+const hash = (s: string): number => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+const none = (): Tokens => ({ input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
+const HOLD = 'booth-hold';
+
+/** One line about a tool call, in plain words. */
+export function describe(tool: string, input: Record<string, any>, dir = ''): string {
+  const file = (v: unknown): string => { const p = String(v ?? ''); const r = dir && p.startsWith('/') ? relative(dir, p) : p; return r && !r.startsWith('..') ? r : p; };
+  const path = input.filePath ?? input.file_path ?? input.path;
+  switch (tool) {
+    case 'shell': case 'bash': return `Running: ${String(input.command ?? '').split('\n')[0]}`;
+    case 'edit': case 'write': case 'patch': case 'apply_patch': return path ? `Editing ${file(path)}` : 'Editing files';
+    case 'read': return path ? `Reading ${file(path)}` : 'Reading a file';
+    case 'grep': case 'glob': case 'list': return `Searching the code${input.pattern ? ` for ${input.pattern}` : ''}`;
+    case 'webfetch': { try { return `Reading ${new URL(String(input.url)).host}`; } catch { return 'Reading a web page'; } }
+    case 'websearch': return `Searching the web${input.query ? ` for ${input.query}` : ''}`;
+    case 'subagent': case 'task': return `Asking a helper: ${input.description ?? input.agent ?? 'side job'}`;
+    case 'question': return 'Asking you a question';
+    default: return `Using ${tool.replaceAll('_', ' ')}`;
+  }
+}
+const VERB: Record<string, string> = { shell: 'Wants to run a command', edit: 'Wants to change files', read: 'Wants to read a file', webfetch: 'Wants to open a web page', websearch: 'Wants to search the web', external_directory: 'Wants to use a folder outside the project', subagent: 'Wants to start a helper' };
+
+export class OpenCode implements Backend {
+  #config: Config; #store: Store; #sessions = new Map<string, Session>(); #projects = new Map<string, string>(); #names = new Map<string, string>(); #held = new Set<string>(); #gated = new Set<string>();
+  #abort = new AbortController(); #loaded = new Set<string>(); #backlog: Event[] | null = null; #poll: NodeJS.Timeout | null = null; #auth: string; #line = new AbortController();
+
+  constructor(config: Config, store: Store) {
+    this.#config = config; this.#store = store; this.#auth = 'Basic ' + Buffer.from(`${config.opencode.user}:${config.opencode.password}`).toString('base64');
+  }
+  start(): void { this.#store.state.links.opencode = 'down'; void this.#listen(); this.#poll = setInterval(() => void this.#verify(), this.#config.checkSeconds * 1000); }
+  stop(): void { this.#abort.abort(); if (this.#poll) clearInterval(this.#poll); }
+
+  async #api<T = any>(method: string, path: string, body?: unknown, timeout = 15_000): Promise<T> {
+    const response = await fetch(this.#config.opencode.url + path, {
+      method, headers: { authorization: this.#auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(timeout)]),
+    });
+    const text = await response.text();
+    if (!response.ok) { const e = new Error(`OpenCode answered ${response.status} to ${method} ${path.split('?')[0]}`) as Error & { status?: number }; e.status = response.status; throw e; }
+    return (text ? JSON.parse(text) : null) as T;
+  }
+  #at(dir: string): string { return 'location[directory]=' + encodeURIComponent(dir); }
+  /** Calls the hold plugin. OpenCode loads plugins in the background when a folder is first used, so "unavailable" (400) can mean "not yet". */
+  async #rpc(method: string, sessionIDs: string[] | null, dir: string, tries = 8): Promise<{ output: { held: string[]; waiting: string[] } }> {
+    for (;;) {
+      try { return await this.#api('POST', `/api/rpc/${HOLD}/${method}?${this.#at(dir)}`, { input: sessionIDs ? { sessionIDs } : {} }); }
+      catch (e) { if ((e as { status?: number }).status !== 400 || --tries <= 0) throw e; await new Promise((r) => setTimeout(r, 300)); }
+    }
+  }
+
+  // ------------------------------------------------------------ connection
+  async #listen(): Promise<void> {
+    for (let wait = 1000; !this.#abort.signal.aborted; wait = Math.min(wait * 2, 30_000)) {
+      this.#line = new AbortController();
+      try {
+        const query = TYPES.map((t) => 'types=' + t).join('&');
+        const response = await fetch(`${this.#config.opencode.url}/api/event?${query}`, { headers: { authorization: this.#auth }, redirect: 'error', signal: AbortSignal.any([this.#abort.signal, this.#line.signal]) });
+        if (response.status === 401) throw new Error('OpenCode refused the password. Check OPENCODE_PASSWORD.');
+        if (!response.ok) throw new Error(`OpenCode answered ${response.status} to the event stream`);
+        this.#backlog = []; const synced = this.#sync().then(() => { wait = 1000; });
+        synced.catch((e: Error) => { console.error('Could not read the OpenCode sessions:', e.message); this.#line.abort(); });
+        for await (const { data } of sse(response)) {
+          const event = JSON.parse(data) as Event;
+          if (this.#backlog) this.#backlog.push(event); else this.#apply(event);
+        }
+        throw new Error('the event stream ended');
+      } catch (e) {
+        if (this.#abort.signal.aborted) return;
+        if (this.#store.state.links.opencode === 'up' || wait === 1000) console.error('OpenCode connection lost:', (e as Error).message);
+        this.#store.state.links.opencode = 'down'; this.#store.changed();
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+  }
+
+  /** Reads everything once. Events that arrive meanwhile wait, then are applied in order. */
+  async #sync(): Promise<void> {
+    const [page, active, projects] = await Promise.all([
+      this.#api<{ data: Info[] }>('GET', '/api/session?limit=200&archived=false'), this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active'), this.#api<{ id: string; canonical: string }[]>('GET', '/api/project')]);
+    for (const p of projects) this.#projects.set(p.id, basename(p.canonical));
+    const known = this.#sessions; this.#sessions = new Map(); this.#loaded.clear();
+    for (const i of page.data) { const s = this.#add(i); s.branch = known.get(i.id)?.branch ?? ''; s.now = known.get(i.id)?.now ?? ''; s.running = i.id in active.data; if (i.outcome === 'failed') s.error = known.get(i.id)?.error || 'It stopped with an error'; }
+    await Promise.all(Object.keys(active.data).map(async (id) => {
+      const s = this.#sessions.get(id) ?? this.#add((await this.#api<{ data: Info }>('GET', `/api/session/${id}`)).data); s.running = true;
+      const [asks, forms] = await Promise.all([this.#api<{ data: any[] }>('GET', `/api/session/${id}/permission`), this.#api<{ data: any[] }>('GET', `/api/session/${id}/form`)]);
+      for (const a of asks.data) this.#permission(s, a); for (const f of forms.data) this.#form(s, f);
+    }));
+    await this.#checkHold(); await this.#repos();
+    this.#store.state.links.opencode = 'up'; const late = this.#backlog ?? []; this.#backlog = null; for (const e of late) this.#apply(e);
+    for (const s of this.#sessions.values()) if (s.running && !s.parent) void this.#branch(s); this.#publish();
+  }
+  async #checkHold(tries?: number): Promise<void> {
+    try { const { output } = await this.#rpc('list', null, this.#config.workspace, tries); this.#held = new Set(output.held); this.#gated = new Set(output.waiting); this.#store.state.canPause = true; }
+    catch { this.#store.state.canPause = false; this.#held.clear(); this.#gated.clear(); }
+  }
+  async #repos(): Promise<void> {
+    try {
+      const { data } = await this.#api<{ data: { path: string; type: string }[] }>('GET', `/api/fs/list?${this.#at(this.#config.workspace)}`);
+      this.#store.state.repos = data.filter((e) => e.type === 'directory').map((e) => e.path.replace(/\/+$/, '')).filter((n) => /^[\w][\w.-]*$/.test(n)).sort().slice(0, 100);
+    } catch { this.#store.state.repos = []; }
+  }
+  /** Catches a missed event: compares who we think is busy with who really is. */
+  async #verify(): Promise<void> {
+    if (this.#store.state.links.opencode !== 'up' || this.#backlog) return;
+    try {
+      const { data } = await this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active');
+      const wrong = [...this.#sessions.values()].some((s) => s.running !== s.id in data) || Object.keys(data).some((id) => !this.#sessions.has(id));
+      if (wrong) { this.#backlog = []; await this.#sync().finally(() => { this.#backlog = null; }); } else { await this.#checkHold(3); await this.#repos(); this.#publish(); }
+    } catch (e) { console.error('OpenCode check failed:', (e as Error).message); this.#line.abort(); /* the event stream may be dead without having said so */ }
+  }
+
+  // ------------------------------------------------------------ events
+  #add(i: Info): Session {
+    const s: Session = { id: i.id, parent: i.parentID ?? '', dir: i.location.directory, project: i.projectID, title: i.title ?? '', tokens: i.tokens ?? none(), created: i.time.created, updated: i.time.updated,
+      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map() };
+    this.#sessions.set(i.id, s); return s;
+  }
+  #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string }): void {
+    s.asks.set(a.id, { id: a.id, kind: 'permission', title: VERB[a.action] ?? `Wants to use ${clean(a.action, 60).replaceAll('_', ' ')}`, detail: [...a.resources, ...(a.message ? [a.message] : [])].slice(0, 12).map((r) => clean(r, 1200)), fields: [] });
+  }
+  #form(s: Session, f: { id: string; title: string; fields: any[] }): void {
+    const fields: Field[] = []; let plain = true;
+    for (const x of f.fields ?? []) {
+      if (x.hidden) continue; const kind = x.type === 'string' ? (x.options?.length ? 'one' : 'text') : x.type === 'multiselect' ? 'many' : x.type === 'boolean' ? 'yesno' : x.type === 'number' || x.type === 'integer' ? 'number' : null;
+      if (!kind || x.when?.length) { plain = false; break; }
+      fields.push({ key: String(x.key), label: clean(x.title ?? x.key, 300), hint: clean(x.description, 600), type: kind, required: !!x.required, free: kind === 'one' ? !!x.custom : false,
+        options: (x.options ?? []).slice(0, 30).map((o: any) => ({ value: String(o.value), label: clean(o.label ?? o.value, 200), hint: clean(o.description, 300) })) });
+    }
+    s.asks.set(f.id, { id: f.id, kind: plain ? 'question' : 'elsewhere', title: (plain && fields.length === 1 && (fields[0]!.hint || fields[0]!.label)) || (fields.length > 1 ? `Has ${fields.length} questions for you` : clean(f.title, 300) || 'Has a question for you'), detail: plain ? [] : ['This question can only be answered in OpenCode.'], fields: plain ? fields : [] });
+  }
+
+  #apply({ type, data, created, location }: Event): void {
+    if (type === 'server.connected') return;
+    if (type === 'session.created') {
+      if (!this.#sessions.has(data.sessionID)) this.#add({ id: data.sessionID, parentID: data.parentID, projectID: data.projectID, title: data.title, tokens: none(), time: { created, updated: created }, location: data.location });
+      const root = this.#root(data.sessionID); if (data.parentID && root && this.#held.has(root.id)) void this.#hold([data.sessionID], data.location.directory).catch(() => {}); // started just as the job was paused
+      if (data.parentID && root) this.#store.line(root.id, 'note', `Helper started: ${data.title ?? 'side job'}`, created);
+      if (!this.#projects.has(data.projectID)) void this.#project(); this.#publish(); return;
+    }
+    if (type === 'vcs.branch.updated') { for (const s of this.#sessions.values()) if (s.dir === location?.directory && s.running) void this.#branch(s); return; }
+    if (type === `rpc.${HOLD}.changed`) { if (data.state === 'held') this.#gated.add(data.sessionID); else { this.#gated.delete(data.sessionID); this.#held.delete(data.sessionID); } this.#publish(); return; }
+    const id: string = data.sessionID ?? data.form?.sessionID; const s = this.#sessions.get(id);
+    if (!s) { if (id && type === 'session.execution.started') void this.#adopt(id); return; }
+    const root = this.#root(id) ?? s; const own = root === s; const say = (kind: Line['kind'], text: string): void => { if (own) this.#store.line(id, kind, text, created); };
+    s.updated = Math.max(s.updated, created);
+    switch (type) {
+      case 'session.renamed': s.title = data.title; break;
+      case 'session.moved': s.dir = data.location.directory; s.project = data.projectID; void this.#branch(s); break;
+      case 'session.archived': case 'session.deleted': this.#sessions.delete(id); this.#store.forget(id); break;
+      case 'session.unarchived': void this.#adopt(id); break;
+      case 'session.viewed': s.viewed = data.idle; break;
+      case 'session.usage.updated': s.tokens = data.tokens; break;
+      case 'session.inbox.enqueued': if (data.item.type === 'user') s.waiting.set(data.inboxID, data.item.payload.text); break;
+      case 'session.inbox.delivered': { const text = s.waiting.get(data.inboxID); s.waiting.delete(data.inboxID); if (text) say('you', text); break; }
+      case 'session.inbox.cancelled': s.waiting.delete(data.inboxID); break;
+      case 'session.execution.started': s.running = true; s.error = ''; s.outcome = ''; s.now = 'Thinking'; if (own) void this.#branch(s); break;
+      case 'session.step.started': s.now = 'Thinking'; break;
+      case 'session.tool.input.started': s.tools.set(data.id, data.name); break;
+      case 'session.tool.called': { const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text); break; }
+      case 'session.tool.success': s.tools.delete(data.id); break;
+      case 'session.tool.failed': s.tools.delete(data.id); say('error', clean(data.error?.message, 400)); break;
+      case 'session.text.ended': say('agent', data.text); break;
+      case 'session.retry.scheduled': s.now = `The model did not answer. Trying again (attempt ${data.attempt})`; say('note', `${s.now}: ${clean(data.error?.message, 200)}`); break;
+      case 'session.compaction.started': s.now = 'Summarising the conversation to make room'; say('note', s.now); break;
+      case 'permission.asked': this.#permission(s, data as any); say('note', this.#asked(s, data.id)); break;
+      case 'permission.replied': s.asks.delete(data.requestID); say('note', data.reply === 'reject' ? 'Denied' : 'Approved'); break;
+      case 'form.created': this.#form(s, data.form); say('note', `Asked you: ${s.asks.get(data.form.id)?.title}`); break;
+      case 'form.replied': case 'form.cancelled': s.asks.delete(data.id); break;
+      case 'session.execution.succeeded': this.#ended(s, 'succeeded', created); if (!own) this.#store.line(root.id, 'note', `Helper finished: ${s.title || 'side job'}`, created); break;
+      case 'session.execution.failed': this.#ended(s, 'failed', created); s.error = clean(data.error?.message, 400) || 'It stopped with an error'; say('error', s.error); break;
+      case 'session.execution.interrupted': this.#ended(s, 'interrupted', created); if (data.reason === 'shutdown') { s.outcome = 'failed'; s.error = 'OpenCode restarted while this was running'; say('error', s.error); } else say('note', 'Stopped'); break;
+    }
+    this.#publish();
+  }
+  #asked(s: Session, id: string): string { const a = s.asks.get(id); return a ? `${a.title}: ${a.detail.join(', ')}` : ''; }
+  #ended(s: Session, outcome: string, at: number): void {
+    s.running = false; s.outcome = outcome; s.idle = at; s.now = ''; s.asks.clear(); s.tools.clear();
+    if (this.#held.has(s.id)) { this.#held.delete(s.id); this.#gated.delete(s.id); void this.#rpc('release', [s.id], s.dir).catch(() => {}); } // nothing left to hold
+  }
+  async #adopt(id: string): Promise<void> { try { const { data } = await this.#api<{ data: Info }>('GET', `/api/session/${id}`); const s = this.#add(data); s.running = id in (await this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active')).data; this.#publish(); } catch { /* the next check picks it up */ } }
+  async #project(): Promise<void> { try { for (const p of await this.#api<{ id: string; canonical: string }[]>('GET', '/api/project')) this.#projects.set(p.id, basename(p.canonical)); this.#publish(); } catch { /* shown as the folder name until then */ } }
+  async #branch(s: Session): Promise<void> { try { const { data } = await this.#api<{ data: { branch: { current?: string } } }>('GET', `/api/vcs?${this.#at(s.dir)}`); s.branch = clean(data.branch.current, 80); this.#publish(); } catch { /* not a git folder */ } }
+
+  // ------------------------------------------------------------ what people see
+  #root(id: string): Session | undefined { let s = this.#sessions.get(id); for (let i = 0; s?.parent && i < 12; i++) { const up = this.#sessions.get(s.parent); if (!up) break; s = up; } return s; }
+  #family(id: string): Session[] { return [...this.#sessions.values()].filter((s) => this.#root(s.id)?.id === id); }
+  /** A codename that stays the same: picked from the ID, and on a clash the older job keeps it. */
+  #name(id: string, used: Set<string>): string {
+    const has = this.#names.get(id); if (has) return has; const from = hash(id) % NAMES.length; let name = '';
+    for (let i = 0; i < NAMES.length && !name; i++) { const n = NAMES[(from + i) % NAMES.length]!; if (!used.has(n)) name = n; }
+    name ||= `${NAMES[from]}-${id.slice(-2).toUpperCase()}`; this.#names.set(id, name); used.add(name); return name;
+  }
+  #publish(): void {
+    const since = Date.now() - this.#config.keepHours * 3_600_000; const jobs: Job[] = [];
+    const roots = [...this.#sessions.values()].filter((s) => !s.parent || !this.#sessions.has(s.parent)).filter((s) => s.running || s.updated > since || this.#family(s.id).some((x) => x.running));
+    const used = new Set(roots.map((s) => this.#names.get(s.id) ?? ''));
+    for (const s of roots.sort((a, b) => a.created - b.created)) {
+      const family = this.#family(s.id); const busy = family.filter((x) => x.running); const asker = family.find((x) => x.asks.size); const ask = asker ? [...asker.asks.values()][0]! : null;
+      const held = busy.length > 0 && this.#held.has(s.id); const seen = s.viewed >= s.idle && s.idle > 0;
+      const status = ask ? 'needs' : held ? 'paused' : busy.length ? 'working' : s.outcome === 'failed' && !seen ? 'error' : s.outcome === 'succeeded' && !seen ? 'done' : 'idle';
+      const now = ask ? `${ask.title}${ask.detail[0] ? `: ${ask.detail[0]}` : ''}` : held ? (busy.every((x) => this.#gated.has(x.id)) ? 'On hold before its next step' : 'Finishing its current step, then holding')
+        : busy.length ? (s.running ? s.now || 'Working' : `Waiting for a helper: ${busy[0]!.title || 'side job'}`) : s.outcome === 'failed' ? s.error : s.outcome === 'succeeded' ? 'Finished' : s.outcome === 'interrupted' ? 'Stopped' : 'Not started';
+      const t = family.reduce((a, x) => ({ n: a.n + x.tokens.input + x.tokens.output + x.tokens.reasoning + x.tokens.cache.write, c: a.c + x.tokens.cache.read }), { n: 0, c: 0 });
+      jobs.push({ id: s.id, code: this.#name(s.id, used), look: hash(s.id + 'look') % LOOKS, title: clean(s.title, 160) || 'Untitled job', repo: clean(this.#projects.get(s.project) ?? basename(s.dir), 80), branch: s.branch, status, now: clean(now, 400),
+        tokens: t.n, cached: t.c, started: s.created, updated: s.updated, helpers: busy.filter((x) => x !== s).length, queued: s.waiting.size, ask, seen });
+    }
+    this.#store.state.jobs = jobs.slice(-40); this.#store.changed();
+  }
+
+  async history(id: string): Promise<void> {
+    const s = this.#sessions.get(id); if (!s || this.#loaded.has(id)) return; this.#loaded.add(id);
+    try {
+      const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/message?limit=40&order=desc`); const lines: Line[] = [];
+      for (const m of data.reverse()) {
+        const t = m.time.created;
+        if (m.type === 'user') lines.push({ t, kind: 'you', text: clean(m.text) });
+        else if (m.type === 'assistant') for (const c of m.content ?? []) {
+          if (c.type === 'text') lines.push({ t, kind: 'agent', text: clean(c.text) });
+          else if (c.type === 'tool') { lines.push({ t, kind: 'tool', text: clean(describe(c.name, typeof c.state.input === 'object' ? c.state.input : {}, s.dir), 300) }); if (c.state.status === 'error') lines.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) }); }
+        }
+        if (m.error) lines.push({ t, kind: 'error', text: clean(m.error.message, 400) });
+      }
+      this.#store.setLines(id, lines);
+    } catch (e) { this.#loaded.delete(id); throw e; }
+  }
+
+  // ------------------------------------------------------------ actions
+  async act(a: Action): Promise<void> {
+    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+    if (a.type === 'start') return this.#begin(a.repo, a.text);
+    const s = this.#sessions.get(a.id); if (!s || s.parent) throw new Refused('That job is no longer there.');
+    const family = this.#family(s.id); const busy = family.filter((x) => x.running); const ids = family.map((x) => x.id); const path = `/api/session/${s.id}`;
+    const asker = 'ask' in a ? family.find((x) => x.asks.has(a.ask)) : undefined; if ('ask' in a && !asker) throw new Refused('That question has already been answered.');
+    switch (a.type) {
+      case 'pause':
+        if (!busy.length) throw new Refused('That job is not running.'); if (!this.#store.state.canPause) throw new Refused('Pausing needs the hold plugin in OpenCode.');
+        await this.#hold(ids, s.dir); this.#store.line(s.id, 'note', 'Paused by you'); break;
+      case 'resume': await this.#release(ids, s.dir); this.#store.line(s.id, 'note', 'Resumed by you'); break;
+      case 'stop': await this.#halt(s, busy, ids); break;
+      case 'seen': if (s.idle) { await this.#api('POST', `${path}/view`, { idle: s.idle }); s.viewed = s.idle; } break;
+      case 'approve': await this.#api('POST', `/api/session/${asker!.id}/permission/${a.ask}/reply`, { decision: 'once' }); break;
+      case 'deny': {
+        const ask = asker!.asks.get(a.ask)!;
+        if (ask.kind !== 'permission') await this.#api('DELETE', `/api/session/${asker!.id}/form/${a.ask}`); else await this.#api('POST', `/api/session/${asker!.id}/permission/${a.ask}/reply`, { decision: 'reject', ...(a.why ? { message: a.why } : {}) }); break;
+      }
+      case 'reply': {
+        const ask = asker!.asks.get(a.ask)!; if (ask.kind !== 'question') throw new Refused('That needs a yes or no.'); const keys = new Set(ask.fields.map((f) => f.key));
+        await this.#api('POST', `/api/session/${asker!.id}/form/${a.ask}/reply`, { answer: Object.fromEntries(Object.entries(a.answer).filter(([k]) => keys.has(k))) }); break;
+      }
+      case 'say': await this.#api('POST', `${path}/prompt`, { text: a.text, delivery: a.when === 'next' ? 'queue' : 'steer' }); break;
+    }
+    this.#publish();
+  }
+  /** Stops first and lets go of any hold last, so a held job cannot run on for a moment. */
+  async #halt(s: Session, busy: Session[], ids: string[]): Promise<void> {
+    const interrupt = (list: Session[]): Promise<unknown> => Promise.all(list.map((x) => this.#api('POST', `/api/session/${x.id}/interrupt`)));
+    if (busy.some((x) => x !== s)) {
+      // Stopping a helper wakes the job that asked for it, which would then call the model again. Hold it, and keep stopping until nothing starts.
+      if (this.#store.state.canPause) await this.#hold(ids, s.dir);
+      for (let quiet = 0, round = 0; quiet < 3 && round < 40; round++) { const live = this.#family(s.id).filter((x) => x.running); quiet = live.length ? 0 : quiet + 1; await interrupt(live); await new Promise((r) => setTimeout(r, 120)); }
+    } else await interrupt(busy);
+    if (this.#store.state.canPause) await this.#release(this.#family(s.id).map((x) => x.id), s.dir);
+  }
+  async #hold(ids: string[], dir: string): Promise<void> { for (const id of (await this.#rpc('hold', ids, dir)).output.held) this.#held.add(id); }
+  async #release(ids: string[], dir: string): Promise<void> { await this.#rpc('release', ids, dir); for (const id of ids) { this.#held.delete(id); this.#gated.delete(id); } }
+  async #begin(repo: string, text: string): Promise<void> {
+    if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');
+    // Giving it a title saves the model call OpenCode would otherwise make to think of one.
+    const title = clean(text.split('\n').find((l) => l.trim()) ?? 'New job', 70); const { data } = await this.#api<{ data: Info }>('POST', '/api/session', { location: { directory: `${this.#config.workspace}/${repo}` }, title });
+    if (!this.#sessions.has(data.id)) this.#add(data); await this.#api('POST', `/api/session/${data.id}/prompt`, { text });
+  }
+}

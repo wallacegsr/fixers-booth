@@ -1,0 +1,27 @@
+# Add this service to the stack that already runs OpenCode and Hermes, so they can reach
+# each other by name. Set the ${...} values as stack variables in Portainer.
+services:
+  booth:
+    image: ghcr.io/wallacegsr/fixers-booth:latest
+    restart: unless-stopped
+    environment:
+      BOOTH_PASSWORD: ${BOOTH_PASSWORD:?set BOOTH_PASSWORD}      # for signing in, 12 characters or more
+      BOOTH_URL: ${BOOTH_URL:?set BOOTH_URL}                     # the address you open in the browser
+      OPENCODE_URL: http://opencode:4096                      # leave out to use only Hermes
+      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:?set OPENCODE_PASSWORD}
+      HERMES_URL: http://hermes:8642                          # leave out to use only OpenCode
+      HERMES_KEY: ${HERMES_API_KEY:?set HERMES_API_KEY}
+    ports: ["${BOOTH_BIND:-127.0.0.1}:8700:8700"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+
+  # Add these to your existing Hermes service. Do not publish port 8642: whoever can use
+  # it can run commands as Hermes.
+  hermes:
+    environment:
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_KEY: ${HERMES_API_KEY:?set HERMES_API_KEY}

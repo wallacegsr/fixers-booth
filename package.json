@@ -1,0 +1,20 @@
+{
+  "name": "fixers-booth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "esbuild web/src/main.js --bundle --minify --format=iife --target=es2022 --outfile=web/dist/app.js && cp web/index.html web/style.css web/dist/",
+    "start": "node server/main.ts",
+    "demo": "npm run build && BOOTH_DEMO=true node server/main.ts",
+    "check": "tsc -p tsconfig.json",
+    "test": "node --test --test-timeout=120000 test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "three": "0.188.0",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,106 @@
+# Fixer's Booth
+
+A small 3D cyberpunk scene that shows what your coding agents are doing and lets you steer them. It works with [OpenCode](https://opencode.ai) and [Hermes Agent](https://github.com/NousResearch/hermes-agent) running on your own server, and you use it from a browser on any machine.
+
+![The street, with one agent waiting for permission](docs/street.jpg)
+
+Each job is a person at a desk. Their screen, the lights around their seat and the sign over their head show how it is going:
+
+| Colour | Meaning |
+|---|---|
+| Cyan | Working |
+| Yellow | Needs you: a permission or a question |
+| Blue | Paused |
+| Red | Stopped with an error |
+| Green | Finished, waiting on the side until you mark it as seen |
+
+Drones are helpers (subagents), and the tank fills with the tokens used by the jobs shown. The list on the side always has every job, also when there are more than fit in the picture.
+
+There are three places, and you can switch at the top at any time. They show the same jobs.
+
+- **Street**: the overview. Every job has a lit window in the building, up to twelve, and you can click a window to open its job. The first five active jobs sit outside with Hermes at the counter, and finished ones wait at the bus stop. The roof screen counts jobs by status, each project is a koi, and there is traffic while work is under way. Click the bar's door or the red gate to go there.
+- **Café**: inside Chrome & Tonic, the bar on the corner. Hermes serves, active jobs sit at the five desks and finished ones at the bar. The board lists who is up next.
+- **Alley**: Hermes runs a noodle stall in the rain. Active jobs sit at the counter and at the shrine of servers, and finished ones wait on the bench. The roof screen shows what matters most, the train runs while there is work under way, and a lit capsule window is a quiet job.
+
+![Inside Chrome & Tonic](docs/bar.jpg)
+
+![The alley](docs/alley.jpg)
+
+## What you can do
+
+- Start a job through Hermes, or straight in OpenCode in a project you pick.
+- Pause, resume and stop one job or all of them.
+- Add instructions at a job's next step, or for when it finishes.
+- Approve a command once, deny it, or deny it with a reason so the job carries on another way.
+- Hide all titles, text and commands with **Hide details** when someone is looking over your shoulder.
+
+## Tokens
+
+Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on what you press. Two things to know:
+
+- Extra instructions are part of the conversation, so they cost what they would cost anywhere else.
+- Pausing costs nothing, but after a long pause the provider may have dropped its prompt cache. The next step then pays full price for the conversation so far.
+
+## Try it
+
+Needs Node 24 or newer. The demo uses made-up data and connects to nothing.
+
+```sh
+npm ci --ignore-scripts
+npm run demo
+```
+
+Then open <http://localhost:8700>.
+
+## Install
+
+1. **Add it to your stack.** Copy the `booth` service from [compose.example.yaml](compose.example.yaml) into the stack that runs OpenCode and Hermes, and set the variables listed there. Give each password its own long random value.
+2. **Turn on the Hermes API.** Add the three `API_SERVER_` settings from the same file to your Hermes service. Keep port 8642 unpublished.
+3. **Add the pause plugin to OpenCode.** Copy [opencode-plugin/index.js](opencode-plugin/index.js) into OpenCode's own settings folder as `~/.config/opencode/plugins/booth-hold.js`. OpenCode picks it up without a restart. Without it everything else works, but there is no Pause button.
+4. **Open it.** `BOOTH_URL` must be exactly the address you type in the browser.
+
+Use HTTPS if you open it from another machine; otherwise your password and your agents' output cross the network readable. A reverse proxy works, and so does `tailscale serve 8700`. It is published on `127.0.0.1` only, so set `BOOTH_BIND` if your proxy runs on another machine.
+
+## Settings
+
+| Variable | Default | |
+|---|---|---|
+| `BOOTH_PASSWORD` | | Needed. 12 characters or more |
+| `BOOTH_URL` | `http://localhost:8700` | The address you open |
+| `OPENCODE_URL`, `OPENCODE_PASSWORD` | | Your OpenCode server |
+| `OPENCODE_USER` | `opencode` | |
+| `HERMES_URL`, `HERMES_KEY` | | The Hermes API and its key |
+| `BOOTH_WORKSPACE` | `/workspace` | The folder with your projects, as OpenCode sees it |
+| `BOOTH_NAME` | `Fixer's Booth` | The name at the top and on the sign-in page |
+| `BOOTH_KEEP_HOURS` | `12` | How long quiet jobs stay listed |
+| `BOOTH_TOKEN_GAUGE` | `1000000` | Tokens that fill the tank |
+| `BOOTH_DEMO` | | `true` for made-up data and no sign-in |
+
+Any of these can be read from a file instead, for example `BOOTH_PASSWORD_FILE=/run/secrets/booth`.
+
+## Security
+
+Whoever signs in can tell your agents what to do, so treat the password like one for the server itself.
+
+- The browser never gets the OpenCode password or the Hermes key. It can only ask for the actions listed above.
+- There is no "always allow". Every approval counts once.
+- Anything an agent writes is shown as plain text, never as part of the page. Things that look like keys or passwords are masked, but don't rely on that to catch everything.
+- The page loads nothing from other sites and sends nothing to them. There is no tracking.
+- Nothing is saved: no database, and job contents are not logged. A restart signs everyone out.
+- The container runs as an ordinary user with a read-only disk, no extra rights and no access to Docker.
+
+Please report security problems [privately](SECURITY.md).
+
+## Good to know
+
+- Pause takes effect before the next model call or tool call. A command that is already running finishes first.
+- Only its own conversation with Hermes is shown. Chats you have with Hermes elsewhere stay there, but the OpenCode jobs they start do appear.
+- Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation and tested against a stand-in.
+
+## Development
+
+`npm run check` checks types, `npm run build` builds the page and `npm test` runs the tests. With `opencode` installed they start a private copy of it with a scripted model, so no tokens are used and your own sessions are not touched.
+
+`server/` is the bridge and uses only what comes with Node. `web/` is the page, `opencode-plugin/` the pause plugin.
+
+MIT licensed. Includes [three.js](https://threejs.org), also MIT.
