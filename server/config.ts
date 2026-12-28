@@ -27,7 +27,8 @@ export function loadConfig(): Config {
   };
   // The demo has no login, so it must never be able to reach real agents.
   if (demo) { config.opencode.url = ''; config.hermes.url = ''; return config; }
-  if (config.password.length < 12) throw new Error('Set BOOTH_PASSWORD to at least 12 characters (or BOOTH_DEMO=true to look around with made-up data).');
+  if (!config.password) throw new Error('Set BOOTH_PASSWORD to at least 12 characters (or BOOTH_DEMO=true to look around with made-up data).');
+  if (config.password.length < 12) throw new Error(`BOOTH_PASSWORD must be at least 12 characters, but only ${config.password.length} arrived. If you typed more, look for a $ in it: Docker Compose and Portainer treat $ and what follows as a variable and drop it. Use letters and digits only, or write $$ for each $.`);
   if (!config.opencode.url && !config.hermes.url) throw new Error('Set OPENCODE_URL, HERMES_URL or both.');
   if (config.hermes.url && !config.hermes.key) throw new Error('HERMES_URL needs HERMES_KEY, the same value as API_SERVER_KEY in Hermes.');
   return config;

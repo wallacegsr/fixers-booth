@@ -25,6 +25,6 @@ test('signing in, bad input and signing out', async () => {
 });
 test('wrong passwords are slowed down', async () => { const got = []; for (let i = 0; i < 7; i++) got.push((await booth.post('/api/login', { password: 'guess ' + i })).status); assert.deepEqual(got, [401, 401, 401, 401, 401, 429, 429]); assert.ok(!booth.output().includes('server-secret-value') && !booth.output().includes('guess')); });
 test('it will not start without a real password, and a demo cannot reach agents', async () => {
-  assert.match(run({ OPENCODE_URL: 'http://x' }).stderr, /BOOTH_PASSWORD/); assert.match(run({ OPENCODE_URL: 'http://x', BOOTH_PASSWORD: 'short' }).stderr, /at least 12/); assert.match(run({ HERMES_URL: 'http://x', BOOTH_PASSWORD: 'long enough password' }).stderr, /HERMES_KEY/);
+  assert.match(run({ OPENCODE_URL: 'http://x' }).stderr, /BOOTH_PASSWORD/); assert.match(run({ OPENCODE_URL: 'http://x', BOOTH_PASSWORD: 'short' }).stderr, /at least 12 characters, but only 5 arrived/); assert.match(run({ HERMES_URL: 'http://x', BOOTH_PASSWORD: 'long enough password' }).stderr, /HERMES_KEY/);
   const demo = await startBridge({ BOOTH_DEMO: 'true', OPENCODE_URL: 'http://127.0.0.1:9' }); try { await demo.watch(); assert.equal(demo.state.demo, true); await demo.act({ type: 'start', repo: 'demo-api', text: 'x' }); } finally { await demo.stop(); }
 });

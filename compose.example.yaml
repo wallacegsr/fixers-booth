@@ -1,5 +1,6 @@
 # Add this service to the stack that already runs OpenCode and Hermes, so they can reach
-# each other by name. Set the ${...} values as stack variables in Portainer.
+# each other by name. Set the ${...} values as stack variables in Portainer. Use letters and
+# digits for passwords: Docker Compose takes a $ as the start of a variable and drops it.
 services:
   booth:
     image: ghcr.io/wallacegsr/fixers-booth:latest

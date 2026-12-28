@@ -54,7 +54,7 @@ Then open <http://localhost:8700>.
 
 ## Install
 
-1. **Add it to your stack.** Copy the `booth` service from [compose.example.yaml](compose.example.yaml) into the stack that runs OpenCode and Hermes, and set the variables listed there. Give each password its own long random value.
+1. **Add it to your stack.** Copy the `booth` service from [compose.example.yaml](compose.example.yaml) into the stack that runs OpenCode and Hermes, and set the variables listed there. Give each password its own long random value of letters and digits; Docker Compose drops a `$` and what follows it.
 2. **Turn on the Hermes API.** Add the three `API_SERVER_` settings from the same file to your Hermes service. Keep port 8642 unpublished.
 3. **Add the pause plugin to OpenCode.** Copy [opencode-plugin/index.js](opencode-plugin/index.js) into OpenCode's own settings folder as `~/.config/opencode/plugins/booth-hold.js`. OpenCode picks it up without a restart. Without it everything else works, but there is no Pause button.
 4. **Open it.** `BOOTH_URL` must be exactly the address you type in the browser.
