@@ -57,7 +57,7 @@ export class Board {
     if (LIVE.has(status)) { if (c.by && c.lane !== c.by) this.#place(c, c.by); } else if (status === 'done' && c.lane !== 'done') this.#place(c, 'done');
   }
   #run(ref: string, status: CardStatus, next: string): void {
-    const c = this.#cards.find((x) => x.ref === ref); if (!c) { this.#heard.set(next || ref, status); if (this.#heard.size > 200) this.#heard.delete(this.#heard.keys().next().value!); return; }
+    if (!ref) return; const c = this.#cards.find((x) => x.ref === ref); if (!c) { this.#heard.set(next || ref, status); if (this.#heard.size > 200) this.#heard.delete(this.#heard.keys().next().value!); return; }
     if (next) c.ref = next; this.#set(c, status); this.#show();
   }
   #jobs(): void {

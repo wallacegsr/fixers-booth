@@ -41,7 +41,7 @@ export class Demo implements Backend {
   }
   async prompt(ref: string): Promise<string> { return this.#store.state.jobs.find((j) => j.id === ref)?.title ?? ''; }
   async halt(ref: string): Promise<void> { await this.act({ type: 'stop', id: ref.startsWith('ses_') ? ref : 'hermes' }); }
-  #hermes(run: string, status: 'done' | 'stopped', text: string): void { if (this.#run !== run) return; this.#run = ''; const h = this.#store.state.hermes; h.status = 'idle'; h.now = 'Ready for a request'; this.#store.line('hermes', status === 'done' ? 'agent' : 'note', text); this.#store.onRun(run, status, ''); this.#store.changed(); }
+  #hermes(run: string, status: 'done' | 'stopped', text: string): void { if (!run || this.#run !== run) return; this.#run = ''; const h = this.#store.state.hermes; h.status = 'idle'; h.now = 'Ready for a request'; this.#store.line('hermes', status === 'done' ? 'agent' : 'note', text); this.#store.onRun(run, status, ''); this.#store.changed(); }
   async act(a: Action): Promise<string | void> {
     const s = this.#store.state;
     if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return j.id; }
