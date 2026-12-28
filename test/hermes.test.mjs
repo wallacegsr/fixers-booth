@@ -7,6 +7,10 @@ let hermes; let booth; const me = (status) => until(() => booth.state.hermes.sta
 before(async () => { hermes = await fakeHermes('stub-key'); booth = await startBridge({ HERMES_URL: hermes.url, HERMES_KEY: 'stub-key' }); await booth.login(); await booth.watch(); await until(() => booth.state.links.hermes === 'up', 'Hermes'); });
 after(async () => { await booth?.stop(); hermes?.close(); });
 
+test('a key Hermes does not accept is explained', async () => {
+  assert.match(booth.output(), /Hermes is connected\./); const other = await startBridge({ HERMES_URL: hermes.url, HERMES_KEY: 'some-other-key' });
+  try { const said = await until(() => /did not accept HERMES_KEY/.test(other.output()) && other.output(), 'the explanation'); assert.match(said, /\/opt\/data\/\.env/); assert.ok(!said.includes('some-other-key')); } finally { await other.stop(); }
+});
 test('picks up its earlier conversation', async () => { assert.deepEqual((await booth.lines('hermes')).map((l) => l.text), ['Earlier request', 'Earlier answer']); });
 test('a request runs and finishes', async () => {
   await say('plan something'); await until(async () => (await last()) === 'All done.', 'the answer'); await until(() => booth.state.hermes.tokens === 15 && booth.state.hermes.status === 'idle', 'the token count');

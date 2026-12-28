@@ -55,8 +55,8 @@ Then open <http://localhost:8700>.
 ## Install
 
 1. **Add it to your stack.** Copy the `booth` service from [compose.example.yaml](compose.example.yaml) into the stack that runs OpenCode and Hermes, and set the variables listed there. Give each password its own long random value of letters and digits; Docker Compose drops a `$` and what follows it.
-2. **Turn on the Hermes API.** Add the three `API_SERVER_` settings from the same file to your Hermes service. Keep port 8642 unpublished.
-3. **Add the pause plugin to OpenCode.** Copy [opencode-plugin/index.js](opencode-plugin/index.js) into OpenCode's own settings folder as `~/.config/opencode/plugins/booth-hold.js`. OpenCode picks it up without a restart. Without it everything else works, but there is no Pause button.
+2. **Turn on the Hermes API.** Add the three `API_SERVER_` settings from the same file to your Hermes service. Keep port 8642 unpublished. If Hermes has run before, it has already made its own key, and that one wins over yours. Remove it in the Hermes container with `sed -i '/^API_SERVER_KEY=/d' /opt/data/.env`, then restart Hermes.
+3. **Add the pause plugin to OpenCode.** Copy [opencode-plugin/index.js](opencode-plugin/index.js) into OpenCode's own settings folder as `~/.config/opencode/plugins/booth-hold.js`, where `~` is the home of the user OpenCode runs as. A container's console often opens as another user. OpenCode picks it up without a restart. Without it everything else works, but there is no Pause button.
 4. **Open it.** `BOOTH_URL` must be exactly the address you type in the browser.
 
 Use HTTPS if you open it from another machine; otherwise your password and your agents' output cross the network readable. A reverse proxy works, and so does `tailscale serve 8700`. It is published on `127.0.0.1` only, so set `BOOTH_BIND` if your proxy runs on another machine.

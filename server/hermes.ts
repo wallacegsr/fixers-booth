@@ -6,12 +6,14 @@ import { sse } from './sse.ts';
 import { Refused, clean, type Action, type Backend, type Store } from './store.ts';
 
 interface Run { run_id: string; status: string; output?: string; error?: unknown; usage?: { total_tokens?: number }; pending_controls?: { prompt_id?: string; request_id?: string; execution_generation?: number }[]; delivery?: string }
+// Hermes makes its own key on its first start and prefers it to the one in its environment.
+const KEY = "Hermes did not accept HERMES_KEY. If API_SERVER_KEY has the same value in the Hermes service, Hermes is using an older key of its own: remove the API_SERVER_KEY line from /opt/data/.env in the Hermes container, then restart Hermes.";
 const ENDED = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 export const HERMES = 'hermes';
 
 export class HermesLink implements Backend {
   #config: Config; #store: Store; #abort = new AbortController(); #timer: NodeJS.Timeout | null = null;
-  #session = ''; #runs = new Set<string>(); #generation = new Map<string, number>(); #asking = ''; #stopped = new Set<string>();
+  #said = ''; #session = ''; #runs = new Set<string>(); #generation = new Map<string, number>(); #asking = ''; #stopped = new Set<string>();
 
   constructor(config: Config, store: Store) { this.#config = config; this.#store = store; }
   start(): void { this.#store.state.links.hermes = 'down'; void this.#check(); this.#timer = setInterval(() => void this.#check(), 20_000); }
@@ -27,13 +29,15 @@ export class HermesLink implements Backend {
     return (text ? JSON.parse(text) : null) as T;
   }
 
+  /** Logs a change in the connection once, not on every try. */
+  #say(text: string): void { if (text !== this.#said) { this.#said = text; console.log(text); } }
   async #check(): Promise<void> {
     const links = this.#store.state.links; const was = links.hermes;
     try {
       const { features = {} } = await this.#api<{ features?: Record<string, boolean> }>('GET', '/v1/capabilities');
       if (!features.run_submission || !features.run_events_sse) throw new Error('this Hermes version has no runs API');
-      if (!this.#session) await this.#resume(); links.hermes = 'up';
-    } catch (e) { if (was !== 'down' || !this.#session) console.error('Hermes is not reachable:', (e as Error).message); links.hermes = 'down'; }
+      if (!this.#session) await this.#resume(); links.hermes = 'up'; this.#say('Hermes is connected.');
+    } catch (e) { this.#say((e as { status?: number }).status === 401 ? KEY : `Hermes is not reachable: ${(e as Error).message}`); links.hermes = 'down'; }
     if (was !== links.hermes) this.#store.changed();
   }
   /** Picks up its last conversation, so a restart does not lose the thread. */

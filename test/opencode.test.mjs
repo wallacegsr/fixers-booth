@@ -12,7 +12,7 @@ before(async () => { rig = await openCodeRig(); booth = await startBridge(env())
 after(async () => { await booth?.stop(); await rig?.stop(); });
 const start = (text, repo = 'demo-shop') => booth.act({ type: 'start', repo, text }); const calls = (rest) => rig.model.calls.filter((c) => c.rest === rest).length;
 
-test('lists the projects and sees the hold plugin', () => { assert.deepEqual(booth.state.repos, ['demo-api', 'demo-shop']); assert.equal(booth.state.canPause, true); });
+test('lists the projects and sees the hold plugin', () => { assert.deepEqual(booth.state.repos, ['demo-api', 'demo-shop']); assert.equal(booth.state.canPause, true); assert.match(booth.output(), /OpenCode is connected\./); });
 
 test('a job runs, finishes and costs exactly one model call', async () => {
   await start('say hello there'); const j = await booth.is('say hello there', 'done'); assert.equal(j.repo, 'demo-shop'); assert.equal(j.branch, 'main'); assert.ok(j.tokens > 0);

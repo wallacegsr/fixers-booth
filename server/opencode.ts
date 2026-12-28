@@ -46,7 +46,7 @@ const VERB: Record<string, string> = { shell: 'Wants to run a command', edit: 'W
 
 export class OpenCode implements Backend {
   #config: Config; #store: Store; #sessions = new Map<string, Session>(); #projects = new Map<string, string>(); #names = new Map<string, string>(); #held = new Set<string>(); #gated = new Set<string>();
-  #abort = new AbortController(); #loaded = new Set<string>(); #backlog: Event[] | null = null; #poll: NodeJS.Timeout | null = null; #auth: string; #line = new AbortController();
+  #said = ''; #abort = new AbortController(); #loaded = new Set<string>(); #backlog: Event[] | null = null; #poll: NodeJS.Timeout | null = null; #auth: string; #line = new AbortController();
 
   constructor(config: Config, store: Store) {
     this.#config = config; this.#store = store; this.#auth = 'Basic ' + Buffer.from(`${config.opencode.user}:${config.opencode.password}`).toString('base64');
@@ -63,6 +63,8 @@ export class OpenCode implements Backend {
     if (!response.ok) { const e = new Error(`OpenCode answered ${response.status} to ${method} ${path.split('?')[0]}`) as Error & { status?: number }; e.status = response.status; throw e; }
     return (text ? JSON.parse(text) : null) as T;
   }
+  /** Logs a change in the connection once, not on every try. */
+  #say(text: string): void { if (text !== this.#said) { this.#said = text; console.log(text); } }
   #at(dir: string): string { return 'location[directory]=' + encodeURIComponent(dir); }
   /** Calls the hold plugin. OpenCode loads plugins in the background when a folder is first used, so "unavailable" (400) can mean "not yet". */
   async #rpc(method: string, sessionIDs: string[] | null, dir: string, tries = 8): Promise<{ output: { held: string[]; waiting: string[] } }> {
@@ -79,7 +81,7 @@ export class OpenCode implements Backend {
       try {
         const query = TYPES.map((t) => 'types=' + t).join('&');
         const response = await fetch(`${this.#config.opencode.url}/api/event?${query}`, { headers: { authorization: this.#auth }, redirect: 'error', signal: AbortSignal.any([this.#abort.signal, this.#line.signal]) });
-        if (response.status === 401) throw new Error('OpenCode refused the password. Check OPENCODE_PASSWORD.');
+        if (response.status === 401) throw new Error('it refused the password. OPENCODE_PASSWORD must be the same here and in OpenCode.');
         if (!response.ok) throw new Error(`OpenCode answered ${response.status} to the event stream`);
         this.#backlog = []; const synced = this.#sync().then(() => { wait = 1000; });
         synced.catch((e: Error) => { console.error('Could not read the OpenCode sessions:', e.message); this.#line.abort(); });
@@ -90,7 +92,7 @@ export class OpenCode implements Backend {
         throw new Error('the event stream ended');
       } catch (e) {
         if (this.#abort.signal.aborted) return;
-        if (this.#store.state.links.opencode === 'up' || wait === 1000) console.error('OpenCode connection lost:', (e as Error).message);
+        this.#say(`OpenCode is not connected: ${(e as Error).message}`);
         this.#store.state.links.opencode = 'down'; this.#store.changed();
         await new Promise((r) => setTimeout(r, wait));
       }
@@ -110,7 +112,7 @@ export class OpenCode implements Backend {
       for (const a of asks.data) this.#permission(s, a); for (const f of forms.data) this.#form(s, f);
     }));
     await this.#checkHold(); await this.#repos();
-    this.#store.state.links.opencode = 'up'; const late = this.#backlog ?? []; this.#backlog = null; for (const e of late) this.#apply(e);
+    this.#store.state.links.opencode = 'up'; this.#say('OpenCode is connected.'); const late = this.#backlog ?? []; this.#backlog = null; for (const e of late) this.#apply(e);
     for (const s of this.#sessions.values()) if (s.running && !s.parent) void this.#branch(s); this.#publish();
   }
   async #checkHold(tries?: number): Promise<void> {
