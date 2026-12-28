@@ -31,9 +31,10 @@
       <p class="link" id="link-opencode"><b>OpenCode</b> <span></span></p>
       <p id="gauge"><b id="total">0</b> tokens</p>
       <p id="demo" hidden>Demo with made-up data</p>
-      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false">Street</button><button type="button" data-place="room" aria-pressed="false">Café</button><button type="button" data-place="alley" aria-pressed="false">Alley</button></div>
+      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false">Street</button><button type="button" data-place="room" aria-pressed="false">Café</button><button type="button" data-place="alley" aria-pressed="false">Alley</button><button type="button" data-place="board" aria-pressed="false">Board</button></div>
       <p id="alert" role="status" hidden></p>
     </header>
+    <section id="board" aria-label="Board" hidden></section>
     <p id="offline" role="alert" hidden>Not connected. Trying again…</p>
     <p id="flat" hidden>The 3D view needs WebGL 2. Everything else still works.</p>
     <div id="tools">
@@ -48,19 +49,23 @@
   </section>
 
   <aside id="side" aria-label="Agents">
+    <div id="grip" role="separator" aria-orientation="vertical" aria-label="Width of this panel" tabindex="0" title="Drag to resize, double-click to reset"></div>
     <div id="listbar"><h2>Agents</h2><button type="button" id="new" aria-pressed="false">New job</button></div>
     <div id="list"></div>
 
     <form id="fresh" hidden>
+      <h2 id="fresh-title">New job</h2>
       <label for="job">What should be done?</label>
       <textarea id="job" rows="5" maxlength="12000"></textarea>
       <fieldset id="via"><legend>Who should take it?</legend>
         <label class="pick"><input type="radio" name="via" value="hermes" checked><span>Hermes</span></label>
         <label class="pick"><input type="radio" name="via" value="opencode"><span>OpenCode</span></label>
+        <label class="pick"><input type="radio" name="via" value="todo"><span>Nobody yet</span></label>
       </fieldset>
       <p class="hint" id="via-hint"></p>
       <div id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>
       <button class="act main" id="begin">Start</button>
+      <div id="card-acts"></div>
     </form>
 
     <section id="detail" aria-live="off">
@@ -68,7 +73,8 @@
       <div id="ask" hidden></div>
       <div id="acts" class="row"></div>
       <div id="facts"></div>
-      <ol id="log" aria-label="Activity" tabindex="0"></ol>
+      <div id="logbar"><h3>Activity</h3></div>
+      <div id="log" role="region" aria-label="Activity" tabindex="0"></div>
       <form id="talk">
         <label for="say" id="say-label">Add instructions</label>
         <textarea id="say" rows="2" maxlength="12000"></textarea>
@@ -81,6 +87,7 @@
     <p id="note" role="alert" hidden></p>
   </aside>
 </main>
+<dialog id="sure"><h2></h2><p></p><div class="row"><button type="button" class="act stop" value="yes"></button><button type="button" class="act" value="">Cancel</button></div></dialog>
 <script src="app.js"></script>
 </body>
 </html>

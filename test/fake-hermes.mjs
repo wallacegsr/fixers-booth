@@ -2,6 +2,8 @@
 // of the conversation; it is not proof that a real Hermes behaves the same.
 import { createServer } from 'node:http';
 
+const CODE = 'Here it is:\n\n```js\n' + Array.from({ length: 20 }, (_, i) => `const row${i + 1} = "<img src=x onerror=window.pwned=1>";`).join('\n') + '\n```\n\nThat is all.';
+
 export async function fakeHermes(key) {
   const runs = new Map(); const locked = new Map(); const calls = []; let n = 0; const sessions = [{ id: 'booth-old', source: 'api_server' }];
   const emit = (run, event, data = {}) => { const frame = `event: ${event}\ndata: ${JSON.stringify({ event, run_id: run.id, ...data })}\n\n`; run.log.push(frame); for (const r of run.watch) r.write(frame); };
@@ -20,7 +22,7 @@ export async function fakeHermes(key) {
         emit(run, 'tool.started', { tool: 'terminal', preview: 'opencode run' });
         if (/approve/.test(run.input)) { run.status = 'waiting_for_approval'; run.controls = [{ kind: 'approval', request_id: 'appr_1', execution_generation: 7 }]; emit(run, 'approval.request', { command: 'rm -rf build', description: 'Deletes a folder', choices: ['once', 'deny'] }); }
         else if (/wait/.test(run.input)) { /* keeps running until stopped */ } else if (/break/.test(run.input)) end(run, 'failed', { error: 'The model is not set up' });
-        else { emit(run, 'tool.completed', { tool: 'terminal', duration: 0.1, error: false }); end(run, 'completed', { output: 'All done.', usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }); }
+        else { emit(run, 'tool.completed', { tool: 'terminal', duration: 0.1, error: false }); end(run, 'completed', { output: /show code/.test(run.input) ? CODE : 'All done.', usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }); }
       }, 60); return;
     }
     const [, id, what] = path.match(/^\/v1\/runs\/(\w+)(?:\/([\w-]+))?$/) ?? []; const run = runs.get(id); if (!run) return json(404, { error: 'not found' });

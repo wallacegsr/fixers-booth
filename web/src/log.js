@@ -1,0 +1,51 @@
+// The terminal: what an agent did and said. New lines are added below the old ones without
+// touching them, so text you are selecting stays selected.
+import { byTouch, copyButton, el } from './dom.js';
+
+const MOST = 140; const TALL = 12; const lines = (n) => `${n} line${n === 1 ? '' : 's'}`;
+/** Splits an answer into text and fenced code. */
+export function split(text) {
+  const parts = []; let code = null; let rest = []; const flush = () => { const t = rest.join('\n').trim(); if (t) parts.push({ text: t }); rest = []; };
+  for (const line of text.split('\n')) {
+    const m = line.match(/^\s{0,3}(`{3,}|~{3,})\s*([\w+#./-]*)/);
+    if (!code && m) { flush(); code = { fence: m[1], lang: m[2], body: [] }; } else if (code && m && m[1].startsWith(code.fence) && !m[2]) { parts.push({ code: code.body.join('\n'), lang: code.lang }); code = null; } else (code ? code.body : rest).push(line);
+  }
+  if (code) parts.push({ code: code.body.join('\n'), lang: code.lang }); flush(); return parts;
+}
+
+export function createLog(log, bar, { say, start, onBoard, onType }) {
+  let all = []; let empty = ''; let hidden = false; let pinned = true; let fold = start; // fold: 'all', 'none', or '' for steps closed and the rest open
+  const selecting = () => { const s = getSelection(); return !!s && !s.isCollapsed && log.contains(s.anchorNode); };
+  const down = () => { if (pinned && !selecting()) log.scrollTop = log.scrollHeight; };
+  log.addEventListener('scroll', () => { pinned = log.scrollTop + log.clientHeight > log.scrollHeight - 30; }); new ResizeObserver(down).observe(log);
+
+  const folding = (kind, open, title, count, ...body) => el('details', { class: kind, open: fold ? fold === 'none' : open }, el('summary', {}, el('b', {}, title), el('span', {}, count)), ...body);
+  const block = (text, open, tall) => { const n = text.split('\n').length; if (hidden) return el('p', {}, say(text)); return n > tall || (tall === TALL && text.length > 1400) ? folding('long', open, text.split('\n')[0].slice(0, 120), n > 1 ? lines(n) : 'Long', el('p', {}, text)) : el('p', {}, text); };
+  const step = (l) => el('li', { class: l.kind }, say(l.text));
+  function add(l) {
+    const last = log.lastElementChild;
+    if (l.kind === 'tool' && last?.steps) { last.steps.push(l); last.querySelector('ol').append(step(l)); last.querySelector('b').textContent = `${last.steps.length} steps`; last.querySelector('summary span').textContent = say(l.text); return; }
+    if (l.kind === 'tool') { const node = el('div', { class: 'msg tool' }, folding('steps', false, '1 step', say(l.text), el('ol', {}, step(l)))); node.steps = [l]; node.prepend(tools(() => node.steps.map((s) => s.text).join('\n'))); log.append(node); return; }
+    const body = l.kind === 'agent' && !hidden ? split(l.text).map((p) => (p.code === undefined ? block(p.text, true, 30) : el('div', { class: 'block' }, el('div', { class: 'tools' }, copyButton('Copy code', p.code)), folding('code', true, p.lang || 'code', lines(p.code.split('\n').length), el('pre', {}, p.code))))) : [block(l.text, false, TALL)];
+    log.append(el('div', { class: 'msg ' + l.kind }, tools(l.text, l.kind === 'you'), ...body));
+  }
+  const tools = (text, card) => !hidden && el('div', { class: 'tools' }, card && el('button', { type: 'button', class: 'mini', onclick: () => onBoard(text) }, 'To board'), copyButton('Copy', text));
+  function rebuild() { log.replaceChildren(); if (!all.length) log.append(el('p', { class: 'empty' }, empty)); for (const l of all) add(l); }
+  /** What "Copy all" gives: plain text that reads like a terminal session. */
+  const transcript = () => all.map((l) => ({ you: '> ', tool: '  $ ', note: '  # ', error: '  ! ' }[l.kind] ?? '') + l.text).join('\n');
+
+  const every = el('button', { type: 'button', class: 'mini', onclick: () => { fold = fold === 'all' ? 'none' : 'all'; for (const d of log.querySelectorAll('details')) d.open = fold === 'none'; name(); api.onFold(fold); down(); } }); const name = () => { every.textContent = fold === 'all' ? 'Expand all' : 'Collapse all'; }; name();
+  const copyAll = copyButton('Copy all', transcript); bar.append(every, copyAll);
+
+  // Like a terminal: typing or pasting here goes to the prompt.
+  log.addEventListener('keydown', (e) => { if (e.target !== log || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; if (e.key.length === 1 && e.key !== ' ') onType(''); else if (e.key === 'Enter') { e.preventDefault(); onType(''); } });
+  log.addEventListener('click', (e) => { if (!byTouch() && !selecting() && !e.target.closest('button,summary')) onType(''); });
+  document.addEventListener('paste', (e) => { if (!log.contains(document.activeElement) && document.activeElement !== document.body) return; const text = e.clipboardData?.getData('text/plain'); if (text && log.offsetParent) { e.preventDefault(); onType(text); } });
+
+  const api = {
+    onFold: () => {},
+    show(list, whenEmpty) { all = [...list]; empty = whenEmpty; pinned = true; rebuild(); log.scrollTop = log.scrollHeight; },
+    add(line) { if (!all.length) log.replaceChildren(); all.push(line); add(line); while (all.length > MOST && log.children.length > 1 && !selecting()) { const first = log.firstElementChild; all.splice(0, first.steps?.length ?? 1); first.remove(); } down(); },
+    hide(on) { hidden = on; copyAll.hidden = on; rebuild(); down(); }, asked: () => all.filter((l) => l.kind === 'you').map((l) => l.text),
+  }; return api;
+}

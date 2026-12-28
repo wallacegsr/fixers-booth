@@ -1,0 +1,25 @@
+/** Builds an element. Text always goes in as text, so nothing an agent writes can become markup. */
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) { if (v === undefined || v === null || v === false) continue; if (k.startsWith('on')) node.addEventListener(k.slice(2), v); else if (k === 'class') node.className = v; else if (k in node && !k.includes('-') && k !== 'list') node[k] = v; else node.setAttribute(k, v); }
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false)); return node;
+}
+export const STATUS = { idle: 'Idle', working: 'Working', needs: 'Needs you', paused: 'Paused', error: 'Error', done: 'Finished', queued: 'Queued', stopped: 'Stopped' };
+export const LIVE = new Set(['queued', 'working', 'needs', 'paused']);
+export const ago = (t) => { const m = Math.floor((Date.now() - t) / 60_000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
+
+/** Copies text. The second way is for pages without HTTPS, where browsers offer no clipboard. */
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* try the old way */ }
+  const back = document.activeElement; const box = el('textarea', { value: text, class: 'away', readOnly: true }); document.body.append(box); box.select(); const ok = document.execCommand('copy'); box.remove(); back?.focus?.({ preventScroll: true }); return ok;
+}
+export const copyButton = (label, text) => el('button', { type: 'button', class: 'mini', onclick: async (e) => { const b = e.currentTarget; const ok = await copy(typeof text === 'function' ? text() : text); b.textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { b.textContent = label; }, 1300); } }, label);
+
+const touch = matchMedia('(pointer: coarse)'); export const byTouch = () => touch.matches;
+/** Enter sends, Ctrl+Enter (or Shift, or Cmd on a Mac) starts a new line. On a touch screen Enter stays a new line. */
+export function sendOnEnter(box, send = () => box.form.requestSubmit()) {
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; // still choosing Japanese or Chinese characters
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); if (!document.execCommand('insertText', false, '\n')) box.setRangeText('\n', box.selectionStart, box.selectionEnd, 'end'); } else if (!e.shiftKey && !e.altKey && !touch.matches) { e.preventDefault(); send(); }
+  });
+}

@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.ts';
 import { sse } from './sse.ts';
-import { Refused, clean, type Action, type Backend, type Store } from './store.ts';
+import { LONG, Refused, clean, type Action, type Backend, type CardStatus, type Store } from './store.ts';
 
 interface Run { run_id: string; status: string; output?: string; error?: unknown; usage?: { total_tokens?: number }; pending_controls?: { prompt_id?: string; request_id?: string; execution_generation?: number }[]; delivery?: string; admission_id?: string; execution_generation?: number }
 // Hermes makes its own key on its first start and prefers it to the one in its environment.
@@ -14,7 +14,7 @@ export const HERMES = 'hermes';
 
 export class HermesLink implements Backend {
   #config: Config; #store: Store; #abort = new AbortController(); #timer: NodeJS.Timeout | null = null;
-  #said = ''; #session = ''; #runs = new Set<string>(); #generation = new Map<string, number>(); #asking = ''; #stopped = new Set<string>();
+  #said = ''; #session = ''; #runs = new Set<string>(); #generation = new Map<string, number>(); #asking = ''; #stopped = new Set<string>(); #earlier = new Map<string, string>();
 
   constructor(config: Config, store: Store) { this.#config = config; this.#store = store; }
   start(): void { this.#store.state.links.hermes = 'down'; void this.#check(); this.#timer = setInterval(() => void this.#check(), 20_000); }
@@ -37,7 +37,7 @@ export class HermesLink implements Backend {
     try {
       const { features = {} } = await this.#api<{ features?: Record<string, boolean> }>('GET', '/v1/capabilities');
       if (!features.run_submission || !features.run_events_sse) throw new Error('this Hermes version has no runs API');
-      if (!this.#session) await this.#resume(); links.hermes = 'up'; this.#say('Hermes is connected.');
+      if (!this.#session) await this.#resume(); links.hermes = 'up'; this.#say('Hermes is connected.'); for (const [id, text] of this.#earlier) { this.#earlier.delete(id); void this.#pickUp(id, text); }
     } catch (e) { this.#say((e as { status?: number }).status === 401 ? KEY : `Hermes is not reachable: ${(e as Error).message}`); links.hermes = 'down'; }
     if (was !== links.hermes) this.#store.changed();
   }
@@ -48,12 +48,28 @@ export class HermesLink implements Backend {
     try {
       const r = await this.#api<any>('GET', `/api/sessions/${encodeURIComponent(found)}/messages?inline_images=false`); const list: any[] = r.data ?? r.messages ?? r.items ?? [];
       this.#store.setLines(HERMES, list.filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-40)
-        .map((m) => ({ t: Number(m.timestamp) > 0 ? Number(m.timestamp) * (Number(m.timestamp) < 1e12 ? 1000 : 1) : 0, kind: m.role === 'user' ? 'you' as const : 'agent' as const, text: clean(m.content) })));
+        .map((m) => ({ t: Number(m.timestamp) > 0 ? Number(m.timestamp) * (Number(m.timestamp) < 1e12 ? 1000 : 1) : 0, kind: m.role === 'user' ? 'you' as const : 'agent' as const, text: clean(m.content, LONG) })));
     } catch { /* the conversation still continues, just without its history on screen */ }
   }
   async history(): Promise<void> { /* loaded when the link comes up */ }
 
-  #show(status: 'idle' | 'working' | 'needs' | 'error', now: string): void { const h = this.#store.state.hermes; h.status = status; h.now = clean(now, 400); if (status !== 'needs') h.ask = null; this.#store.changed(); }
+  #show(status: 'idle' | 'working' | 'needs' | 'error', now: string): void { const h = this.#store.state.hermes; h.status = status; h.now = clean(now, 400); if (status !== 'needs') h.ask = null; this.#store.changed(); this.#tell(); }
+  /** Hermes works on one request at a time, so the oldest is the one it is on. */
+  #tell(): void { let first = true; for (const id of this.#runs) { this.#store.onRun(id, this.#store.state.hermes.status === 'needs' && id === this.#asking ? 'needs' : first ? 'working' : 'queued', ''); first = false; } }
+  #over(id: string, how: CardStatus): void { this.#runs.delete(id); this.#store.onRun(id, how, ''); }
+  follow(ref: string, text: string): void { this.#earlier.set(ref, text); }
+  /** A request from before a restart. What it said is already in the conversation, so only how it stands is read. */
+  async #pickUp(id: string, text: string): Promise<void> {
+    try {
+      const run = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(id)}`); if (run.status === 'unknown') return await this.#release(id, run);
+      if (ENDED.has(run.status)) return this.#over(id, run.status === 'completed' ? 'done' : run.status === 'cancelled' ? 'stopped' : 'error'); await this.#follow(id, text);
+    } catch { this.#over(id, 'stopped'); }
+  }
+  async halt(id: string): Promise<void> {
+    if (!this.#runs.has(id)) return this.#over(id, 'stopped'); const path = `/v1/runs/${encodeURIComponent(id)}`;
+    if ([...this.#runs][0] !== id && await this.#api('POST', path + '/cancel').then(() => true, () => false)) return this.#over(id, 'stopped'); // it was still waiting its turn
+    this.#stopped.add(id); await this.#api('POST', path + '/stop').catch((e) => { this.#stopped.delete(id); if (e.status !== 409) throw e; });
+  }
 
   /** Follows one request to its end, also when Hermes restarts in the middle of it. */
   async #follow(id: string, text: string, again = true): Promise<void> {
@@ -70,21 +86,21 @@ export class HermesLink implements Backend {
         } catch (e) { const status = (e as { status?: number }).status ?? 0; if (this.#abort.signal.aborted || (status && status < 500)) throw e; this.#show('working', 'Waiting for Hermes to come back'); }
         if (!end) await new Promise((ok) => setTimeout(ok, 1500));
       }
-      if (end === 'locked') await this.#move(id, text, session, again); else if (!end && !this.#abort.signal.aborted) this.#show('error', 'Lost track of what Hermes is doing');
-    } catch (e) { if (!this.#abort.signal.aborted) { console.error('Hermes run:', (e as Error).message); this.#show('error', 'Lost the connection to Hermes'); } } finally { this.#runs.delete(id); this.#stopped.delete(id); this.#generation.delete(id); }
+      if (end === 'locked') await this.#move(id, text, session, again); else if (!end && !this.#abort.signal.aborted) { this.#over(id, 'error'); this.#show('error', 'Lost track of what Hermes is doing'); }
+    } catch (e) { if (!this.#abort.signal.aborted) { console.error('Hermes run:', (e as Error).message); this.#over(id, 'error'); this.#show('error', 'Lost the connection to Hermes'); } } finally { this.#runs.delete(id); this.#stopped.delete(id); this.#generation.delete(id); this.#tell(); }
   }
   /** After a restart Hermes cannot know how far a reply got, and locks the conversation until someone accepts that it is lost. This accepts it; nothing runs again. */
   async #release(id: string, run: Run): Promise<void> {
     await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/resolve-unknown`, { admission_id: run.admission_id, execution_generation: run.execution_generation }).catch((e) => console.error('Hermes run:', (e as Error).message));
-    this.#store.line(HERMES, 'note', 'Hermes restarted in the middle of this, so its reply is lost. It may have done part of the work, so check before asking again.'); this.#finish('idle', 'Ready for a request', id);
+    this.#store.line(HERMES, 'note', 'Hermes restarted in the middle of this, so its reply is lost. It may have done part of the work, so check before asking again.'); this.#over(id, 'stopped'); this.#finish('idle', 'Ready for a request', id);
   }
   /** The conversation is locked by a reply lost before this app started, so its run is not known here. Goes on in a new conversation. */
   async #move(id: string, text: string, session: string, again: boolean): Promise<void> {
     if (this.#session === session) { this.#session = `booth-${randomUUID()}`; this.#store.line(HERMES, 'note', 'Hermes restarted during an earlier reply and locked that conversation. This is a new one: Hermes does not see the messages above.'); }
     // Ask again only once Hermes confirms that the refused request will never run.
     const withdrawn = again && await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/cancel`).then(() => true, () => false);
-    if (!withdrawn) { this.#store.line(HERMES, 'error', 'Hermes did not take that request. Please send it again.'); return this.#finish('error', 'Please send that again', id); }
-    const run = await this.#api<Run>('POST', '/v1/runs', { input: text, session_id: this.#session, if_busy: 'queue' }, { 'idempotency-key': randomUUID() }); void this.#follow(run.run_id, text, false);
+    if (!withdrawn) { this.#store.line(HERMES, 'error', 'Hermes did not take that request. Please send it again.'); this.#over(id, 'error'); return this.#finish('error', 'Please send that again', id); }
+    const run = await this.#api<Run>('POST', '/v1/runs', { input: text, session_id: this.#session, if_busy: 'queue' }, { 'idempotency-key': randomUUID() }); this.#store.onRun(id, 'queued', run.run_id); void this.#follow(run.run_id, text, false);
   }
   #apply(id: string, type: string, e: any): string {
     const say = (kind: 'agent' | 'tool' | 'note' | 'error', text: unknown): void => this.#store.line(HERMES, kind, clean(text));
@@ -96,9 +112,9 @@ export class HermesLink implements Backend {
       case 'subagent.complete': say('note', `Helper finished${e.summary ? `: ${clean(e.summary, 300)}` : ''}`); break;
       case 'approval.request': void this.#approval(id, e); break;
       case 'approval.responded': case 'approval.resolved': this.#show('working', 'Thinking'); break;
-      case 'run.completed': { const n = Number(e.usage?.total_tokens ?? 0); this.#store.state.hermes.tokens += Number.isFinite(n) ? n : 0; say('agent', e.output); this.#finish('idle', 'Ready for a request', id); return 'completed'; }
-      case 'run.failed': case 'run.interrupted': { const text = clean(typeof e.error === 'string' ? e.error : e.error?.message, 400) || 'Hermes stopped with an error'; say('error', text); this.#finish('error', text, id); return 'failed'; }
-      case 'run.cancelled': say('note', 'Stopped'); this.#finish('idle', 'Ready for a request', id); return 'cancelled';
+      case 'run.completed': { const n = Number(e.usage?.total_tokens ?? 0); this.#store.state.hermes.tokens += Number.isFinite(n) ? n : 0; say('agent', e.output); this.#over(id, 'done'); this.#finish('idle', 'Ready for a request', id); return 'completed'; }
+      case 'run.failed': case 'run.interrupted': { const text = clean(typeof e.error === 'string' ? e.error : e.error?.message, 400) || 'Hermes stopped with an error'; say('error', text); this.#over(id, 'error'); this.#finish('error', text, id); return 'failed'; }
+      case 'run.cancelled': say('note', 'Stopped'); this.#over(id, 'stopped'); this.#finish('idle', 'Ready for a request', id); return 'cancelled';
     }
     return '';
   }
@@ -112,12 +128,13 @@ export class HermesLink implements Backend {
     this.#store.line(HERMES, 'note', `Wants your approval: ${text}`); this.#show('needs', `Wants your approval: ${text}`);
   }
 
-  async send(text: string, when: 'now' | 'next'): Promise<void> {
+  /** Returns the ID of the request, or nothing when it only adds to the one Hermes is on. */
+  async send(text: string, when: 'now' | 'next'): Promise<string> {
     if (this.#store.state.links.hermes !== 'up') throw new Refused('Hermes is not connected right now.');
-    const run = await this.#api<Run>('POST', '/v1/runs', { input: text, session_id: this.#session, if_busy: when === 'now' ? 'steer' : 'queue' }, { 'idempotency-key': randomUUID() });
-    this.#store.line(HERMES, 'you', text); this.#show('working', 'Thinking'); void this.#follow(run.run_id, text);
+    const joins = when === 'now' && this.#runs.size > 0; const run = await this.#api<Run>('POST', '/v1/runs', { input: text, session_id: this.#session, if_busy: when === 'now' ? 'steer' : 'queue' }, { 'idempotency-key': randomUUID() });
+    this.#store.line(HERMES, 'you', text); this.#show('working', 'Thinking'); void this.#follow(run.run_id, text); return joins ? '' : run.run_id;
   }
-  async act(a: Action): Promise<void> {
+  async act(a: Action): Promise<string | void> {
     if (a.type === 'say') return this.send(a.text, a.when);
     if (this.#store.state.links.hermes !== 'up') throw new Refused('Hermes is not connected right now.');
     if (a.type === 'seen') { if (this.#store.state.hermes.status === 'error') this.#show('idle', 'Ready for a request'); return; }

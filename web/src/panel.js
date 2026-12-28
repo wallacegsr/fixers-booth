@@ -1,38 +1,33 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
-export const STATUS = { idle: 'Idle', working: 'Working', needs: 'Needs you', paused: 'Paused', error: 'Error', done: 'Finished' };
+import { LIVE, STATUS, byTouch, copyButton, el, sendOnEnter } from './dom.js';
+import { createLog } from './log.js';
+
 const ORDER = { needs: 0, error: 1, working: 2, paused: 3, done: 4, idle: 5 };
 
-/** Builds an element. Text always goes in as text, so nothing an agent writes can become markup. */
-export function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) { if (v === undefined || v === null || v === false) continue; if (k.startsWith('on')) node.addEventListener(k.slice(2), v); else if (k === 'class') node.className = v; else if (k in node && !k.includes('-') && k !== 'list') node[k] = v; else node.setAttribute(k, v); }
-  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false)); return node;
-}
 export const count = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(n < 10_000 ? 1 : 0) + 'k' : String(n));
 const span = (ms) => { const m = Math.floor(ms / 60_000); return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
-export function createPanel(root, { act, onChoose, lines }) {
-  let state = null; let chosen = 'hermes'; let hidden = false; let view = 'agent'; const drafts = new Map(); const logs = new Map(); const keys = {};
+export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure, fold, onFold }) {
+  let state = null; let chosen = 'hermes'; let hidden = false; let view = 'agent'; let card = null; let whole = ''; const drafts = new Map(); const logs = new Map(); const keys = {};
   const $ = (id) => root.querySelector('#' + id); const say = (text) => (hidden ? 'Hidden' : text);
-  const list = $('list'); const detail = $('detail'); const fresh = $('fresh'); const log = $('log'); const input = $('say'); const note = $('note');
+  const list = $('list'); const detail = $('detail'); const fresh = $('fresh'); const input = $('say'); const note = $('note');
   /** Rebuilds a section only when what it shows has changed, so typing and focus survive updates. */
   const section = (id, data, build) => { const key = JSON.stringify([data, hidden]); if (keys[id] === key) return; keys[id] = key; $(id).replaceChildren(...[build()].flat().filter(Boolean)); };
   const agent = () => (chosen === 'hermes' ? { id: 'hermes', code: 'HERMES', title: 'Takes requests and hands out jobs', repo: '', branch: '', helpers: 0, queued: 0, cached: 0, started: 0, seen: false, ...state.hermes } : state.jobs.find((j) => j.id === chosen));
   const link = () => state.links[chosen === 'hermes' ? 'hermes' : 'opencode'];
 
-  let pinned = true; log.addEventListener('scroll', () => { pinned = log.scrollTop + log.clientHeight > log.scrollHeight - 30; }); // stay at the newest line unless scrolled up
-  new ResizeObserver(() => { if (pinned) log.scrollTop = log.scrollHeight; }).observe(log);
+  const log = createLog($('log'), $('logbar'), { say, start: fold, onBoard: (text) => run({ type: 'card-add', text, repo: '', to: 'todo' }, () => tell('Added to the board, under To do.'), true),
+    onType(text) { input.focus({ preventScroll: true }); if (text && !document.execCommand('insertText', false, text)) input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end'); } }); log.onFold = onFold;
+  let told = 0; function tell(text) { note.textContent = text; note.className = 'good'; note.hidden = false; clearTimeout(told); told = setTimeout(() => { if (note.className) note.hidden = true; }, 2500); } const warn = (text) => { note.textContent = text; note.className = ''; note.hidden = false; };
   let busy = false;
-  async function run(action, after) { if (busy) return; busy = true; root.dataset.busy = ''; note.hidden = true; try { await act(action); after?.(); } catch (e) { note.textContent = e.message; note.hidden = false; } finally { busy = false; delete root.dataset.busy; } }
+  /** Does one thing at a time, except for moves on the board ("beside"), which can take a while. */
+  async function run(action, after, beside) { if (busy && !beside) return false; if (!beside) { busy = true; root.dataset.busy = ''; } note.hidden = true; try { await act(action); after?.(); return true; } catch (e) { warn(e.message); return false; } finally { if (!beside) { busy = false; delete root.dataset.busy; } } }
   const button = (text, kind, action, off) => el('button', { type: 'button', class: 'act ' + kind, disabled: !!off, onclick: () => (typeof action === 'function' ? action() : run(action)) }, text);
 
-  function choose(id, focus) { drafts.set(chosen, input.value); chosen = id; view = 'agent'; input.value = drafts.get(id) ?? ''; for (const k of ['ask', 'log']) delete keys[k]; note.hidden = true; onChoose(id); void load(id); render(); if (focus) detail.scrollIntoView({ block: 'nearest' }); }
-  async function load(id) { try { logs.set(id, await lines(id)); } catch { /* new lines still arrive on their own */ } if (id === chosen) showLog(true); }
-  function addLine(id, line) { const l = logs.get(id); if (!l) return; l.push(line); if (l.length > 120) l.shift(); if (id === chosen) showLog(false); }
-  function showLog(jump) {
-    const all = logs.get(chosen) ?? []; const stick = jump || pinned;
-    log.replaceChildren(...(all.length ? all.map((l) => el('li', { class: l.kind }, say(l.text))) : [el('li', { class: 'empty' }, chosen === 'hermes' ? 'Nothing yet. Ask Hermes for something below.' : 'Nothing yet.')])); if (stick) log.scrollTop = log.scrollHeight; pinned = stick;
-  }
+  function choose(id, focus) { drafts.set(chosen, input.value); chosen = id; view = 'agent'; card = null; back = -1; input.value = drafts.get(id) ?? ''; delete keys.ask; note.hidden = true; onChoose(id); void load(id); render(); if (focus) detail.scrollIntoView({ block: 'nearest' }); }
+  async function load(id) { try { logs.set(id, await lines(id)); } catch { /* new lines still arrive on their own */ } if (id === chosen) showLog(); }
+  function addLine(id, line) { const l = logs.get(id); if (!l) return; l.push(line); if (l.length > 120) l.shift(); if (id === chosen) log.add(line); }
+  const showLog = () => log.show(logs.get(chosen) ?? [], chosen === 'hermes' ? 'Nothing yet. Ask Hermes for something below.' : 'Nothing yet.');
 
   function askBox(a) {
     const q = a.ask; if (!q) return []; const why = () => input.value.trim(); const head = [el('h3', {}, say(q.title)), ...q.detail.map((d) => el('pre', {}, say(d)))];
@@ -41,7 +36,7 @@ export function createPanel(root, { act, onChoose, lines }) {
       el('p', { class: 'hint' }, hidden ? 'Show details to approve this.' : a.id === 'hermes' ? '' : 'Deny stops the job. To let it carry on another way, write why below, then press Deny.')];
     const form = el('form', { class: 'question', onsubmit: (e) => {
       e.preventDefault(); const answer = {};
-      for (const f of q.fields) { const own = form.querySelector(`[data-free="${CSS.escape(f.key)}"]`)?.value.trim(); const got = [...form.querySelectorAll(`[data-key="${CSS.escape(f.key)}"]`)]; if (f.type === 'many') answer[f.key] = got.filter((x) => x.checked).map((x) => x.value); else if (f.type === 'yesno') answer[f.key] = got.find((x) => x.checked)?.value === 'yes'; else { const v = own || (f.type === 'one' ? got.find((x) => x.checked)?.value : got[0]?.value.trim()); if (v) answer[f.key] = f.type === 'number' ? Number(v) : v; else if (f.required) { note.textContent = `Please answer: ${f.label}`; note.hidden = false; return; } } }
+      for (const f of q.fields) { const own = form.querySelector(`[data-free="${CSS.escape(f.key)}"]`)?.value.trim(); const got = [...form.querySelectorAll(`[data-key="${CSS.escape(f.key)}"]`)]; if (f.type === 'many') answer[f.key] = got.filter((x) => x.checked).map((x) => x.value); else if (f.type === 'yesno') answer[f.key] = got.find((x) => x.checked)?.value === 'yes'; else { const v = own || (f.type === 'one' ? got.find((x) => x.checked)?.value : got[0]?.value.trim()); if (v) answer[f.key] = f.type === 'number' ? Number(v) : v; else if (f.required) { warn(`Please answer: ${f.label}`); return; } } }
       void run({ type: 'reply', id: a.id, ask: q.id, answer });
     } }, ...q.fields.map((f) => el('fieldset', {}, el('legend', { class: (f.hint || f.label) === q.title ? 'same' : '' }, say(f.hint || f.label)),
       ...(f.type === 'yesno' ? [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] : f.options).map((o) => el('label', { class: 'pick' }, el('input', { type: f.type === 'many' ? 'checkbox' : 'radio', name: f.key, value: o.value, 'data-key': f.key }), el('span', {}, say(o.label), o.hint && el('small', {}, say(o.hint))))),
@@ -53,7 +48,7 @@ export function createPanel(root, { act, onChoose, lines }) {
     if (!state) return; if (chosen !== 'hermes' && !state.jobs.some((j) => j.id === chosen)) { choose('hermes'); return; }
     const jobs = [...state.jobs].sort((a, z) => ORDER[a.status] - ORDER[z.status] || z.started - a.started); const rows = [{ id: 'hermes', code: 'HERMES', status: state.hermes.status, sub: state.links.hermes === 'off' ? 'Not set up' : state.links.hermes === 'down' ? 'Not connected' : state.hermes.now || 'Ready for a request' }, ...jobs.map((j) => ({ id: j.id, code: j.code, status: j.status, sub: j.title }))];
     section('list', [rows, chosen, view], () => rows.map((r) => el('button', { type: 'button', class: 'who', 'data-status': r.status, 'aria-pressed': String(view === 'agent' && r.id === chosen), onclick: () => choose(r.id, true) }, el('b', {}, r.code), el('span', {}, say(r.sub)), el('i', {}, STATUS[r.status]))));
-    fresh.hidden = view !== 'new'; detail.hidden = view === 'new'; $('new').setAttribute('aria-pressed', String(view === 'new')); if (view === 'new') return renderNew();
+    fresh.hidden = view !== 'new'; detail.hidden = view === 'new'; $('new').setAttribute('aria-pressed', String(view === 'new' && !card)); if (view === 'new') return renderNew();
     const a = agent(); const up = link() === 'up'; const live = ['working', 'needs', 'paused'].includes(a.status);
     section('head', [a.code, a.status, a.title, a.now, !!a.ask], () => [
       el('div', { class: 'title' }, el('h2', {}, a.code), el('span', { class: 'chip', 'data-status': a.status }, STATUS[a.status])), el('p', { class: 'about' }, chosen === 'hermes' ? a.title : say(a.title)), a.now && !a.ask && el('p', { class: 'now' }, say(a.now))]);
@@ -65,15 +60,40 @@ export function createPanel(root, { act, onChoose, lines }) {
       (live && a.id !== 'hermes' || a.id === 'hermes' && (a.status === 'working' || a.status === 'needs')) && button('Stop', 'stop', { type: 'stop', id: a.id }, !up), (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up)]);
     const when = $('when'); when.hidden = !live; $('say-label').textContent = chosen === 'hermes' ? (live ? 'Add instructions' : 'Ask Hermes') : live ? 'Add instructions' : 'Give it more to do'; $('send').disabled = !up;
   }
+  // ---- a new job, or the prompt of a card on the board
+  const via = () => fresh.querySelector('[name=via]:checked').value;
   function renderNew() {
-    const via = fresh.querySelector('[name=via]:checked')?.value; const both = state.links.hermes !== 'off' && state.links.opencode !== 'off'; $('via').hidden = !both; const direct = both ? via === 'opencode' : state.links.opencode !== 'off'; $('repo-row').hidden = !direct; $('via-hint').textContent = direct ? 'Goes straight to OpenCode in the project you pick.' : 'Hermes plans the work and starts OpenCode jobs when it needs them.';
-    section('repo', state.repos, () => [el('option', { value: '' }, state.repos.length ? 'Pick a project' : 'No projects found'), ...state.repos.map((r) => el('option', { value: r }, say(r)))]); $('begin').disabled = state.links[direct ? 'opencode' : 'hermes'] !== 'up'; return direct;
+    for (const k of ['hermes', 'opencode']) fresh.querySelector(`[value=${k}]`).closest('label').hidden = state.links[k] === 'off'; if (state.links[via()] === 'off') fresh.querySelector(`[value=${via() === 'hermes' ? 'opencode' : 'hermes'}]`).checked = true;
+    if (card) { const now = state.cards.find((c) => c.id === card.id); if (now) card = now; else { warn('That card is no longer there.'); view = 'agent'; card = null; return render(); } }
+    const to = via(); const live = card && LIVE.has(card.status); const same = card && card.lane === to; const job = $('job'); job.readOnly = !!live; $('fresh-title').textContent = card ? 'Card' : 'New job'; $('via').querySelector('legend').textContent = card ? 'Who should have it?' : 'Who should take it?';
+    $('repo-row').hidden = to === 'hermes' && !card; $('repo-row').querySelector('label').textContent = to === 'opencode' ? 'Project' : 'Project (optional)';
+    $('via-hint').textContent = live ? (same ? 'It is working on this now.' : 'The work so far is stopped first.') : { opencode: 'Goes straight to OpenCode in the project you pick.', hermes: 'Hermes plans the work and starts OpenCode jobs when it needs them.', todo: 'Waits on the board. Nothing is sent to an agent.' }[to];
+    section('repo', [state.repos, card?.id], () => { const was = card ? card.repo : $('repo').value; return [el('option', { value: '' }, state.repos.length ? 'Pick a project' : 'No projects found'), ...state.repos.map((r) => el('option', { value: r, selected: r === was }, say(r)))]; });
+    const begin = $('begin'); begin.textContent = to === 'todo' ? (!card ? 'Put on the board' : same ? 'Save' : live ? 'Stop and take back' : 'Move to To do') : live ? 'Stop and hand over' : card && card.by === to ? 'Run again' : 'Start'; begin.disabled = (to !== 'todo' && state.links[to] !== 'up') || !!(live && same) || !!(card && (hidden || card.busy));
+    section('card-acts', card && [card.id, card.lane, card.status, card.ref, state.jobs.some((j) => j.id === card.ref)], () => (card ? [
+      card.ref && (card.by === 'hermes' || state.jobs.some((j) => j.id === card.ref)) && button('Show activity', '', () => choose(card.by === 'hermes' ? 'hermes' : card.ref, true)), !hidden && copyButton('Copy prompt', () => job.value),
+      card.lane !== 'done' && button('Move to Done', '', () => moveCard(card, 'done').then((ok) => ok && close())), !live && button('Delete', 'stop', async () => { if (await sure('Delete this card?', 'The work itself is not touched.', 'Delete')) void run({ type: 'card-remove', card: card.id }, close); })] : [])); $('card-acts').querySelector('.mini')?.classList.replace('mini', 'act');
   }
+  function close() { card = null; whole = ''; view = 'agent'; $('job').value = ''; render(); }
+  /** Opens a card. "to" is set when it was dropped on OpenCode and still needs a project. */
+  async function edit(c, to) {
+    if (view !== 'new' || !card) drafts.set('new', $('job').value); card = c; view = 'new'; note.hidden = true; fresh.querySelector(`[value=${to ?? (c.lane === 'done' ? c.by || 'todo' : c.lane)}]`).checked = true; const box = $('job'); box.value = say(c.title); whole = ''; render(); fresh.scrollIntoView({ block: 'nearest' });
+    try { const text = await prompt(c.id); if (card?.id === c.id) { whole = text; box.value = hidden ? 'Hidden' : text; } } catch (e) { warn(e.message); } if (to) { warn('Pick a project first, then press Start.'); $('repo').focus(); }
+  }
+  $('new').addEventListener('click', () => { const on = view !== 'new' || !!card; card = null; view = on ? 'new' : 'agent'; note.hidden = true; if (on) $('job').value = drafts.get('new') ?? ''; render(); if (on) $('job').focus(); }); fresh.addEventListener('change', () => { if (state) renderNew(); });
+  fresh.addEventListener('submit', async (e) => {
+    e.preventDefault(); const text = $('job').value.trim(); const to = via(); const repo = $('repo').value; if ($('begin').disabled) return; if (!text || (to === 'opencode' && !repo)) return warn(text ? 'Pick a project first.' : 'Write what you want done.');
+    if (!card) return void run(to === 'hermes' ? { type: 'say', id: 'hermes', text, when: 'next' } : { type: 'card-add', text, repo, to }, () => { drafts.delete('new'); $('job').value = ''; view = 'agent'; if (to === 'hermes') choose('hermes'); else render(); });
+    const c = card; const changed = !LIVE.has(c.status) && (text !== whole.trim() || repo !== c.repo); if (changed && !await run({ type: 'card-edit', card: c.id, text, repo })) return;
+    if (to === 'todo' && c.lane === 'todo') return close(); if (await moveCard(c, to, '', { repo, again: to === c.lane })) { close(); if (to === 'hermes') choose('hermes'); }
+  });
 
-  $('new').addEventListener('click', () => { view = view === 'new' ? 'agent' : 'new'; note.hidden = true; render(); if (view === 'new') $('job').focus(); }); fresh.addEventListener('change', () => { if (state) renderNew(); });
-  fresh.addEventListener('submit', (e) => { e.preventDefault(); const text = $('job').value.trim(); const direct = renderNew(); const repo = $('repo').value; if (!text || (direct && !repo)) { note.textContent = text ? 'Pick a project first.' : 'Write what you want done.'; note.hidden = false; return; } void run(direct ? { type: 'start', repo, text } : { type: 'say', id: 'hermes', text, when: 'next' }, () => { $('job').value = ''; view = 'agent'; if (!direct) choose('hermes'); else render(); }); });
-  $('talk').addEventListener('submit', (e) => { e.preventDefault(); const text = input.value.trim(); if (!text) return; const id = chosen; void run({ type: 'say', id, text, when: $('when').hidden ? 'now' : $('talk').querySelector('[name=when]:checked').value }, () => { drafts.delete(id); if (chosen === id) input.value = ''; }); });
-  for (const box of [input, $('job')]) box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); box.form.requestSubmit(); } });
+  $('talk').addEventListener('submit', (e) => { e.preventDefault(); const text = input.value.trim(); if (!text) return; const id = chosen; void run({ type: 'say', id, text, when: $('when').hidden ? 'now' : $('talk').querySelector('[name=when]:checked').value }, () => { drafts.delete(id); back = -1; if (chosen === id) input.value = ''; }); });
+  for (const box of [input, $('job')]) sendOnEnter(box); if (!byTouch()) for (const box of [input, $('job')]) box.placeholder = 'Enter sends, Ctrl+Enter starts a new line';
+  /** The up and down arrows bring back what you asked before, as in a terminal. */
+  let back = -1; input.addEventListener('input', () => { back = -1; }); input.addEventListener('keydown', (e) => {
+    if (hidden || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || (back < 0 && (input.value || e.key === 'ArrowDown'))) return; const old = log.asked(); const next = Math.min(old.length - 1, back + (e.key === 'ArrowUp' ? 1 : -1)); if (!old.length) return; e.preventDefault(); back = next; input.value = back < 0 ? '' : old[old.length - 1 - back]; input.setSelectionRange(input.value.length, input.value.length);
+  });
   setInterval(render, 30_000); // keeps "running for" moving
-  return { update(next) { const first = !state; state = next; if (first) { const need = next.jobs.find((j) => j.status === 'needs'); choose(need?.id ?? 'hermes'); } else render(); }, choose, addLine, reload: () => { logs.clear(); void load(chosen); }, hide(on) { hidden = on; showLog(false); render(); }, run };
+  return { update(next) { const first = !state; state = next; if (first) { const need = next.jobs.find((j) => j.status === 'needs'); choose(need?.id ?? 'hermes'); } else render(); }, choose, edit, addLine, reload: () => { logs.clear(); void load(chosen); }, hide(on) { hidden = on; log.hide(on); $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value; render(); }, run };
 }

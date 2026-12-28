@@ -1,7 +1,9 @@
+import { createBoard } from './board.js';
+import { LIVE } from './dom.js';
 import { count, createPanel } from './panel.js';
 import { createStage } from './stage.js';
 
-const $ = (id) => document.getElementById(id); let state = null; let stage = null; let panel = null; let stream = null; let online = false;
+const $ = (id) => document.getElementById(id); let state = null; let stage = null; let panel = null; let board = null; let data = { saved: true, cards: [] }; let stream = null; let online = false;
 const load = (k) => { try { return localStorage.getItem('booth-' + k); } catch { return null; } }; const keep = (k, v) => { try { localStorage.setItem('booth-' + k, v); } catch { /* private window */ } }; const saved = (k) => load(k) === 'yes'; const save = (k, v) => keep(k, v ? 'yes' : 'no');
 
 async function call(path, body) {
@@ -9,11 +11,13 @@ async function call(path, body) {
   const data = await r.json().catch(() => ({})); if (r.status === 401 && path !== '/api/login') { door(); throw new Error('Please sign in again.'); } if (!r.ok) throw new Error(data.error ?? 'That did not go through. Try again.'); return data;
 }
 const act = (action) => call('/api/act', action);
+/** Asks before something that cannot be taken back. */
+const sure = (title, text, yes) => new Promise((done) => { const d = $('sure'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }); d.showModal(); }); for (const b of $('sure').querySelectorAll('button')) b.addEventListener('click', () => $('sure').close(b.value));
 
 /** The whole room takes on the most urgent thing happening in it. */
 function moodOf(s) { if (!online || (s.links.opencode !== 'up' && s.links.hermes !== 'up')) return 'away'; const all = [s.hermes.status, ...s.jobs.map((j) => j.status)]; return ['needs', 'error', 'working', 'paused'].find((m) => all.includes(m)) ?? 'idle'; }
 function show() {
-  if (!state) return; const total = state.hermes.tokens + state.jobs.reduce((a, j) => a + j.tokens, 0); const mood = moodOf(state); stage?.update(state, mood, Math.min(1, total / state.gauge)); panel.update(state);
+  if (!state) return; const total = state.hermes.tokens + state.jobs.reduce((a, j) => a + j.tokens, 0); const mood = moodOf(state); stage?.update(state, mood, Math.min(1, total / state.gauge)); state.cards = data.cards; panel.update(state); board.update(null, state);
   const text = { up: 'connected', down: 'not connected', off: 'not set up' }; for (const k of ['opencode', 'hermes']) { const e = $('link-' + k); const v = online ? state.links[k] : 'down'; e.dataset.link = v; e.title = text[v]; e.querySelector('span').textContent = v === 'up' ? '' : text[v]; }
   $('total').textContent = count(total); $('gauge').title = `The tank is full at ${count(state.gauge)} tokens`; const need = [state.hermes, ...state.jobs].filter((j) => j.status === 'needs').length; document.title = (need ? `(${need}) Needs you - ` : '') + state.name; $('alert').textContent = need ? `${need} waiting for you` : ''; $('alert').hidden = !need;
   const working = state.jobs.filter((j) => j.status === 'working'); const paused = state.jobs.filter((j) => j.status === 'paused'); $('pause-all').hidden = !state.canPause || !working.length; $('resume-all').hidden = !paused.length; $('stop-all').hidden = !(working.length + paused.length + need) && state.hermes.status !== 'working'; $('offline').hidden = online;
@@ -21,10 +25,12 @@ function show() {
 
 function open(me) {
   $('door').hidden = true; $('app').hidden = false; $('leave').hidden = me.demo; $('demo').hidden = !me.demo; $('name').textContent = me.name;
-  panel ??= createPanel($('side'), { act, onChoose: (id) => stage?.choose(id), lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines) });
-  if (!stage) { try { stage = createStage($('view'), $('labels'), { start: load('place'), onPick: (id) => panel.choose(id), onGo: travel, onLite: (on) => effects(on) }); stage.setLite(saved('lite'), saved('lite')); mark(stage.stats().where); } catch (e) { console.error(e); $('flat').hidden = false; $('places').hidden = true; } }
+  panel ??= createPanel($('side'), { act, onChoose: (id) => stage?.choose(id), lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines), prompt: (id) => call('/api/card?id=' + encodeURIComponent(id)).then((r) => r.text), moveCard: (...a) => board.move(...a), sure, fold: load('fold') ?? '', onFold: (v) => keep('fold', v) });
+  board ??= createBoard($('board'), { send: (action, after) => panel.run(action, after, true), sure, onEdit: (c, to) => panel.edit(c, to), onOpen: (c) => { if (c.by === 'hermes' ? LIVE.has(c.status) : c.lane === 'opencode' && state.jobs.some((j) => j.id === c.ref)) panel.choose(c.by === 'hermes' ? 'hermes' : c.ref, true); else panel.edit(c); } });
+  if (!stage) { try { stage = createStage($('view'), $('labels'), { start: load('place'), onPick: (id) => panel.choose(id), onGo: travel, onLite: (on) => effects(on) }); stage.setLite(saved('lite'), saved('lite')); } catch (e) { console.error(e); for (const b of places) b.hidden = b.dataset.place !== 'board'; } travel(load('place') ?? 'street'); }
   stream?.close(); stream = new EventSource('/api/stream');
-  stream.addEventListener('state', (e) => { const back = !online; online = true; state = JSON.parse(e.data); show(); if (back) panel.reload(); }); stream.addEventListener('line', (e) => { const { id, line } = JSON.parse(e.data); panel.addLine(id, line); });
+  stream.addEventListener('state', (e) => { const back = !online; online = true; state = JSON.parse(e.data); show(); if (back) panel.reload(); board.update(data, state); }); stream.addEventListener('line', (e) => { const { id, line } = JSON.parse(e.data); panel.addLine(id, line); });
+  stream.addEventListener('cards', (e) => { data = JSON.parse(e.data); if (!state) return; state.cards = data.cards; board.update(data, state); panel.update(state); });
   stream.addEventListener('error', async () => { if (!online && stream.readyState !== EventSource.CLOSED) return; online = false; show(); const again = stream.readyState === EventSource.CLOSED; try { const me2 = await call('/api/me'); if (!me2.in) door(); else if (again) setTimeout(() => open(me2), 3000); } catch { if (again) setTimeout(start, 5000); } });
 }
 function door() { stream?.close(); stream = null; online = false; $('app').hidden = true; $('door').hidden = false; $('password').focus(); }
@@ -34,12 +40,16 @@ $('door-form').addEventListener('submit', async (e) => { e.preventDefault(); con
 $('leave').addEventListener('click', async () => { await call('/api/logout', {}).catch(() => {}); location.reload(); });
 function effects(on) { $('effects').setAttribute('aria-pressed', String(on)); save('lite', on); } $('effects').addEventListener('click', () => { const on = $('effects').getAttribute('aria-pressed') !== 'true'; effects(on); stage?.setLite(on, true); }); $('effects').setAttribute('aria-pressed', String(saved('lite')));
 const places = [...document.querySelectorAll('[data-place]')]; function mark(name) { for (const b of places) b.setAttribute('aria-pressed', String(b.dataset.place === name)); }
-function travel(to) { const name = stage.go(to); mark(name); keep('place', name); } for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
-const hush = (on) => { $('hide').setAttribute('aria-pressed', String(on)); save('hide', on); panel?.hide(on); }; $('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));
+/** Goes to a place or to the board. The scene stops drawing while the board is open. */
+function travel(to) { const flat = to === 'board'; const name = flat ? 'board' : stage?.go(to) ?? 'street'; for (const id of ['view', 'labels', 'effects']) $(id).hidden = flat; $('flat').hidden = flat || !!stage; $('app').dataset.view = flat ? 'board' : 'scene'; board.open(flat); mark(name); keep('place', name); } for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
+const hush = (on) => { $('hide').setAttribute('aria-pressed', String(on)); save('hide', on); panel?.hide(on); board?.hide(on); }; $('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));
 async function all(type, from) { for (const id of state.jobs.filter((j) => from.includes(j.status)).map((j) => j.id)) await act({ type, id }).catch((e) => { $('note').textContent = e.message; $('note').hidden = false; }); }
 $('pause-all').addEventListener('click', () => all('pause', ['working'])); $('resume-all').addEventListener('click', () => all('resume', ['paused']));
-let sure = 0; $('stop-all').addEventListener('click', async (e) => {
-  const b = e.currentTarget; if (Date.now() > sure) { sure = Date.now() + 4000; b.textContent = 'Really stop everything?'; setTimeout(() => { b.textContent = 'Stop all'; }, 4000); return; } sure = 0; b.textContent = 'Stop all';
+let armed = 0; $('stop-all').addEventListener('click', async (e) => {
+  const b = e.currentTarget; if (Date.now() > armed) { armed = Date.now() + 4000; b.textContent = 'Really stop everything?'; setTimeout(() => { b.textContent = 'Stop all'; }, 4000); return; } armed = 0; b.textContent = 'Stop all';
   if (['working', 'needs'].includes(state.hermes.status)) await act({ type: 'stop', id: 'hermes' }).catch(() => {}); await all('stop', ['working', 'paused', 'needs']); // Hermes first, so it cannot start another job meanwhile
 });
+// The panel can be made wider, for long output. The width is remembered.
+const grip = $('grip'); const width = (px) => { const w = px ? Math.round(Math.max(300, Math.min(innerWidth * 0.7, px))) : 0; if (w) $('app').style.setProperty('--side', w + 'px'); else $('app').style.removeProperty('--side'); keep('side', w || ''); }; if (Number(load('side'))) width(Number(load('side')));
+grip.addEventListener('pointerdown', (e) => { e.preventDefault(); grip.setPointerCapture(e.pointerId); }); grip.addEventListener('pointermove', (e) => { if (grip.hasPointerCapture(e.pointerId)) width(innerWidth - e.clientX); }); grip.addEventListener('dblclick', () => width(0)); grip.addEventListener('keydown', (e) => { const by = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (by) { e.preventDefault(); width($('side').offsetWidth + by); } });
 globalThis.booth = { stats: () => stage?.stats() }; void start().then(() => { if (saved('hide')) hush(true); });

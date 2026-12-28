@@ -15,8 +15,11 @@ const START: [string, string, string, string, Status][] = [
   ['KITE', 'Fix the cart total rounding', 'demo-shop', 'fix-cart-total', 'needs'], ['MOTH', 'Add a rate limit to the API', 'demo-api', 'rate-limit', 'working'], ['RAVEN', 'Update the install guide', 'demo-docs', 'main', 'paused'],
   ['EMBER', 'Move the tests to the new runner', 'demo-shop', 'new-runner', 'working'], ['LYNX', 'Tidy up unused icons', 'demo-app', 'tidy-icons', 'done']];
 
+/** Cards that wait on the demo board. */
+export const IDEAS: [string, string][] = [['Write release notes for the last two weeks', 'demo-docs'], ['Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.', 'demo-app'], ['Add a dark theme to the settings page', '']];
+
 export class Demo implements Backend {
-  #store: Store; #timer: NodeJS.Timeout | null = null; #n = 0;
+  #store: Store; #timer: NodeJS.Timeout | null = null; #n = 0; #run = '';
   constructor(store: Store) { this.#store = store; }
   start(): void {
     const s = this.#store.state; s.links = { opencode: 'up', hermes: 'up' }; s.canPause = true; s.repos = ['demo-api', 'demo-app', 'demo-docs', 'demo-shop']; s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null };
@@ -26,26 +29,29 @@ export class Demo implements Backend {
   }
   stop(): void { if (this.#timer) clearInterval(this.#timer); }
   async history(): Promise<void> { /* already there */ }
-  #job(code: string, title: string, repo: string, branch: string, i: number): Job { return { id: `ses_demo${String(i).padStart(12, '0')}`, code, look: i % 6, title, repo, branch, status: 'idle', now: '', tokens: 9000 + i * 7100, cached: 40_000, started: Date.now() - i * 420_000, updated: Date.now(), helpers: i === 1 ? 1 : 0, queued: 0, ask: null, seen: false }; }
+  #job(code: string, title: string, repo: string, branch: string, i: number): Job { return { id: `ses_demo${String(i).padStart(12, '0')}`, code, look: i % 6, title, repo, branch, status: 'idle', now: '', tokens: 9000 + i * 7100, cached: 40_000, started: Date.now() - i * 420_000, updated: Date.now(), helpers: i === 1 ? 1 : 0, queued: 0, ask: null, seen: false, end: '' }; }
   #step(j: Job, n: number): string { const list = STEPS[j.code] ?? ANY; return list[n % list.length]!; }
   #set(j: Job, status: Status): void {
-    j.status = status; j.updated = Date.now(); j.ask = status === 'needs' ? (this.#n++ % 2 ? QUESTION : ASK) : null; if (status !== 'working') j.helpers = 0;
+    j.status = status; j.updated = Date.now(); j.end = { done: 'succeeded', error: 'failed', idle: 'interrupted' }[status as string] ?? ''; j.ask = status === 'needs' ? (this.#n++ % 2 ? QUESTION : ASK) : null; if (status !== 'working') j.helpers = 0;
     j.now = { needs: `${j.ask?.title}${j.ask?.detail[0] ? `: ${j.ask.detail[0]}` : ''}`, working: this.#step(j, this.#n), paused: 'On hold before its next step', done: 'Finished', error: 'Tests failed: 2 of 48', idle: 'Stopped' }[status];
   }
   #tick(): void {
     this.#n++; const s = this.#store.state; const busy = s.jobs.filter((j) => j.status === 'working'); const j = busy[this.#n % Math.max(1, busy.length)]; if (!j) return;
     j.now = this.#step(j, this.#n >> 1); j.tokens += 180 + (this.#n * 37) % 400; j.updated = Date.now(); this.#store.line(j.id, 'tool', j.now); this.#store.changed();
   }
-  async act(a: Action): Promise<void> {
+  async prompt(ref: string): Promise<string> { return this.#store.state.jobs.find((j) => j.id === ref)?.title ?? ''; }
+  async halt(ref: string): Promise<void> { await this.act({ type: 'stop', id: ref.startsWith('ses_') ? ref : 'hermes' }); }
+  #hermes(run: string, status: 'done' | 'stopped', text: string): void { if (this.#run !== run) return; this.#run = ''; const h = this.#store.state.hermes; h.status = 'idle'; h.now = 'Ready for a request'; this.#store.line('hermes', status === 'done' ? 'agent' : 'note', text); this.#store.onRun(run, status, ''); this.#store.changed(); }
+  async act(a: Action): Promise<string | void> {
     const s = this.#store.state;
-    if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return; }
+    if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return j.id; }
     if (a.id === 'hermes') {
-      if (a.type === 'say') { this.#store.line('hermes', 'you', a.text); this.#store.line('hermes', 'agent', 'This is the demo, so nothing was sent.'); } else if (a.type === 'stop') { s.hermes.status = 'idle'; s.hermes.now = 'Ready for a request'; }
-      this.#store.changed(); return;
+      if (a.type === 'stop') { this.#hermes(this.#run, 'stopped', 'Stopped'); return; } if (a.type !== 'say') return; this.#store.line('hermes', 'you', a.text); if (this.#run && a.when === 'now') { this.#store.changed(); return; }
+      this.#hermes(this.#run, 'done', 'This is the demo, so nothing was sent.'); const run = `run_demo${++this.#n}`; this.#run = run; Object.assign(s.hermes, { status: 'working', now: 'Thinking' }); this.#store.line('hermes', 'tool', 'Using terminal: git log --oneline -5'); this.#store.onRun(run, 'working', ''); setTimeout(() => this.#hermes(run, 'done', 'This is the demo, so nothing was sent.'), 8000); this.#store.changed(); return run;
     }
     const j = s.jobs.find((x) => x.id === a.id); if (!j) throw new Refused('That job is no longer there.');
     if (a.type === 'say') { this.#store.line(j.id, 'you', a.text); if (j.status !== 'working' && j.status !== 'paused') this.#set(j, 'working'); }
-    else if (a.type === 'seen') { j.seen = true; j.status = 'idle'; } else { this.#store.line(j.id, 'note', { pause: 'Paused by you', resume: 'Resumed by you', stop: 'Stopped', approve: 'Approved', deny: 'Denied', reply: 'Answered' }[a.type]); this.#set(j, a.type === 'pause' ? 'paused' : a.type === 'stop' ? 'idle' : a.type === 'deny' && !a.why ? 'idle' : 'working'); }
+    else if (a.type === 'seen') { j.seen = true; if (j.status === 'done' || j.status === 'error') j.status = 'idle'; } else { this.#store.line(j.id, 'note', { pause: 'Paused by you', resume: 'Resumed by you', stop: 'Stopped', approve: 'Approved', deny: 'Denied', reply: 'Answered' }[a.type]); this.#set(j, a.type === 'pause' ? 'paused' : a.type === 'stop' ? 'idle' : a.type === 'deny' && !a.why ? 'idle' : 'working'); }
     this.#store.changed();
   }
 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
-import { Refused, type Action, type Store } from './store.ts';
+import { Refused, type Action, type BoardAction, type Lane, type Store } from './store.ts';
 
 const HEADERS = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -18,14 +18,23 @@ const text = (v: unknown, max: number, name: string): string => { if (typeof v !
 const target = (v: unknown): string => { if (typeof v !== 'string' || !/^(hermes|ses_[A-Za-z0-9]{8,64})$/.test(v)) throw new Bad(400, 'Unknown job.'); return v; };
 const askID = (v: unknown): string => { if (typeof v !== 'string' || !/^[\w:.-]{1,120}$/.test(v)) throw new Bad(400, 'Unknown question.'); return v; };
 
+const cardID = (v: unknown): string => { if (typeof v !== 'string' || !/^c_[a-f0-9]{16}$/.test(v)) throw new Bad(400, 'Unknown card.'); return v; };
+const lane = (v: unknown): Lane => { if (v !== 'todo' && v !== 'hermes' && v !== 'opencode' && v !== 'done') throw new Bad(400, 'Unknown list.'); return v; };
+const project = (v: unknown): string => (v ? text(v, 100, 'The project') : '');
+
 /** Turns a request body into one of the known actions, or refuses it. */
-export function parseAction(b: any): Action {
+export function parseAction(b: any): Action | BoardAction {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
   switch (b.type) {
     case 'pause': case 'resume': case 'stop': case 'seen': return { type: b.type, id: target(b.id) };
     case 'approve': return { type: 'approve', id: target(b.id), ask: askID(b.ask) };
     case 'deny': return { type: 'deny', id: target(b.id), ask: askID(b.ask), why: b.why ? text(b.why, 2000, 'The reason') : '' };
     case 'say': return { type: 'say', id: target(b.id), text: text(b.text, 12_000, 'The message'), when: b.when === 'next' ? 'next' : 'now' };
+    case 'card-add': return { type: 'card-add', text: text(b.text, 12_000, 'The prompt'), repo: project(b.repo), to: lane(b.to) };
+    case 'card-edit': return { type: 'card-edit', card: cardID(b.card), text: text(b.text, 12_000, 'The prompt'), repo: project(b.repo) };
+    case 'card-move': return { type: 'card-move', card: cardID(b.card), to: lane(b.to), before: b.before && b.before !== 'end' ? cardID(b.before) : b.before ?? '', repo: project(b.repo), stop: b.stop === true, again: b.again === true };
+    case 'card-remove': return { type: 'card-remove', card: cardID(b.card) };
+    case 'cards-clear': return { type: 'cards-clear' };
     case 'start': return { type: 'start', repo: text(b.repo, 100, 'The project'), text: text(b.text, 12_000, 'The job') };
     case 'reply': {
       const answer: Record<string, string | number | boolean | string[]> = {}; if (!b.answer || typeof b.answer !== 'object') throw new Bad(400, 'The answer is missing.');
@@ -36,7 +45,7 @@ export function parseAction(b: any): Action {
   }
 }
 
-export function serve(config: Config, store: Store, act: (a: Action) => Promise<void>, history: (id: string) => Promise<void>, dist = join(import.meta.dirname, '../web/dist')): Server {
+export function serve(config: Config, store: Store, act: (a: Action | BoardAction) => Promise<void>, history: (id: string) => Promise<void>, prompt: (card: string) => Promise<string>, dist = join(import.meta.dirname, '../web/dist')): Server {
   const secure = config.url.protocol === 'https:'; const cookie = secure ? '__Host-booth' : 'booth';
   const files = new Map<string, { body: Buffer; type: string; tag: string }>(([['/', 'index.html', 'text/html; charset=utf-8'], ['/app.js', 'app.js', 'text/javascript; charset=utf-8'], ['/style.css', 'style.css', 'text/css; charset=utf-8']] as const).map(([path, name, type]) => { const body = readFileSync(join(dist, name)); return [path, { body, type, tag: `"${digest(body.toString('latin1')).toString('hex').slice(0, 20)}"` }]; }));
   const hosts = new Set([config.url.host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]); const origins = new Set([config.url.origin, `http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`]);
@@ -77,10 +86,11 @@ export function serve(config: Config, store: Store, act: (a: Action) => Promise<
       if (path === '/api/logout' && req.method === 'POST') { sessions.delete(token(req)); setCookie(res, '', 0); return json(res, 200, { ok: true }); }
       if (path === '/api/act' && req.method === 'POST') { await act(parseAction(await body(req))); return json(res, 200, { ok: true }); }
       if (path === '/api/lines' && req.method === 'GET') { const id = target(url.searchParams.get('id')); await history(id); return json(res, 200, { id, lines: store.lines(id) }); }
+      if (path === '/api/card' && req.method === 'GET') { const id = cardID(url.searchParams.get('id')); return json(res, 200, { id, text: await prompt(id) }); }
       if (path === '/api/stream' && req.method === 'GET') {
         if (streams >= 12) throw new Bad(429, 'Fixer\'s Booth is open in too many tabs.'); streams++;
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); const send = (event: string, data: string): void => { if (res.writableLength > 2_000_000) res.destroy(); else res.write(`event: ${event}\ndata: ${data}\n\n`); };
-        send('state', JSON.stringify(store.state)); const off = store.subscribe(send); const beat = setInterval(() => { if (signedIn(req)) res.write(': still here\n\n'); else res.end(); }, 20_000);
+        send('state', JSON.stringify(store.state)); send('cards', store.cards); const off = store.subscribe(send); const beat = setInterval(() => { if (signedIn(req)) res.write(': still here\n\n'); else res.end(); }, 20_000);
         res.on('close', () => { streams--; off(); clearInterval(beat); }); return;
       }
       throw new Bad(404, 'Not found.');

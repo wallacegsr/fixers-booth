@@ -18,13 +18,31 @@ Drones are helpers (subagents), and the tank fills with the tokens used by the j
 
 There are three places, and you can switch at the top at any time. They show the same jobs.
 
-- **Street**: the overview. Every job has a lit window in the building, up to twelve, and you can click a window to open its job. The first five active jobs sit outside with Hermes at the counter, and finished ones wait at the bus stop. The roof screen counts jobs by status, each project is a koi, and there is traffic while work is under way. Click the bar's door or the red gate to go there.
+- **Street**: the overview, under the Fixer's Booth sign. Every job has a lit window in the building, up to twelve, and you can click a window to open its job. The first five active jobs sit outside with Hermes at the counter, and finished ones wait at the bus stop. The roof screen counts jobs by status, each project is a koi, and there is traffic while work is under way. Click the bar's door or the red gate to go there.
 - **Café**: inside Chrome & Tonic, the bar on the corner. Hermes serves, active jobs sit at the five desks and finished ones at the bar. The board lists who is up next.
 - **Alley**: Hermes runs a noodle stall in the rain. Active jobs sit at the counter and at the shrine of servers, and finished ones wait on the bench. The roof screen shows what matters most, the train runs while there is work under way, and a lit capsule window is a quiet job.
 
 ![Inside Chrome & Tonic](docs/bar.jpg)
 
 ![The alley](docs/alley.jpg)
+
+## The board
+
+**Board**, next to the three places, shows prompts as cards in four lists: To do, Hermes, OpenCode and Done.
+
+![The board](docs/board.jpg)
+
+- **To do** is for prompts nobody has yet. Nothing is sent until you move them.
+- **Drag a card to Hermes or OpenCode** to give it that prompt. OpenCode needs a project, and asks for one if the card has none.
+- **Drag work that is under way** to the other agent and it is stopped first, after asking you. Only the prompt goes along, so the other agent starts from the beginning. Changes already made stay in the project.
+- **Finished work moves to Done by itself.** Drag it back to an agent to use the prompt again. Failed and stopped work stays where it was.
+- Everything you ask Hermes and every OpenCode job gets a card, also jobs that Hermes starts. **To board** next to an earlier prompt in the activity makes a new card from it.
+
+On a touch screen, press a card for a moment before dragging. Without dragging, the ⋯ on a card does the same.
+
+## The activity window
+
+It works like a terminal. Enter sends and Ctrl+Enter starts a new line. The up arrow brings back earlier prompts. Typing or pasting while the output is selected goes to the prompt, and new output does not disturb text you are selecting. Steps, code and long texts fold away, one by one or with **Collapse all**. Drag the left edge of the panel to make it wider.
 
 ## What you can do
 
@@ -36,8 +54,9 @@ There are three places, and you can switch at the top at any time. They show the
 
 ## Tokens
 
-Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on what you press. Two things to know:
+Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on what you press. Three things to know:
 
+- Every card you drop on an agent is a new request, and costs what that request costs.
 - Extra instructions are part of the conversation, so they cost what they would cost anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt cache. The next step then pays full price for the conversation so far.
 
@@ -74,6 +93,7 @@ Use HTTPS if you open it from another machine; otherwise your password and your 
 | `BOOTH_NAME` | `Fixer's Booth` | The name at the top and on the sign-in page |
 | `BOOTH_KEEP_HOURS` | `12` | How long quiet jobs stay listed |
 | `BOOTH_TOKEN_GAUGE` | `1000000` | Tokens that fill the tank |
+| `BOOTH_DATA` | `/data` in the image | The folder that keeps the board. Without a volume there, the board is lost on a restart |
 | `BOOTH_DEMO` | | `true` for made-up data and no sign-in |
 
 Any of these can be read from a file instead, for example `BOOTH_PASSWORD_FILE=/run/secrets/booth`.
@@ -86,7 +106,7 @@ Whoever signs in can tell your agents what to do, so treat the password like one
 - There is no "always allow". Every approval counts once.
 - Anything an agent writes is shown as plain text, never as part of the page. Things that look like keys or passwords are masked, but don't rely on that to catch everything.
 - The page loads nothing from other sites and sends nothing to them. There is no tracking.
-- Nothing is saved: no database, and job contents are not logged. A restart signs everyone out.
+- Only the board is saved: the prompts on your cards, in one file in the `/data` volume that only the app can read. It is not encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them. What agents write is neither saved nor logged, and a restart signs everyone out.
 - The container runs as an ordinary user with a read-only disk, no extra rights and no access to Docker.
 
 Please report security problems [privately](SECURITY.md).

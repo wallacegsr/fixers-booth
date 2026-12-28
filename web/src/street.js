@@ -1,4 +1,4 @@
-// The street corner with Chrome & Tonic, the bar: the overview. Every job has a window upstairs, and the doors lead to the other places.
+// The street corner with Chrome & Tonic, the bar, and the Fixer's Booth sign: the overview. Every job has a window upstairs, and the doors lead to the other places.
 import * as THREE from 'three';
 import { Builder, G, ICON, ink, rng } from './kit.js';
 import { Panel, hologram, materials, rain, shaft, steam } from './engine.js';
@@ -68,8 +68,8 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
   const fur = { tint: '#2a2440' }; b.box(-0.6, 9.07, 1.6, 0.4, 0.26, 0.2, fur); b.box(-0.33, 9.24, 1.62, 0.22, 0.2, 0.2, fur); for (const o of [-0.07, 0.07]) { b.box(-0.33 + o, 9.44, 1.62, 0.06, 0.08, 0.06, fur); b.box(-0.33 + o, 9.32, 1.73, 0.04, 0.05, 0.02, { tint: CY, emit: 1.6 }); } b.box(-0.84, 8.85, 1.72, 0.07, 0.42, 0.07, fur);
 
   // ---- signs
-  b.box(2.35, 4.4, 2.35, 1.56, 4.75, 0.26, { tint: '#1a1430', tex: 'panel', rot: [0, Math.PI / 4, 0] }); for (const y of [4.8, 8.2]) b.beam([1.6, y, 1.6], [2.4, y, 2.4], 0.12, { tint: '#8d93ad' });
-  const q = 0.135 * 0.7071; s.add(2.35 + q, 6.775, 2.35 + q, 1.5, 4.7, 33, 103, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); for (const [word, x, col] of [['CHROME', 5, '#ff4a7d'], ['&TONIC', 18, CY]]) [...word].forEach((ch, i) => ink.letter(c, ch, x, 4 + i * 16, 2, col)); }, { ry: Math.PI / 4, group: G.SIGN, power: 2.1 });
+  b.box(2.35, 4.4, 2.35, 1.56, 5.35, 0.26, { tint: '#1a1430', tex: 'panel', rot: [0, Math.PI / 4, 0] }); for (const y of [4.8, 8.4]) b.beam([1.6, y, 1.6], [2.4, y, 2.4], 0.12, { tint: '#8d93ad' });
+  const q = 0.135 * 0.7071; s.add(2.35 + q, 7.075, 2.35 + q, 1.5, 5.3, 33, 117, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); [...'FIXER'].forEach((ch, i) => ink.letter(c, ch, 5, 5 + i * 17, 2, '#ff4a7d')); c.fillRect(9, 90, 2, 5); ink.letter(c, 'S', 5, 98, 2, '#ff4a7d'); [...'BOOTH'].forEach((ch, i) => ink.letter(c, ch, 18, 9 + i * 21, 2, CY)); }, { ry: Math.PI / 4, group: G.SIGN, power: 2.1 });
   b.box(-3.6, 3.9, 1.95, 5.8, 0.68, 0.14, { tint: '#1a1430' }); s.add(-3.6, 4.24, 2.03, 5.7, 0.64, 163, 18, (c, w, h) => { c.fillStyle = '#081018'; c.fillRect(0, 0, w, h); [...'CHROME & TONIC'].forEach((ch, i) => { if (ch !== ' ') ink.letter(c, ch, 1 + i * 11.6 | 0, 2, 2, i < 6 ? '#ff6f98' : i < 8 ? '#ffb45e' : CY); }); }, { group: G.SIGN2, power: 1.7 });
   b.box(0.45, 3.02, 1.92, 0.95, 0.86, 0.14, { tint: '#1a1430' }); s.add(0.45, 3.45, 2.0, 0.9, 0.8, 18, 16, (c, w, h) => { c.fillStyle = YEL; c.fillRect(0, 0, w, h); ink.bits(c, ICON.bang, 5, 4, 1, '#17110a'); }, { group: G.ALERT, power: 1.4 });
   b.box(-0.2, 0, 3.25, 0.62, 0.85, 0.09, { tint: '#6b3f28', tex: 'plank', rot: [0, 0.5, 0] }); s.add(-0.17, 0.46, 3.31, 0.52, 0.7, 14, 19, (c, w, h) => { c.fillStyle = '#17110a'; c.fillRect(0, 0, w, h); ink.vertical(c, '珈琲', w / 2, 5, 9, 9, '#ffb45e'); }, { ry: 0.5, group: G.WARM, power: 1 });

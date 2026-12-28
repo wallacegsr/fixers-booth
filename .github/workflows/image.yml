@@ -29,6 +29,11 @@ jobs:
           for i in $(seq 20); do curl -fsS http://localhost:8700/api/me && break; sleep 1; done
           curl -fsS http://localhost:8700/app.js -o /dev/null
           test "$(docker exec booth id -u)" = 10001
+      - name: Check that the board is kept in a volume
+        run: |
+          run() { docker run -d --name kept --read-only --cap-drop ALL --security-opt no-new-privileges -e BOOTH_PASSWORD=only-for-this-check -e HERMES_URL=http://127.0.0.1:9 -e HERMES_KEY=none "$@" booth; sleep 3; }
+          run -v kept:/data; docker exec kept test -s /data/board.json; test "$(docker exec kept stat -c %a /data/board.json)" = 600; docker rm -f kept
+          run; docker logs kept 2>&1 | grep "The board is not saved"; docker rm -f kept
 
   publish:
     if: github.event_name == 'push'

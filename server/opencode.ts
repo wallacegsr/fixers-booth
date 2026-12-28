@@ -3,7 +3,7 @@
 import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
 import { sse } from './sse.ts';
-import { Refused, clean, type Action, type Ask, type Backend, type Field, type Job, type Line, type Store } from './store.ts';
+import { LONG, Refused, clean, type Action, type Ask, type Backend, type Field, type Job, type Line, type Store } from './store.ts';
 
 interface Tokens { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
 interface Info {
@@ -228,7 +228,7 @@ export class OpenCode implements Backend {
         : busy.length ? (s.running ? s.now || 'Working' : `Waiting for a helper: ${busy[0]!.title || 'side job'}`) : s.outcome === 'failed' ? s.error : s.outcome === 'succeeded' ? 'Finished' : s.outcome === 'interrupted' ? 'Stopped' : 'Not started';
       const t = family.reduce((a, x) => ({ n: a.n + x.tokens.input + x.tokens.output + x.tokens.reasoning + x.tokens.cache.write, c: a.c + x.tokens.cache.read }), { n: 0, c: 0 });
       jobs.push({ id: s.id, code: this.#name(s.id, used), look: hash(s.id + 'look') % LOOKS, title: clean(s.title, 160) || 'Untitled job', repo: clean(this.#projects.get(s.project) ?? basename(s.dir), 80), branch: s.branch, status, now: clean(now, 400),
-        tokens: t.n, cached: t.c, started: s.created, updated: s.updated, helpers: busy.filter((x) => x !== s).length, queued: s.waiting.size, ask, seen });
+        tokens: t.n, cached: t.c, started: s.created, updated: s.updated, helpers: busy.filter((x) => x !== s).length, queued: s.waiting.size, ask, seen, end: busy.length ? '' : s.outcome });
     }
     this.#store.state.jobs = jobs.slice(-40); this.#store.changed();
   }
@@ -239,9 +239,9 @@ export class OpenCode implements Backend {
       const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/message?limit=40&order=desc`); const lines: Line[] = [];
       for (const m of data.reverse()) {
         const t = m.time.created;
-        if (m.type === 'user') lines.push({ t, kind: 'you', text: clean(m.text) });
+        if (m.type === 'user') lines.push({ t, kind: 'you', text: clean(m.text, LONG) });
         else if (m.type === 'assistant') for (const c of m.content ?? []) {
-          if (c.type === 'text') lines.push({ t, kind: 'agent', text: clean(c.text) });
+          if (c.type === 'text') lines.push({ t, kind: 'agent', text: clean(c.text, LONG) });
           else if (c.type === 'tool') { lines.push({ t, kind: 'tool', text: clean(describe(c.name, typeof c.state.input === 'object' ? c.state.input : {}, s.dir), 300) }); if (c.state.status === 'error') lines.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) }); }
         }
         if (m.error) lines.push({ t, kind: 'error', text: clean(m.error.message, 400) });
@@ -251,7 +251,9 @@ export class OpenCode implements Backend {
   }
 
   // ------------------------------------------------------------ actions
-  async act(a: Action): Promise<void> {
+  async halt(ref: string): Promise<void> { await this.act({ type: 'stop', id: ref }); }
+  async prompt(ref: string): Promise<string> { const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${encodeURIComponent(ref)}/message?limit=10&order=asc`); return String(data.find((m) => m.type === 'user')?.text ?? ''); }
+  async act(a: Action): Promise<string | void> {
     if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
     if (a.type === 'start') return this.#begin(a.repo, a.text);
     const s = this.#sessions.get(a.id); if (!s || s.parent) throw new Refused('That job is no longer there.');
@@ -289,10 +291,10 @@ export class OpenCode implements Backend {
   }
   async #hold(ids: string[], dir: string): Promise<void> { for (const id of (await this.#rpc('hold', ids, dir)).output.held) this.#held.add(id); }
   async #release(ids: string[], dir: string): Promise<void> { await this.#rpc('release', ids, dir); for (const id of ids) { this.#held.delete(id); this.#gated.delete(id); } }
-  async #begin(repo: string, text: string): Promise<void> {
+  async #begin(repo: string, text: string): Promise<string> {
     if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');
     // Giving it a title saves the model call OpenCode would otherwise make to think of one.
     const title = clean(text.split('\n').find((l) => l.trim()) ?? 'New job', 70); const { data } = await this.#api<{ data: Info }>('POST', '/api/session', { location: { directory: `${this.#config.workspace}/${repo}` }, title });
-    if (!this.#sessions.has(data.id)) this.#add(data); await this.#api('POST', `/api/session/${data.id}/prompt`, { text });
+    if (!this.#sessions.has(data.id)) this.#add(data); await this.#api('POST', `/api/session/${data.id}/prompt`, { text }); return data.id;
   }
 }
