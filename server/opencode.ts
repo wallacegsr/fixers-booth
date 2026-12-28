@@ -3,7 +3,7 @@
 import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
 import { sse } from './sse.ts';
-import { LONG, Refused, clean, type Action, type Ask, type Backend, type Field, type Job, type Line, type Store } from './store.ts';
+import { LONG, Refused, clean, printed, type Action, type Ask, type Backend, type Field, type FileChange, type Job, type Line, type Store } from './store.ts';
 
 interface Tokens { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
 interface Info {
@@ -12,19 +12,22 @@ interface Info {
 }
 interface Session {
   id: string; parent: string; dir: string; project: string; title: string; tokens: Tokens; created: number; updated: number; idle: number; viewed: number;
-  outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>;
+  outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>; edited: number;
 }
+interface Diff { file: string; patch: string; additions: number; deletions: number; status: string; more?: boolean }
 interface Event { type: string; created: number; location?: { directory: string }; data: Record<string, any> }
 
 const TYPES = ['session.created', 'session.renamed', 'session.moved', 'session.archived', 'session.unarchived', 'session.deleted', 'session.viewed', 'session.usage.updated',
   'session.inbox.enqueued', 'session.inbox.delivered', 'session.inbox.cancelled', 'session.execution.started', 'session.execution.succeeded', 'session.execution.failed',
-  'session.execution.interrupted', 'session.step.started', 'session.text.ended', 'session.tool.input.started', 'session.tool.called', 'session.tool.success', 'session.tool.failed',
+  'session.execution.interrupted', 'session.step.started', 'session.step.ended', 'session.text.ended', 'session.tool.input.started', 'session.tool.called', 'session.tool.success', 'session.tool.failed',
   'session.retry.scheduled', 'session.compaction.started', 'permission.asked', 'permission.replied', 'form.created', 'form.replied', 'form.cancelled', 'vcs.branch.updated', 'rpc.booth-hold.changed'];
 const NAMES = ['KITE', 'MOTH', 'RAVEN', 'EMBER', 'LYNX', 'ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER', 'DRIFT', 'ECHO', 'FLINT', 'GHOST', 'HALO', 'INDIGO', 'JINX', 'KOI', 'LUMEN', 'MIRAGE', 'NOVA'];
 const LOOKS = 6;
 const hash = (s: string): number => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 const none = (): Tokens => ({ input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
-const HOLD = 'booth-hold';
+const HOLD = 'booth-hold'; const MOST_BYTES = 32_000_000;
+/** The changed lines of a patch, without the lines about file names. */
+const lines = (patch: string): string => { const at = patch.search(/^@@ /m); return at < 0 ? '' : clean(patch.slice(at), 60_000).trimEnd(); };
 
 /** One line about a tool call, in plain words. */
 export function describe(tool: string, input: Record<string, any>, dir = ''): string {
@@ -46,12 +49,12 @@ const VERB: Record<string, string> = { shell: 'Wants to run a command', edit: 'W
 
 export class OpenCode implements Backend {
   #config: Config; #store: Store; #sessions = new Map<string, Session>(); #projects = new Map<string, string>(); #names = new Map<string, string>(); #held = new Set<string>(); #gated = new Set<string>();
-  #said = ''; #abort = new AbortController(); #loaded = new Set<string>(); #backlog: Event[] | null = null; #poll: NodeJS.Timeout | null = null; #auth: string; #line = new AbortController();
+  #said = ''; #abort = new AbortController(); #loaded = new Set<string>(); #backlog: Event[] | null = null; #poll: NodeJS.Timeout | null = null; #auth: string; #line = new AbortController(); #diff: { id: string; at: number; files: Diff[] } | null = null;
 
   constructor(config: Config, store: Store) {
     this.#config = config; this.#store = store; this.#auth = 'Basic ' + Buffer.from(`${config.opencode.user}:${config.opencode.password}`).toString('base64');
   }
-  start(): void { this.#store.state.links.opencode = 'down'; void this.#listen(); this.#poll = setInterval(() => void this.#verify(), this.#config.checkSeconds * 1000); }
+  start(): void { this.#store.state.links.opencode = 'down'; if (this.#config.opencode.page) this.#store.state.pages.opencode = `${this.#config.opencode.page}/?session=`; void this.#listen(); this.#poll = setInterval(() => void this.#verify(), this.#config.checkSeconds * 1000); }
   stop(): void { this.#abort.abort(); if (this.#poll) clearInterval(this.#poll); }
 
   async #api<T = any>(method: string, path: string, body?: unknown, timeout = 15_000): Promise<T> {
@@ -59,7 +62,7 @@ export class OpenCode implements Backend {
       method, headers: { authorization: this.#auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(timeout)]),
     });
-    const text = await response.text();
+    const parts: Uint8Array[] = []; let size = 0; for await (const c of response.body ?? []) { size += c.length; if (size > MOST_BYTES) throw new Refused('That is too large to show here.'); parts.push(c); } const text = Buffer.concat(parts).toString('utf8');
     if (!response.ok) { const e = new Error(`OpenCode answered ${response.status} to ${method} ${path.split('?')[0]}`) as Error & { status?: number }; e.status = response.status; throw e; }
     return (text ? JSON.parse(text) : null) as T;
   }
@@ -105,7 +108,7 @@ export class OpenCode implements Backend {
       this.#api<{ data: Info[] }>('GET', '/api/session?limit=200&archived=false'), this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active'), this.#api<{ id: string; canonical: string }[]>('GET', '/api/project')]);
     for (const p of projects) this.#projects.set(p.id, basename(p.canonical));
     const known = this.#sessions; this.#sessions = new Map(); this.#loaded.clear();
-    for (const i of page.data) { const s = this.#add(i); s.branch = known.get(i.id)?.branch ?? ''; s.now = known.get(i.id)?.now ?? ''; s.running = i.id in active.data; if (i.outcome === 'failed') s.error = known.get(i.id)?.error || 'It stopped with an error'; }
+    for (const i of page.data) { const s = this.#add(i); s.branch = known.get(i.id)?.branch ?? ''; s.now = known.get(i.id)?.now ?? ''; s.edited = known.get(i.id)?.edited ?? 0; s.running = i.id in active.data; if (i.outcome === 'failed') s.error = known.get(i.id)?.error || 'It stopped with an error'; }
     await Promise.all(Object.keys(active.data).map(async (id) => {
       const s = this.#sessions.get(id) ?? this.#add((await this.#api<{ data: Info }>('GET', `/api/session/${id}`)).data); s.running = true;
       const [asks, forms] = await Promise.all([this.#api<{ data: any[] }>('GET', `/api/session/${id}/permission`), this.#api<{ data: any[] }>('GET', `/api/session/${id}/form`)]);
@@ -138,7 +141,7 @@ export class OpenCode implements Backend {
   // ------------------------------------------------------------ events
   #add(i: Info): Session {
     const s: Session = { id: i.id, parent: i.parentID ?? '', dir: i.location.directory, project: i.projectID, title: i.title ?? '', tokens: i.tokens ?? none(), created: i.time.created, updated: i.time.updated,
-      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map() };
+      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map(), edited: 0 };
     this.#sessions.set(i.id, s); return s;
   }
   #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string }): void {
@@ -167,7 +170,7 @@ export class OpenCode implements Backend {
     if (type === `rpc.${HOLD}.changed`) { if (data.state === 'held') this.#gated.add(data.sessionID); else { this.#gated.delete(data.sessionID); this.#held.delete(data.sessionID); } this.#publish(); return; }
     const id: string = data.sessionID ?? data.form?.sessionID; const s = this.#sessions.get(id);
     if (!s) { if (id && type === 'session.execution.started') void this.#adopt(id); return; }
-    const root = this.#root(id) ?? s; const own = root === s; const say = (kind: Line['kind'], text: string): void => { if (own) this.#store.line(id, kind, text, created); };
+    const root = this.#root(id) ?? s; const own = root === s; const say = (kind: Line['kind'], text: string, ref?: string): void => { if (own) this.#store.line(id, kind, text, created, ref); };
     s.updated = Math.max(s.updated, created);
     switch (type) {
       case 'session.renamed': s.title = data.title; break;
@@ -181,8 +184,9 @@ export class OpenCode implements Backend {
       case 'session.inbox.cancelled': s.waiting.delete(data.inboxID); break;
       case 'session.execution.started': s.running = true; s.error = ''; s.outcome = ''; s.now = 'Thinking'; if (own) void this.#branch(s); break;
       case 'session.step.started': s.now = 'Thinking'; break;
+      case 'session.step.ended': if (data.files?.length) root.edited = created; break;
       case 'session.tool.input.started': s.tools.set(data.id, data.name); break;
-      case 'session.tool.called': { const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text); break; }
+      case 'session.tool.called': { const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text, `${data.assistantMessageID}/${data.id}`); break; }
       case 'session.tool.success': s.tools.delete(data.id); break;
       case 'session.tool.failed': s.tools.delete(data.id); say('error', clean(data.error?.message, 400)); break;
       case 'session.text.ended': say('agent', data.text); break;
@@ -228,7 +232,7 @@ export class OpenCode implements Backend {
         : busy.length ? (s.running ? s.now || 'Working' : `Waiting for a helper: ${busy[0]!.title || 'side job'}`) : s.outcome === 'failed' ? s.error : s.outcome === 'succeeded' ? 'Finished' : s.outcome === 'interrupted' ? 'Stopped' : 'Not started';
       const t = family.reduce((a, x) => ({ n: a.n + x.tokens.input + x.tokens.output + x.tokens.reasoning + x.tokens.cache.write, c: a.c + x.tokens.cache.read }), { n: 0, c: 0 });
       jobs.push({ id: s.id, code: this.#name(s.id, used), look: hash(s.id + 'look') % LOOKS, title: clean(s.title, 160) || 'Untitled job', repo: clean(this.#projects.get(s.project) ?? basename(s.dir), 80), branch: s.branch, status, now: clean(now, 400),
-        tokens: t.n, cached: t.c, started: s.created, updated: s.updated, helpers: busy.filter((x) => x !== s).length, queued: s.waiting.size, ask, seen, end: busy.length ? '' : s.outcome });
+        tokens: t.n, cached: t.c, started: s.created, updated: s.updated, helpers: busy.filter((x) => x !== s).length, queued: s.waiting.size, ask, seen, end: busy.length ? '' : s.outcome, edited: s.edited });
     }
     this.#store.state.jobs = jobs.slice(-40); this.#store.changed();
   }
@@ -236,18 +240,40 @@ export class OpenCode implements Backend {
   async history(id: string): Promise<void> {
     const s = this.#sessions.get(id); if (!s || this.#loaded.has(id)) return; this.#loaded.add(id);
     try {
-      const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/message?limit=40&order=desc`); const lines: Line[] = [];
+      const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/message?limit=40&order=desc`); const steps: Line[] = [];
       for (const m of data.reverse()) {
         const t = m.time.created;
-        if (m.type === 'user') lines.push({ t, kind: 'you', text: clean(m.text, LONG) });
+        if (m.type === 'user') steps.push({ t, kind: 'you', text: clean(m.text, LONG) });
         else if (m.type === 'assistant') for (const c of m.content ?? []) {
-          if (c.type === 'text') lines.push({ t, kind: 'agent', text: clean(c.text, LONG) });
-          else if (c.type === 'tool') { lines.push({ t, kind: 'tool', text: clean(describe(c.name, typeof c.state.input === 'object' ? c.state.input : {}, s.dir), 300) }); if (c.state.status === 'error') lines.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) }); }
+          if (c.type === 'text') steps.push({ t, kind: 'agent', text: clean(c.text, LONG) });
+          else if (c.type === 'tool') { steps.push({ t, kind: 'tool', text: clean(describe(c.name, typeof c.state.input === 'object' ? c.state.input : {}, s.dir), 300), ref: `${m.id}/${c.id}` }); if (c.state.status === 'error') steps.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) }); }
         }
-        if (m.error) lines.push({ t, kind: 'error', text: clean(m.error.message, 400) });
+        if (m.error) steps.push({ t, kind: 'error', text: clean(m.error.message, 400) });
       }
-      this.#store.setLines(id, lines);
+      this.#store.setLines(id, steps);
     } catch (e) { this.#loaded.delete(id); throw e; }
+  }
+
+  /** Asks OpenCode for the output of one step. Nothing of it is kept here. */
+  async output(id: string, ref: string): Promise<string> {
+    const s = this.#sessions.get(id); const at = ref.indexOf('/'); const message = ref.slice(0, at); if (!s || !/^msg_[A-Za-z0-9]{8,64}$/.test(message)) throw new Refused('That step is no longer there.');
+    const { data } = await this.#api<{ data: any }>('GET', `/api/session/${s.id}/message/${message}`).catch((e) => { if (e.status === 404 || e.status === 400) throw new Refused('That step is no longer there.'); throw e; }); const state = data.content?.find((c: any) => c.type === 'tool' && c.id === ref.slice(at + 1))?.state;
+    if (!state) throw new Refused('That step is no longer there.'); if (state.status === 'error') return printed(String(state.error?.message ?? '')) || 'It failed without saying why.'; if (state.status !== 'completed') throw new Refused('Still running. Open this again when it is done.');
+    const edits = (state.metadata?.files ?? []).map((f: any) => (typeof f?.patch === 'string' ? lines(f.patch) : '')).filter(Boolean); if (edits.length) return edits.join('\n\n');
+    return printed((state.content ?? []).map((c: any) => (c.type === 'text' ? String(c.text).replace(/\n$/, '') : `[${clean(c.mime ?? c.type, 60)}]`)).join('\n')) || 'It printed nothing.';
+  }
+  /** Everything a job changed, from its first request to its last. */
+  async #changed(id: string, again: boolean): Promise<Diff[]> {
+    const s = this.#sessions.get(id); if (!s) throw new Refused('That job is no longer there.'); if (!again && this.#diff?.id === id && Date.now() - this.#diff.at < 60_000) return this.#diff.files;
+    const ask = async (order: string): Promise<string> => (await this.#api<{ data: { id: string }[] }>('GET', `/api/session/${id}/message?type=user&limit=1&order=${order}`)).data[0]?.id ?? ''; const [from, to] = await Promise.all([ask('asc'), ask('desc')]); if (!from) return [];
+    const get = async (query: string): Promise<Diff[]> => (await this.#api<{ data: Diff[] }>('GET', `/api/session/${id}/diff${query}`, undefined, 30_000)).data;
+    const files = await get(`?from=${from}&to=${to}`).catch((e) => { if (e.status !== 400) throw e; return get(''); }); // a job that moved to another folder only has the changes of its last request
+    const diff = { id, at: Date.now(), files }; this.#diff = diff; setTimeout(() => { if (this.#diff === diff) this.#diff = null; }, 60_000).unref(); return files; // only so that opening several files does not ask for all of them each time
+  }
+  async changes(id: string): Promise<FileChange[]> { return (await this.#changed(id, true)).map((f) => ({ file: clean(f.file, 400), status: f.status, added: f.additions, removed: f.deletions })); }
+  async patch(id: string, file: string): Promise<string> {
+    const f = (await this.#changed(id, false)).find((x) => clean(x.file, 400) === file); if (!f) throw new Refused('That file is no longer changed.');
+    return lines(f.patch) || (f.more ? 'This change is too large to show here.' : f.additions + f.deletions ? 'Nothing to show for this file.' : 'Not a text file, or an empty one.');
   }
 
   // ------------------------------------------------------------ actions

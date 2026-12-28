@@ -44,6 +44,16 @@ On a touch screen, press a card for a moment before dragging. Without dragging, 
 
 It works like a terminal. Enter sends and Ctrl+Enter starts a new line. The up arrow brings back earlier prompts. Typing or pasting while the output is selected goes to the prompt, and new output does not disturb text you are selecting. Steps, code and long texts fold away, one by one or with **Collapse all**. Drag the left edge of the panel to make it wider.
 
+Open a step to see what the command printed, or the lines an edit changed. Above the activity, **Changed files** lists everything an OpenCode job changed so far, with the lines in each file. Fixer's Booth asks your agents for this when you look at it and doesn't save it. Very long output shows its start and end.
+
+![What a job changed, and what its tests printed](docs/changes.jpg)
+
+## Alerts
+
+With **Alerts** on, your browser tells you when an agent needs you, finishes or stops with an error, while you are looking at something else. A click opens that job. An alert shows the agent's name and the job's title, never the command, and with **Hide details** on only the name.
+
+They come from the open page and don't pass through a push service, so keep a tab open. Browsers only allow them over HTTPS or on `localhost`, and phones usually don't show them.
+
 ## What you can do
 
 - Start a job through Hermes, or straight in OpenCode in a project you pick.
@@ -51,6 +61,7 @@ It works like a terminal. Enter sends and Ctrl+Enter starts a new line. The up a
 - Add instructions at a job's next step, or for when it finishes.
 - Approve a command once, deny it, or deny it with a reason so the job carries on another way.
 - Hide all titles, text and commands with **Hide details** when someone is looking over your shoulder.
+- Go on in OpenCode's or Hermes's own web page for anything else, with a link on each job. See `OPENCODE_PAGE` and `HERMES_PAGE` below.
 
 ## Tokens
 
@@ -89,6 +100,8 @@ Use HTTPS if you open it from another machine; otherwise your password and your 
 | `OPENCODE_URL`, `OPENCODE_PASSWORD` | | Your OpenCode server |
 | `OPENCODE_USER` | `opencode` | |
 | `HERMES_URL`, `HERMES_KEY` | | The Hermes API and its key |
+| `OPENCODE_PAGE` | | Adds **Open in OpenCode**. The address where your browser reaches your OpenCode server, which has a web page built in |
+| `HERMES_PAGE` | | Adds **Open in Hermes**. The address where your browser reaches the Hermes web app, which you start with `hermes webapp` |
 | `BOOTH_WORKSPACE` | `/workspace` | The folder with your projects, as OpenCode sees it |
 | `BOOTH_NAME` | `Fixer's Booth` | The name at the top and on the sign-in page |
 | `BOOTH_KEEP_HOURS` | `12` | How long quiet jobs stay listed |
@@ -103,10 +116,12 @@ Any of these can be read from a file instead, for example `BOOTH_PASSWORD_FILE=/
 Whoever signs in can tell your agents what to do, so treat the password like one for the server itself.
 
 - The browser never gets the OpenCode password or the Hermes key. It can only ask for the actions listed above.
+- Five wrong passwords a minute from one address, or thirty from everywhere, and new sign-ins have to wait. A browser that has signed in before is counted apart, so strangers who keep guessing can't lock you out. It is recognised by a cookie that opens nothing by itself and stops working when you change the password. Behind a reverse proxy, the address comes from the `X-Forwarded-For` header the proxy adds.
 - There is no "always allow". Every approval counts once.
 - Anything an agent writes is shown as plain text, never as part of the page. Things that look like keys or passwords are masked, but don't rely on that to catch everything.
 - The page loads nothing from other sites and sends nothing to them. There is no tracking.
 - Only the board is saved: the prompts on your cards, in one file in the `/data` volume that only the app can read. It is not encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them. What agents write is neither saved nor logged, and a restart signs everyone out.
+- The links to OpenCode and Hermes carry no password. Those pages have a sign-in of their own, so check that it is on before you make them reachable.
 - The container runs as an ordinary user with a read-only disk, no extra rights and no access to Docker.
 
 Please report security problems [privately](SECURITY.md).
@@ -115,7 +130,8 @@ Please report security problems [privately](SECURITY.md).
 
 - Pause takes effect before the next model call or tool call. A command that is already running finishes first.
 - Only its own conversation with Hermes is shown. Chats you have with Hermes elsewhere stay there, but the OpenCode jobs they start do appear.
-- Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation and tested against a stand-in.
+- For Hermes, output can be opened for steps since Fixer's Booth last started, and there is no list of changed files.
+- Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation and source, and tested against a stand-in.
 
 ## Development
 

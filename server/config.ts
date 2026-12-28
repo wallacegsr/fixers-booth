@@ -7,13 +7,13 @@ const env = (name: string): string => {
 };
 const link = (name: string): string => {
   const v = env(name); if (!v) return '';
-  const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw new Error(`${name} must start with http:// or https://`);
+  let u: URL; try { u = new URL(v); } catch { throw new Error(`${name} is not a web address. It should look like https://name.example`); } if (!/^https?:$/.test(u.protocol)) throw new Error(`${name} must start with http:// or https://`);
   return u.origin;
 };
 
 export interface Config {
   name: string; host: string; port: number; url: URL; password: string; demo: boolean; workspace: string; keepHours: number; gauge: number; checkSeconds: number; data: string;
-  opencode: { url: string; user: string; password: string }; hermes: { url: string; key: string };
+  opencode: { url: string; user: string; password: string; page: string }; hermes: { url: string; key: string; page: string };
 }
 
 export function loadConfig(): Config {
@@ -22,8 +22,8 @@ export function loadConfig(): Config {
     name: env('BOOTH_NAME') || 'Fixer\'s Booth', host: env('BOOTH_HOST') || '127.0.0.1', port, demo,
     url: new URL(link('BOOTH_URL') || `http://localhost:${port}`), password: env('BOOTH_PASSWORD'),
     workspace: (env('BOOTH_WORKSPACE') || '/workspace').replace(/\/+$/, ''), keepHours: Number(env('BOOTH_KEEP_HOURS') || 12), gauge: Number(env('BOOTH_TOKEN_GAUGE') || 1_000_000), checkSeconds: Math.max(1, Number(env('BOOTH_CHECK_SECONDS') || 30)), data: env('BOOTH_DATA'),
-    opencode: { url: link('OPENCODE_URL'), user: env('OPENCODE_USER') || 'opencode', password: env('OPENCODE_PASSWORD') },
-    hermes: { url: link('HERMES_URL'), key: env('HERMES_KEY') },
+    opencode: { url: link('OPENCODE_URL'), user: env('OPENCODE_USER') || 'opencode', password: env('OPENCODE_PASSWORD'), page: link('OPENCODE_PAGE') },
+    hermes: { url: link('HERMES_URL'), key: env('HERMES_KEY'), page: link('HERMES_PAGE') },
   };
   // The demo has no login, so it must never be able to reach real agents.
   if (demo) { config.opencode.url = ''; config.hermes.url = ''; config.data = ''; return config; }

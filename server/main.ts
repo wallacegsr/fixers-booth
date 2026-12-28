@@ -17,7 +17,10 @@ async function act(a: Action | BoardAction): Promise<void> {
   const started = await pick(a.id).act(a); if (started && a.type === 'say') board.attach(a.text, started);
 }
 
-const server = serve(config, store, act, (id) => pick(id).history(id), (card) => board.text(card));
+const server = serve(config, store, {
+  act, history: (id) => pick(id).history(id), prompt: (card) => board.text(card), changes: async (id) => (await pick(id).changes?.(id)) ?? [],
+  output: async (id, ref) => { const b = pick(id); if (!b.output) throw new Refused('There is no output to show.'); return b.output(id, ref); }, patch: async (id, file) => { const b = pick(id); if (!b.patch) throw new Refused('There are no changes to show.'); return b.patch(id, file); },
+});
 for (const b of new Set([opencode, hermes])) b?.start(); if (demo) for (const [text, repo] of IDEAS) await board.act({ type: 'card-add', text, repo, to: 'todo' });
 server.listen(config.port, config.host, () => {
   console.log(`${config.name} is open at ${config.url.origin}${config.demo ? ' (demo, made-up data)' : ''}`);

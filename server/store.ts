@@ -7,11 +7,18 @@ export interface Job {
   tokens: number; cached: number; started: number; updated: number; helpers: number; queued: number; ask: Ask | null; seen: boolean;
   /** How it last ended: succeeded, failed, interrupted, or empty while it runs. */
   end: string;
+  /** When it last changed files, as far as this app has seen. */
+  edited: number;
 }
+export interface FileChange { file: string; status: string; added: number; removed: number }
 export interface Hermes { status: Status; now: string; tokens: number; ask: Ask | null }
 export type LinkState = 'up' | 'down' | 'off';
-export interface Line { t: number; kind: 'you' | 'agent' | 'tool' | 'note' | 'error'; text: string }
-export interface Snapshot { name: string; demo: boolean; gauge: number; canPause: boolean; links: { opencode: LinkState; hermes: LinkState }; hermes: Hermes; jobs: Job[]; repos: string[] }
+export interface Line { t: number; kind: 'you' | 'agent' | 'tool' | 'note' | 'error'; text: string;
+  /** Set on steps whose output can be asked for. */
+  ref?: string }
+export interface Snapshot { name: string; demo: boolean;
+  /** Where each agent's own web page shows a job, if there is one. For OpenCode the ID of the job goes at the end. */
+  pages: { opencode: string; hermes: string }; gauge: number; canPause: boolean; links: { opencode: LinkState; hermes: LinkState }; hermes: Hermes; jobs: Job[]; repos: string[] }
 
 const SECRETS = [
   /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
@@ -27,6 +34,15 @@ export function clean(text: unknown, max = 2000): string {
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
+const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[PX^_][^\u001b]*(?:\u001b\\)?|[@-Z\\-_])/g;
+/** What a command printed, as it would look in a terminal: no colour codes, only the last state of progress bars, credentials masked, and a long middle left out. */
+export function printed(text: string, head = 4000, tail = 12_000): string {
+  const all = text.length > 200_000 ? `${text.slice(0, 50_000)}\n${text.slice(-150_000)}` : text;
+  const s = clean(all.replace(ANSI, '').split('\n').map((l) => { const x = l.replace(/\r+$/, ''); return x.slice(x.lastIndexOf('\r') + 1); }).join('\n'), Infinity).replace(/\s+$/, '');
+  if (s.length <= head + tail) return s; const from = s.lastIndexOf('\n', head); const to = s.indexOf('\n', s.length - tail); const a = s.slice(0, from > 0 ? from : head); const b = to >= 0 ? s.slice(to + 1) : s.slice(-tail);
+  return `${a}\n\n[ the middle is left out: ${Math.max(1, Math.round((text.length - a.length - b.length) / 1000))}k characters ]\n\n${b}`;
+}
+
 type Listener = (event: 'state' | 'line' | 'cards', data: string) => void;
 /** Answers and prompts can hold whole files, so they may be long. */
 export const LONG = 16_000; const MOST_TEXT = 400_000;
@@ -34,7 +50,7 @@ export const LONG = 16_000; const MOST_TEXT = 400_000;
 export class Store {
   state: Snapshot; cards = '{"saved":true,"cards":[]}'; #lines = new Map<string, Line[]>(); #listeners = new Set<Listener>(); #timer: NodeJS.Timeout | null = null; #last = '';
   constructor(name: string, demo: boolean, gauge = 1_000_000) {
-    this.state = { name, demo, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [] };
+    this.state = { name, demo, pages: { opencode: '', hermes: '' }, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [] };
   }
   /** Call after any edit. Bursts are sent as one update, and identical states are not sent. */
   changed(): void {
@@ -46,9 +62,9 @@ export class Store {
   setCards(json: string): void { this.cards = json; for (const fn of this.#listeners) fn('cards', json); }
   /** News about one request to Hermes, for the board. "next" is set when it goes on as another request. */
   onRun: (ref: string, status: CardStatus, next: string) => void = () => {};
-  line(id: string, kind: Line['kind'], text: string, t = Date.now()): void {
+  line(id: string, kind: Line['kind'], text: string, t = Date.now(), ref = ''): void {
     const body = clean(text, kind === 'agent' || kind === 'you' ? LONG : 2000).trim(); if (!body) return;
-    const list = this.#lines.get(id) ?? []; const line = { t, kind, text: body }; list.push(line); while (list.length > 80 || (list.length > 1 && list.reduce((n, l) => n + l.text.length, 0) > MOST_TEXT)) list.shift();
+    const list = this.#lines.get(id) ?? []; const line: Line = { t, kind, text: body, ...(ref ? { ref } : {}) }; list.push(line); while (list.length > 80 || (list.length > 1 && list.reduce((n, l) => n + l.text.length, 0) > MOST_TEXT)) list.shift();
     this.#lines.set(id, list); const data = JSON.stringify({ id, line }); for (const fn of this.#listeners) fn('line', data);
   }
   lines(id: string): Line[] { return this.#lines.get(id) ?? []; }
@@ -82,6 +98,11 @@ export interface Backend {
   start(): void; stop(): void; history(id: string): Promise<void>;
   /** Returns the ID of the work it started, if any. */
   act(action: Action): Promise<string | void>;
+  /** What one step printed or changed. */
+  output?(id: string, ref: string): Promise<string>;
+  /** The files a job changed, or with a name what changed in that file. */
+  changes?(id: string): Promise<FileChange[]>;
+  patch?(id: string, file: string): Promise<string>;
   /** Stops the work with this ID. It may take a moment to end. */
   halt?(ref: string): Promise<void>;
   /** Picks up work that was started before a restart. */

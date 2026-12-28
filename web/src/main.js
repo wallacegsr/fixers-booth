@@ -1,9 +1,10 @@
+import { createAlerts } from './alerts.js';
 import { createBoard } from './board.js';
-import { LIVE } from './dom.js';
+import { LIVE, byTouch } from './dom.js';
 import { count, createPanel } from './panel.js';
 import { createStage } from './stage.js';
 
-const $ = (id) => document.getElementById(id); let state = null; let stage = null; let panel = null; let board = null; let data = { saved: true, cards: [] }; let stream = null; let online = false;
+const $ = (id) => document.getElementById(id); let state = null; let stage = null; let panel = null; let board = null; let alerts = null; let data = { saved: true, cards: [] }; let stream = null; let online = false;
 const load = (k) => { try { return localStorage.getItem('booth-' + k); } catch { return null; } }; const keep = (k, v) => { try { localStorage.setItem('booth-' + k, v); } catch { /* private window */ } }; const saved = (k) => load(k) === 'yes'; const save = (k, v) => keep(k, v ? 'yes' : 'no');
 
 async function call(path, body) {
@@ -25,11 +26,13 @@ function show() {
 
 function open(me) {
   $('door').hidden = true; $('app').hidden = false; $('leave').hidden = me.demo; $('demo').hidden = !me.demo; $('name').textContent = me.name;
-  panel ??= createPanel($('side'), { act, onChoose: (id) => stage?.choose(id), lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines), prompt: (id) => call('/api/card?id=' + encodeURIComponent(id)).then((r) => r.text), moveCard: (...a) => board.move(...a), sure, fold: load('fold') ?? '', onFold: (v) => keep('fold', v) });
+  panel ??= createPanel($('side'), { act, onChoose: (id) => stage?.choose(id), lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines), prompt: (id) => call('/api/card?id=' + encodeURIComponent(id)).then((r) => r.text), moveCard: (...a) => board.move(...a), sure, fold: load('fold') ?? '', onFold: (v) => keep('fold', v),
+    output: (id, ref) => call(`/api/output?id=${encodeURIComponent(id)}&ref=${encodeURIComponent(ref)}`).then((r) => r.text), changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)), patch: (id, file) => call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch) });
+  alerts ??= createAlerts($('alerts'), { on: saved('alerts'), onSave: (on) => save('alerts', on), onOpen: (id) => panel.choose(id, true), tell: panel.tell, warn: panel.warn }); $('alerts').hidden = byTouch();
   board ??= createBoard($('board'), { send: (action, after) => panel.run(action, after, true), sure, onEdit: (c, to) => panel.edit(c, to), onOpen: (c) => { if (c.by === 'hermes' ? LIVE.has(c.status) : c.lane === 'opencode' && state.jobs.some((j) => j.id === c.ref)) panel.choose(c.by === 'hermes' ? 'hermes' : c.ref, true); else panel.edit(c); } });
   if (!stage) { try { stage = createStage($('view'), $('labels'), { start: load('place'), onPick: (id) => panel.choose(id), onGo: travel, onLite: (on) => effects(on) }); stage.setLite(saved('lite'), saved('lite')); } catch (e) { console.error(e); for (const b of places) b.hidden = b.dataset.place !== 'board'; } travel(load('place') ?? 'street'); }
   stream?.close(); stream = new EventSource('/api/stream');
-  stream.addEventListener('state', (e) => { const back = !online; online = true; state = JSON.parse(e.data); show(); if (back) panel.reload(); board.update(data, state); }); stream.addEventListener('line', (e) => { const { id, line } = JSON.parse(e.data); panel.addLine(id, line); });
+  stream.addEventListener('state', (e) => { const back = !online; online = true; state = JSON.parse(e.data); show(); if (back) panel.reload(); board.update(data, state); alerts.watch(state); }); stream.addEventListener('line', (e) => { const { id, line } = JSON.parse(e.data); panel.addLine(id, line); });
   stream.addEventListener('cards', (e) => { data = JSON.parse(e.data); if (!state) return; state.cards = data.cards; board.update(data, state); panel.update(state); });
   stream.addEventListener('error', async () => { if (!online && stream.readyState !== EventSource.CLOSED) return; online = false; show(); const again = stream.readyState === EventSource.CLOSED; try { const me2 = await call('/api/me'); if (!me2.in) door(); else if (again) setTimeout(() => open(me2), 3000); } catch { if (again) setTimeout(start, 5000); } });
 }
@@ -42,7 +45,7 @@ function effects(on) { $('effects').setAttribute('aria-pressed', String(on)); sa
 const places = [...document.querySelectorAll('[data-place]')]; function mark(name) { for (const b of places) b.setAttribute('aria-pressed', String(b.dataset.place === name)); }
 /** Goes to a place or to the board. The scene stops drawing while the board is open. */
 function travel(to) { const flat = to === 'board'; const name = flat ? 'board' : stage?.go(to) ?? 'street'; for (const id of ['view', 'labels', 'effects']) $(id).hidden = flat; $('flat').hidden = flat || !!stage; $('app').dataset.view = flat ? 'board' : 'scene'; board.open(flat); mark(name); keep('place', name); } for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
-const hush = (on) => { $('hide').setAttribute('aria-pressed', String(on)); save('hide', on); panel?.hide(on); board?.hide(on); }; $('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));
+const hush = (on) => { $('hide').setAttribute('aria-pressed', String(on)); save('hide', on); panel?.hide(on); board?.hide(on); alerts?.hide(on); }; $('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));
 async function all(type, from) { for (const id of state.jobs.filter((j) => from.includes(j.status)).map((j) => j.id)) await act({ type, id }).catch((e) => { $('note').textContent = e.message; $('note').hidden = false; }); }
 $('pause-all').addEventListener('click', () => all('pause', ['working'])); $('resume-all').addEventListener('click', () => all('resume', ['paused']));
 let armed = 0; $('stop-all').addEventListener('click', async (e) => {

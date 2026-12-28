@@ -1,10 +1,11 @@
 // The front door: static page, sign-in, live updates and a fixed list of actions.
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
-import { Refused, type Action, type BoardAction, type Lane, type Store } from './store.ts';
+import { Refused, type Action, type BoardAction, type FileChange, type Lane, type Store } from './store.ts';
 
 const HEADERS = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -16,6 +17,7 @@ const DAY = 86_400_000; const digest = (s: string): Buffer => createHash('sha256
 class Bad extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 const text = (v: unknown, max: number, name: string): string => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw new Bad(400, `${name} is missing or too long.`); return v; };
 const target = (v: unknown): string => { if (typeof v !== 'string' || !/^(hermes|ses_[A-Za-z0-9]{8,64})$/.test(v)) throw new Bad(400, 'Unknown job.'); return v; };
+const word = (v: unknown, max: number): string => { if (typeof v !== 'string' || !v || v.length > max || /[\u0000-\u001f\u007f]/.test(v)) throw new Bad(400, 'Not understood.'); return v; };
 const askID = (v: unknown): string => { if (typeof v !== 'string' || !/^[\w:.-]{1,120}$/.test(v)) throw new Bad(400, 'Unknown question.'); return v; };
 
 const cardID = (v: unknown): string => { if (typeof v !== 'string' || !/^c_[a-f0-9]{16}$/.test(v)) throw new Bad(400, 'Unknown card.'); return v; };
@@ -45,26 +47,53 @@ export function parseAction(b: any): Action | BoardAction {
   }
 }
 
-export function serve(config: Config, store: Store, act: (a: Action | BoardAction) => Promise<void>, history: (id: string) => Promise<void>, prompt: (card: string) => Promise<string>, dist = join(import.meta.dirname, '../web/dist')): Server {
+const PRIVATE = /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|f[cd]|fe[89ab])/i;
+/**
+ * Where a visitor comes from, for counting wrong passwords. Behind a reverse proxy everyone seems to be the proxy, so the
+ * address it adds at the end of X-Forwarded-For counts instead. That is only believed when the request itself comes from a
+ * private address, as it does from a proxy. Someone on the same network could still make one up, which is why there is
+ * also a limit for everyone together.
+ */
+export function visitor(peer: string, forwarded = ''): string {
+  const tidy = (ip: string): string => ip.trim().replace(/^::ffff:(?=\d+\.)/i, ''); const from = tidy(peer); const last = tidy(forwarded.split(',').at(-1) ?? ''); const ip = PRIVATE.test(from) && isIP(last) ? last : from; if (isIP(ip) !== 6) return ip || '?';
+  const [head = '', tail] = ip.toLowerCase().split('%')[0]!.split('::'); const a = head ? head.split(':') : []; const b = tail ? tail.split(':') : []; const all = tail === undefined ? a : [...a, ...Array<string>(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b];
+  return all.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':') + '::/64'; // one home or server usually has a whole /64
+}
+
+const summary = (all: FileChange[]): object => ({ files: all.slice(0, 300), total: all.length, added: all.reduce((n, f) => n + f.added, 0), removed: all.reduce((n, f) => n + f.removed, 0) });
+
+/** What the page can ask for besides the live updates. */
+export interface Desk {
+  act(a: Action | BoardAction): Promise<void>; history(id: string): Promise<void>; prompt(card: string): Promise<string>;
+  output(id: string, ref: string): Promise<string>; changes(id: string): Promise<FileChange[]>; patch(id: string, file: string): Promise<string>;
+}
+
+export function serve(config: Config, store: Store, desk: Desk, dist = join(import.meta.dirname, '../web/dist')): Server {
   const secure = config.url.protocol === 'https:'; const cookie = secure ? '__Host-booth' : 'booth';
   const files = new Map<string, { body: Buffer; type: string; tag: string }>(([['/', 'index.html', 'text/html; charset=utf-8'], ['/app.js', 'app.js', 'text/javascript; charset=utf-8'], ['/style.css', 'style.css', 'text/css; charset=utf-8']] as const).map(([path, name, type]) => { const body = readFileSync(join(dist, name)); return [path, { body, type, tag: `"${digest(body.toString('latin1')).toString('hex').slice(0, 20)}"` }]; }));
   const hosts = new Set([config.url.host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]); const origins = new Set([config.url.origin, `http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`]);
   const sessions = new Map<string, { until: number; idle: number }>(); const tries = new Map<string, number[]>(); const wanted = digest(config.password); let streams = 0;
 
-  const token = (req: IncomingMessage): string => { const raw = (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(cookie + '='))?.slice(cookie.length + 1) ?? ''; return raw ? digest(raw).toString('hex') : ''; };
+  const given = (req: IncomingMessage, name: string): string => (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';
+  const token = (req: IncomingMessage): string => { const raw = given(req, cookie); return raw ? digest(raw).toString('hex') : ''; };
   const signedIn = (req: IncomingMessage): boolean => {
     if (config.demo) return true; const key = token(req); const s = sessions.get(key); const now = Date.now(); if (!s) return false;
     if (now > s.until || now > s.idle) { sessions.delete(key); return false; } s.idle = now + DAY; return true;
   };
-  const setCookie = (res: ServerResponse, value: string, age: number): void => { res.setHeader('set-cookie', `${cookie}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`); };
+  const baked = (name: string, value: string, age: number): string => `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+  // A browser that has signed in before gets a mark. It opens nothing, but its tries are counted apart from everyone else's,
+  // so strangers guessing passwords cannot keep you out. The mark is signed with the password, so changing that ends it.
+  const known = cookie + '-known'; const seal = config.demo ? randomBytes(32) : scryptSync(config.password, 'booth known browser', 32); const sign = (id: string): string => createHmac('sha256', seal).update(id).digest('base64url');
+  const browser = (req: IncomingMessage): string => { const [id = '', mark = ''] = given(req, known).split('.'); return /^[\w-]{22}$/.test(id) && timingSafeEqual(digest(mark), digest(sign(id))) ? id : ''; };
   const json = (res: ServerResponse, status: number, body: unknown): void => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body)); };
   const body = async (req: IncomingMessage): Promise<any> => {
     if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Bad(415, 'Not understood.'); let size = 0; const parts: Buffer[] = [];
     for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > 64_000) throw new Bad(413, 'That is too long.'); parts.push(c); }
     try { return JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { throw new Bad(400, 'Not understood.'); }
   };
-  /** Five wrong passwords a minute from one address, thirty from everywhere. */
-  const limited = (key: string, max: number): boolean => { const now = Date.now(); const list = (tries.get(key) ?? []).filter((t) => now - t < 60_000); if (tries.size > 5000) tries.clear(); tries.set(key, list); return list.length >= max; };
+  // Five wrong passwords a minute from one place, and thirty from all unknown browsers together.
+  const recent = (key: string): number[] => (tries.get(key) ?? []).filter((t) => Date.now() - t < 60_000);
+  const wrong = (key: string): void => { if (tries.size > 200) for (const k of tries.keys()) if (!recent(k).length) tries.delete(k); tries.set(key, [...recent(key), Date.now()]); };
 
   const server = createServer(async (req, res) => {
     for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v); if (secure) res.setHeader('strict-transport-security', 'max-age=31536000');
@@ -78,15 +107,17 @@ export function serve(config: Config, store: Store, act: (a: Action | BoardActio
 
       if (path === '/api/me' && req.method === 'GET') return json(res, 200, { name: config.name, in: signedIn(req), demo: config.demo });
       if (path === '/api/login' && req.method === 'POST') {
-        const from = req.socket.remoteAddress ?? '?'; const { password } = await body(req); if (limited(from, 5) || limited('*', 30)) throw new Bad(429, 'Too many tries. Wait a minute and try again.');
-        if (config.demo || typeof password !== 'string' || !timingSafeEqual(digest(password), wanted)) { for (const k of [from, '*']) tries.get(k)?.push(Date.now()); console.warn('Wrong password from', from); throw new Bad(401, 'That password is not right.'); }
-        const value = randomBytes(32).toString('base64url'); if (sessions.size > 50) sessions.delete(sessions.keys().next().value!); sessions.set(digest(value).toString('hex'), { until: Date.now() + 7 * DAY, idle: Date.now() + DAY }); setCookie(res, value, 7 * 86_400); return json(res, 200, { ok: true });
+        const { password } = await body(req); const from = visitor(req.socket.remoteAddress ?? '', String(req.headers['x-forwarded-for'] ?? '')); const mine = browser(req); const key = mine ? 'browser ' + mine : from; if (recent(key).length >= 5 || (!mine && recent('*').length >= 30)) throw new Bad(429, 'Too many tries. Wait a minute and try again.');
+        if (config.demo || typeof password !== 'string' || !timingSafeEqual(digest(password), wanted)) { wrong(key); if (!mine) wrong('*'); console.warn('Wrong password from', from); throw new Bad(401, 'That password is not right.'); }
+        const value = randomBytes(32).toString('base64url'); if (sessions.size > 50) sessions.delete(sessions.keys().next().value!); sessions.set(digest(value).toString('hex'), { until: Date.now() + 7 * DAY, idle: Date.now() + DAY }); const id = mine || randomBytes(16).toString('base64url'); res.setHeader('set-cookie', [baked(cookie, value, 7 * 86_400), baked(known, `${id}.${sign(id)}`, 180 * 86_400)]); return json(res, 200, { ok: true });
       }
       if (!signedIn(req)) throw new Bad(401, 'Please sign in.');
-      if (path === '/api/logout' && req.method === 'POST') { sessions.delete(token(req)); setCookie(res, '', 0); return json(res, 200, { ok: true }); }
-      if (path === '/api/act' && req.method === 'POST') { await act(parseAction(await body(req))); return json(res, 200, { ok: true }); }
-      if (path === '/api/lines' && req.method === 'GET') { const id = target(url.searchParams.get('id')); await history(id); return json(res, 200, { id, lines: store.lines(id) }); }
-      if (path === '/api/card' && req.method === 'GET') { const id = cardID(url.searchParams.get('id')); return json(res, 200, { id, text: await prompt(id) }); }
+      if (path === '/api/logout' && req.method === 'POST') { sessions.delete(token(req)); res.setHeader('set-cookie', baked(cookie, '', 0)); return json(res, 200, { ok: true }); }
+      if (path === '/api/act' && req.method === 'POST') { await desk.act(parseAction(await body(req))); return json(res, 200, { ok: true }); }
+      if (path === '/api/lines' && req.method === 'GET') { const id = target(url.searchParams.get('id')); await desk.history(id); return json(res, 200, { id, lines: store.lines(id) }); }
+      if (path === '/api/card' && req.method === 'GET') { const id = cardID(url.searchParams.get('id')); return json(res, 200, { id, text: await desk.prompt(id) }); }
+      if (path === '/api/output' && req.method === 'GET') { const id = target(url.searchParams.get('id')); return json(res, 200, { text: await desk.output(id, word(url.searchParams.get('ref'), 300)) }); }
+      if (path === '/api/changes' && req.method === 'GET') { const id = target(url.searchParams.get('id')); const file = url.searchParams.get('file'); return json(res, 200, file === null ? summary(await desk.changes(id)) : { patch: await desk.patch(id, word(file, 400)) }); }
       if (path === '/api/stream' && req.method === 'GET') {
         if (streams >= 12) throw new Bad(429, 'Fixer\'s Booth is open in too many tabs.'); streams++;
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); const send = (event: string, data: string): void => { if (res.writableLength > 2_000_000) res.destroy(); else res.write(`event: ${event}\ndata: ${data}\n\n`); };

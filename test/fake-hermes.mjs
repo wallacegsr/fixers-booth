@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 const CODE = 'Here it is:\n\n```js\n' + Array.from({ length: 20 }, (_, i) => `const row${i + 1} = "<img src=x onerror=window.pwned=1>";`).join('\n') + '\n```\n\nThat is all.';
 
 export async function fakeHermes(key) {
-  const runs = new Map(); const locked = new Map(); const calls = []; let n = 0; const sessions = [{ id: 'booth-old', source: 'api_server' }];
+  const runs = new Map(); const locked = new Map(); const kept = []; const calls = []; let n = 0; const sessions = [{ id: 'booth-old', source: 'api_server' }];
   const emit = (run, event, data = {}) => { const frame = `event: ${event}\ndata: ${JSON.stringify({ event, run_id: run.id, ...data })}\n\n`; run.log.push(frame); for (const r of run.watch) r.write(frame); };
   const end = (run, status, data = {}) => { run.status = status; emit(run, `run.${status}`, data); for (const r of run.watch) r.end(); };
   const server = createServer(async (req, res) => {
@@ -14,15 +14,17 @@ export async function fakeHermes(key) {
     if (req.headers.authorization !== `Bearer ${key}`) return json(401, { error: 'Invalid API key' });
     if (path === '/v1/capabilities') return json(200, { object: 'hermes.api_server.capabilities', features: { run_submission: true, run_events_sse: true, run_stop: true } });
     if (path === '/api/sessions') return json(200, { object: 'list', data: sessions });
-    if (path === '/api/sessions/booth-old/messages') return json(200, { object: 'list', data: [{ role: 'user', content: 'Earlier request', timestamp: 1790000000 }, { role: 'assistant', content: 'Earlier answer', timestamp: 1790000005 }] });
+    if (path === '/api/sessions/booth-old/messages') return json(200, { object: 'list', data: [{ role: 'user', content: 'Earlier request', timestamp: 1790000000 }, { role: 'assistant', content: 'Earlier answer', timestamp: 1790000005 }, ...kept] });
     if (path === '/v1/runs' && req.method === 'POST') {
       const run = { id: `run_${++n}`, status: 'running', log: [], watch: new Set(), input: body.input, controls: [], session: body.session_id }; runs.set(run.id, run); json(202, { run_id: run.id, status: 'started' });
       if (locked.has(run.session)) { emit(run, 'run.failed', { error: 'unknown_execution' }); run.status = 'queued'; return; }
       setTimeout(() => {
-        emit(run, 'tool.started', { tool: 'terminal', preview: 'opencode run' });
+        emit(run, 'tool.started', { tool: 'terminal', preview: 'opencode run', tool_call_id: `call_${run.id}` });
         if (/approve/.test(run.input)) { run.status = 'waiting_for_approval'; run.controls = [{ kind: 'approval', request_id: 'appr_1', execution_generation: 7 }]; emit(run, 'approval.request', { command: 'rm -rf build', description: 'Deletes a folder', choices: ['once', 'deny'] }); }
         else if (/wait/.test(run.input)) { /* keeps running until stopped */ } else if (/break/.test(run.input)) end(run, 'failed', { error: 'The model is not set up' });
-        else { emit(run, 'tool.completed', { tool: 'terminal', duration: 0.1, error: false }); end(run, 'completed', { output: /show code/.test(run.input) ? CODE : 'All done.', usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }); }
+        else {
+          const text = JSON.stringify({ output: 'line\n'.repeat(200) + 'the end\n', exit_code: 2, error: null }); if (!/unsaved/.test(run.input)) kept.push({ role: 'tool', tool_call_id: `call_${run.id}`, content: text });
+          emit(run, 'tool.completed', { tool: 'terminal', duration: 0.1, error: false, tool_call_id: `call_${run.id}`, preview: text.slice(0, 497) + '...' }); end(run, 'completed', { output: /show code/.test(run.input) ? CODE : 'All done.', usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }); }
       }, 60); return;
     }
     const [, id, what] = path.match(/^\/v1\/runs\/(\w+)(?:\/([\w-]+))?$/) ?? []; const run = runs.get(id); if (!run) return json(404, { error: 'not found' });

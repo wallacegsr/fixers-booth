@@ -1,4 +1,5 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
+import { createChanges } from './changes.js';
 import { LIVE, STATUS, byTouch, copyButton, el, sendOnEnter } from './dom.js';
 import { createLog } from './log.js';
 
@@ -7,7 +8,7 @@ const ORDER = { needs: 0, error: 1, working: 2, paused: 3, done: 4, idle: 5 };
 export const count = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(n < 10_000 ? 1 : 0) + 'k' : String(n));
 const span = (ms) => { const m = Math.floor(ms / 60_000); return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
-export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure, fold, onFold }) {
+export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure, fold, onFold, output, changes: listOf, patch }) {
   let state = null; let chosen = 'hermes'; let hidden = false; let view = 'agent'; let card = null; let whole = ''; const drafts = new Map(); const logs = new Map(); const keys = {};
   const $ = (id) => root.querySelector('#' + id); const say = (text) => (hidden ? 'Hidden' : text);
   const list = $('list'); const detail = $('detail'); const fresh = $('fresh'); const input = $('say'); const note = $('note');
@@ -16,8 +17,9 @@ export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure
   const agent = () => (chosen === 'hermes' ? { id: 'hermes', code: 'HERMES', title: 'Takes requests and hands out jobs', repo: '', branch: '', helpers: 0, queued: 0, cached: 0, started: 0, seen: false, ...state.hermes } : state.jobs.find((j) => j.id === chosen));
   const link = () => state.links[chosen === 'hermes' ? 'hermes' : 'opencode'];
 
-  const log = createLog($('log'), $('logbar'), { say, start: fold, onBoard: (text) => run({ type: 'card-add', text, repo: '', to: 'todo' }, () => tell('Added to the board, under To do.'), true),
+  const log = createLog($('log'), $('logbar'), { say, start: fold, output: (ref) => output(chosen, ref), onBoard: (text) => run({ type: 'card-add', text, repo: '', to: 'todo' }, () => tell('Added to the board, under To do.'), true),
     onType(text) { input.focus({ preventScroll: true }); if (text && !document.execCommand('insertText', false, text)) input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end'); } }); log.onFold = onFold;
+  const changes = createChanges($('changes'), { say, list: listOf, patch });
   let told = 0; function tell(text) { note.textContent = text; note.className = 'good'; note.hidden = false; clearTimeout(told); told = setTimeout(() => { if (note.className) note.hidden = true; }, 2500); } const warn = (text) => { note.textContent = text; note.className = ''; note.hidden = false; };
   let busy = false;
   /** Does one thing at a time, except for moves on the board ("beside"), which can take a while. */
@@ -55,9 +57,11 @@ export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure
     section('facts', [a.id, live, a.repo, a.branch, a.tokens, a.cached, a.helpers, a.queued, Math.floor((Date.now() - a.started) / 60_000)], () => [
       el('dl', {}, ...[a.repo && ['Project', say(a.repo)], a.branch && ['Branch', say(a.branch)], a.started && live && ['Running for', span(Date.now() - a.started)], ['Tokens', count(a.tokens) + (a.cached ? `, plus ${count(a.cached)} reused` : '')], a.helpers && ['Helpers', String(a.helpers)], a.queued && ['Messages waiting', String(a.queued)]].filter(Boolean).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))]);
     section('ask', [a.id, a.ask], () => askBox(a)); $('ask').hidden = !a.ask;
-    section('acts', [a.id, a.status, up, state.canPause], () => [
+    const app = a.id === 'hermes' ? 'Hermes' : 'OpenCode'; const page = a.id === 'hermes' ? state.pages.hermes : state.pages.opencode && state.pages.opencode + encodeURIComponent(a.id); changes.show(a.id === 'hermes' ? '' : a.id, `${a.edited}/${a.status}`);
+    section('acts', [a.id, a.status, up, state.canPause, page], () => [
       a.id !== 'hermes' && a.status === 'working' && state.canPause && button('Pause', '', { type: 'pause', id: a.id }, !up), a.status === 'paused' && button('Resume', 'main', { type: 'resume', id: a.id }, !up),
-      (live && a.id !== 'hermes' || a.id === 'hermes' && (a.status === 'working' || a.status === 'needs')) && button('Stop', 'stop', { type: 'stop', id: a.id }, !up), (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up)]);
+      (live && a.id !== 'hermes' || a.id === 'hermes' && (a.status === 'working' || a.status === 'needs')) && button('Stop', 'stop', { type: 'stop', id: a.id }, !up), (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up),
+      page && el('a', { class: 'act away-link', href: page, target: '_blank', rel: 'noopener noreferrer', title: `Opens this in ${app}'s own page. You sign in there separately.` }, `Open in ${app}`)]);
     const when = $('when'); when.hidden = !live; $('say-label').textContent = chosen === 'hermes' ? (live ? 'Add instructions' : 'Ask Hermes') : live ? 'Add instructions' : 'Give it more to do'; $('send').disabled = !up;
   }
   // ---- a new job, or the prompt of a card on the board
@@ -95,5 +99,5 @@ export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure
     if (hidden || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || (back < 0 && (input.value || e.key === 'ArrowDown'))) return; const old = log.asked(); const next = Math.min(old.length - 1, back + (e.key === 'ArrowUp' ? 1 : -1)); if (!old.length) return; e.preventDefault(); back = next; input.value = back < 0 ? '' : old[old.length - 1 - back]; input.setSelectionRange(input.value.length, input.value.length);
   });
   setInterval(render, 30_000); // keeps "running for" moving
-  return { update(next) { const first = !state; state = next; if (first) { const need = next.jobs.find((j) => j.status === 'needs'); choose(need?.id ?? 'hermes'); } else render(); }, choose, edit, addLine, reload: () => { logs.clear(); void load(chosen); }, hide(on) { hidden = on; log.hide(on); $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value; render(); }, run };
+  return { update(next) { const first = !state; state = next; if (first) { const need = next.jobs.find((j) => j.status === 'needs'); choose(need?.id ?? 'hermes'); } else render(); }, choose, edit, addLine, reload: () => { logs.clear(); void load(chosen); }, hide(on) { hidden = on; log.hide(on); changes.hide(on); $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value; render(); }, run, tell, warn };
 }

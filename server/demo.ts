@@ -1,5 +1,5 @@
 // Made-up agents for looking around and for screenshots. Connects to nothing.
-import { Refused, type Action, type Ask, type Backend, type Job, type Status, type Store } from './store.ts';
+import { Refused, type Action, type Ask, type Backend, type FileChange, type Job, type Status, type Store } from './store.ts';
 
 const ANY = ['Reading README.md', 'Searching the code for main', 'Editing src/index.ts', 'Running: npm test', 'Running: git diff --stat'];
 const STEPS: Record<string, string[]> = {
@@ -15,6 +15,16 @@ const START: [string, string, string, string, Status][] = [
   ['KITE', 'Fix the cart total rounding', 'demo-shop', 'fix-cart-total', 'needs'], ['MOTH', 'Add a rate limit to the API', 'demo-api', 'rate-limit', 'working'], ['RAVEN', 'Update the install guide', 'demo-docs', 'main', 'paused'],
   ['EMBER', 'Move the tests to the new runner', 'demo-shop', 'new-runner', 'working'], ['LYNX', 'Tidy up unused icons', 'demo-app', 'tidy-icons', 'done']];
 
+/** What a made-up step printed. */
+function pretend(step: string): string {
+  const [, command = ''] = step.match(/^(?:Running|Using terminal): (.*)$/) ?? [];
+  if (/^npm (run )?(test|build|docs)/.test(command)) return `> ${command}\n\n✔ starts with an empty cart (1.2 ms)\n✔ adds up three products (0.8 ms)\n✔ rounds half a cent up (0.6 ms)\n✔ keeps the total when a product is removed (0.7 ms)\n\ntests 48\npass 48\nfail 0\nduration 812 ms`;
+  if (command.startsWith('git log')) return '4be1c02 Round cart totals once, at the end\n91d07aa Limit each key to 60 requests a minute\nc3f5e18 Say which Node version is needed\n07a94d6 Drop icons nobody uses\n5e2b7f3 Move the cart tests to the new runner';
+  if (command) return 'src/index.ts | 4 ++--\n1 file changed, 2 insertions(+), 2 deletions(-)';
+  if (step.startsWith('Editing')) return PATCH; if (step.startsWith('Searching')) return 'src/index.ts:12\nsrc/index.ts:48\ntest/index.test.ts:9'; return '1: // Made-up file for the demo\n2: export const total = (rows) => rows.reduce((sum, row) => sum + row.price * row.count, 0);';
+}
+const PATCH = '@@ -12,7 +12,9 @@ export function total(rows) {\n   let sum = 0;\n   for (const row of rows) {\n-    sum += Math.round(row.price * row.count * 100) / 100;\n+    sum += row.price * row.count;\n   }\n-  return sum;\n+  // Round once, at the end, so small errors do not add up.\n+  return Math.round(sum * 100) / 100;\n }';
+
 /** Cards that wait on the demo board. */
 export const IDEAS: [string, string][] = [['Write release notes for the last two weeks', 'demo-docs'], ['Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.', 'demo-app'], ['Add a dark theme to the settings page', '']];
 
@@ -23,13 +33,17 @@ export class Demo implements Backend {
   constructor(store: Store) { this.#store = store; }
   start(): void {
     const s = this.#store.state; s.links = { opencode: 'up', hermes: 'up' }; s.canPause = true; s.repos = ['demo-api', 'demo-app', 'demo-docs', 'demo-shop']; s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null };
-    START.forEach(([code, title, repo, branch, status], i) => { const j = this.#job(code, title, repo, branch, i); s.jobs.push(j); this.#set(j, status); this.#store.line(j.id, 'you', title); this.#store.line(j.id, 'tool', this.#step(j, 0)); });
+    START.forEach(([code, title, repo, branch, status], i) => { const j = this.#job(code, title, repo, branch, i); s.jobs.push(j); this.#set(j, status); this.#store.line(j.id, 'you', title); this.#tool(j.id, this.#step(j, 0)); });
     this.#store.line('hermes', 'you', 'Add a rate limit to the demo API and fix the cart rounding bug.'); this.#store.line('hermes', 'agent', 'I split that into two jobs. MOTH has the rate limit and KITE has the rounding bug.');
     this.#timer = setInterval(() => this.#tick(), 1800); this.#store.changed();
   }
   stop(): void { if (this.#timer) clearInterval(this.#timer); }
   async history(): Promise<void> { /* already there */ }
-  #job(code: string, title: string, repo: string, branch: string, i: number): Job { return { id: `ses_demo${String(i).padStart(12, '0')}`, code, look: i % 6, title, repo, branch, status: 'idle', now: '', tokens: 9000 + i * 7100, cached: 40_000, started: Date.now() - i * 420_000, updated: Date.now(), helpers: i === 1 ? 1 : 0, queued: 0, ask: null, seen: false, end: '' }; }
+  #tool(id: string, text: string): void { this.#store.line(id, 'tool', text, Date.now(), text); }
+  async output(_: string, ref: string): Promise<string> { return pretend(ref); }
+  async changes(id: string): Promise<FileChange[]> { const j = this.#store.state.jobs.find((x) => x.id === id); return [...new Set((STEPS[j?.code ?? ''] ?? []).filter((s) => s.startsWith('Editing')))].map((s) => ({ file: s.slice(8), status: 'modified', added: 3, removed: 2 })); }
+  async patch(): Promise<string> { return PATCH; }
+  #job(code: string, title: string, repo: string, branch: string, i: number): Job { return { id: `ses_demo${String(i).padStart(12, '0')}`, code, look: i % 6, title, repo, branch, status: 'idle', now: '', tokens: 9000 + i * 7100, cached: 40_000, started: Date.now() - i * 420_000, updated: Date.now(), helpers: i === 1 ? 1 : 0, queued: 0, ask: null, seen: false, end: '', edited: 0 }; }
   #step(j: Job, n: number): string { const list = STEPS[j.code] ?? ANY; return list[n % list.length]!; }
   #set(j: Job, status: Status): void {
     j.status = status; j.updated = Date.now(); j.end = { done: 'succeeded', error: 'failed', idle: 'interrupted' }[status as string] ?? ''; j.ask = status === 'needs' ? (this.#n++ % 2 ? QUESTION : ASK) : null; if (status !== 'working') j.helpers = 0;
@@ -37,7 +51,7 @@ export class Demo implements Backend {
   }
   #tick(): void {
     this.#n++; const s = this.#store.state; const busy = s.jobs.filter((j) => j.status === 'working'); const j = busy[this.#n % Math.max(1, busy.length)]; if (!j) return;
-    j.now = this.#step(j, this.#n >> 1); j.tokens += 180 + (this.#n * 37) % 400; j.updated = Date.now(); this.#store.line(j.id, 'tool', j.now); this.#store.changed();
+    j.now = this.#step(j, this.#n >> 1); j.tokens += 180 + (this.#n * 37) % 400; j.updated = Date.now(); this.#tool(j.id, j.now); if (j.now.startsWith('Editing')) j.edited = Date.now(); this.#store.changed();
   }
   async prompt(ref: string): Promise<string> { return this.#store.state.jobs.find((j) => j.id === ref)?.title ?? ''; }
   async halt(ref: string): Promise<void> { await this.act({ type: 'stop', id: ref.startsWith('ses_') ? ref : 'hermes' }); }
@@ -47,7 +61,7 @@ export class Demo implements Backend {
     if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return j.id; }
     if (a.id === 'hermes') {
       if (a.type === 'stop') { this.#hermes(this.#run, 'stopped', 'Stopped'); return; } if (a.type !== 'say') return; this.#store.line('hermes', 'you', a.text); if (this.#run && a.when === 'now') { this.#store.changed(); return; }
-      this.#hermes(this.#run, 'done', 'This is the demo, so nothing was sent.'); const run = `run_demo${++this.#n}`; this.#run = run; Object.assign(s.hermes, { status: 'working', now: 'Thinking' }); this.#store.line('hermes', 'tool', 'Using terminal: git log --oneline -5'); this.#store.onRun(run, 'working', ''); setTimeout(() => this.#hermes(run, 'done', 'This is the demo, so nothing was sent.'), 8000); this.#store.changed(); return run;
+      this.#hermes(this.#run, 'done', 'This is the demo, so nothing was sent.'); const run = `run_demo${++this.#n}`; this.#run = run; Object.assign(s.hermes, { status: 'working', now: 'Thinking' }); this.#tool('hermes', 'Using terminal: git log --oneline -5'); this.#store.onRun(run, 'working', ''); setTimeout(() => this.#hermes(run, 'done', 'This is the demo, so nothing was sent.'), 8000); this.#store.changed(); return run;
     }
     const j = s.jobs.find((x) => x.id === a.id); if (!j) throw new Refused('That job is no longer there.');
     if (a.type === 'say') { this.#store.line(j.id, 'you', a.text); if (j.status !== 'working' && j.status !== 'paused') this.#set(j, 'working'); }

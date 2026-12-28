@@ -15,6 +15,9 @@ async function copy(text) {
 }
 export const copyButton = (label, text) => el('button', { type: 'button', class: 'mini', onclick: async (e) => { const b = e.currentTarget; const ok = await copy(typeof text === 'function' ? text() : text); b.textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(() => { b.textContent = label; }, 1300); } }, label);
 
+/** Changed lines in colour. The plus and minus signs stay, so the colour is not the only sign. */
+export const diff = (text) => text.split('\n').map((l) => el('span', { class: l.startsWith('+') ? 'plus' : l.startsWith('-') ? 'minus' : l.startsWith('@@') ? 'at' : '' }, l + '\n'));
+
 const touch = matchMedia('(pointer: coarse)'); export const byTouch = () => touch.matches;
 /** Enter sends, Ctrl+Enter (or Shift, or Cmd on a Mac) starts a new line. On a touch screen Enter stays a new line. */
 export function sendOnEnter(box, send = () => box.form.requestSubmit()) {

@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.ts';
 import { sse } from './sse.ts';
-import { LONG, Refused, clean, type Action, type Backend, type CardStatus, type Store } from './store.ts';
+import { LONG, Refused, clean, printed, type Action, type Backend, type CardStatus, type Store } from './store.ts';
 
 interface Run { run_id: string; status: string; output?: string; error?: unknown; usage?: { total_tokens?: number }; pending_controls?: { prompt_id?: string; request_id?: string; execution_generation?: number }[]; delivery?: string; admission_id?: string; execution_generation?: number }
 // Hermes makes its own key on its first start and prefers it to the one in its environment.
@@ -11,10 +11,18 @@ const KEY = "Hermes did not accept HERMES_KEY. If API_SERVER_KEY has the same va
 const ENDED = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
 const LOCKED = /\bunknown_execution\b/;
 export const HERMES = 'hermes';
+/** Hermes wraps what a command printed in JSON. */
+function unwrap(content: unknown): string {
+  let v = content; if (typeof v === 'string') try { v = JSON.parse(v); } catch { return printed(content as string); } if (!v || typeof v !== 'object') return printed(String(content ?? ''));
+  const o = v as Record<string, unknown>; if (typeof o.output !== 'string') return printed(JSON.stringify(v, null, 2));
+  return printed([o.output.trimEnd(), o.error ? String(o.error) : '', o.exit_code ? `Exit code: ${String(o.exit_code)}` : ''].filter(Boolean).join('\n'));
+}
 
 export class HermesLink implements Backend {
   #config: Config; #store: Store; #abort = new AbortController(); #timer: NodeJS.Timeout | null = null;
   #said = ''; #session = ''; #runs = new Set<string>(); #generation = new Map<string, number>(); #asking = ''; #stopped = new Set<string>(); #earlier = new Map<string, string>();
+  /** Steps that can be opened: the conversation they are in and, once they are done, how their output starts. */
+  #steps = new Map<string, { session: string; start: string | null }>();
 
   constructor(config: Config, store: Store) { this.#config = config; this.#store = store; }
   start(): void { this.#store.state.links.hermes = 'down'; void this.#check(); this.#timer = setInterval(() => void this.#check(), 20_000); }
@@ -41,10 +49,11 @@ export class HermesLink implements Backend {
     } catch (e) { this.#say((e as { status?: number }).status === 401 ? KEY : `Hermes is not reachable: ${(e as Error).message}`); links.hermes = 'down'; }
     if (was !== links.hermes) this.#store.changed();
   }
+  #open(session: string): void { this.#session = session; if (this.#config.hermes.page) { this.#store.state.pages.hermes = `${this.#config.hermes.page}/#/${encodeURIComponent(session)}`; this.#store.changed(); } }
   /** Picks up its last conversation, so a restart does not lose the thread. */
   async #resume(): Promise<void> {
     let found = ''; try { const r = await this.#api<any>('GET', '/api/sessions?limit=50'); const list: any[] = r.data ?? r.sessions ?? r.items ?? []; found = String(list.map((s) => s.id ?? s.session_id).find((id) => /^booth-[\w-]+$/.test(String(id))) ?? ''); } catch { /* start a new one */ }
-    this.#session = found || `booth-${randomUUID()}`; if (!found) return;
+    this.#open(found || `booth-${randomUUID()}`); if (!found) return;
     try {
       const r = await this.#api<any>('GET', `/api/sessions/${encodeURIComponent(found)}/messages?inline_images=false`); const list: any[] = r.data ?? r.messages ?? r.items ?? [];
       this.#store.setLines(HERMES, list.filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-40)
@@ -96,17 +105,17 @@ export class HermesLink implements Backend {
   }
   /** The conversation is locked by a reply lost before this app started, so its run is not known here. Goes on in a new conversation. */
   async #move(id: string, text: string, session: string, again: boolean): Promise<void> {
-    if (this.#session === session) { this.#session = `booth-${randomUUID()}`; this.#store.line(HERMES, 'note', 'Hermes restarted during an earlier reply and locked that conversation. This is a new one: Hermes does not see the messages above.'); }
+    if (this.#session === session) { this.#open(`booth-${randomUUID()}`); this.#store.line(HERMES, 'note', 'Hermes restarted during an earlier reply and locked that conversation. This is a new one: Hermes does not see the messages above.'); }
     // Ask again only once Hermes confirms that the refused request will never run.
     const withdrawn = again && await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/cancel`).then(() => true, () => false);
     if (!withdrawn) { this.#store.line(HERMES, 'error', 'Hermes did not take that request. Please send it again.'); this.#over(id, 'error'); return this.#finish('error', 'Please send that again', id); }
     const run = await this.#api<Run>('POST', '/v1/runs', { input: text, session_id: this.#session, if_busy: 'queue' }, { 'idempotency-key': randomUUID() }); this.#store.onRun(id, 'queued', run.run_id); void this.#follow(run.run_id, text, false);
   }
   #apply(id: string, type: string, e: any): string {
-    const say = (kind: 'agent' | 'tool' | 'note' | 'error', text: unknown): void => this.#store.line(HERMES, kind, clean(text));
+    const say = (kind: 'agent' | 'tool' | 'note' | 'error', text: unknown, ref = ''): void => this.#store.line(HERMES, kind, clean(text), Date.now(), ref); const step = typeof e.tool_call_id === 'string' && e.tool_call_id.length <= 200 ? e.tool_call_id : '';
     switch (type) {
-      case 'tool.started': { const text = clean(`Using ${String(e.tool ?? 'a tool').replaceAll('_', ' ')}${e.preview ? `: ${String(e.preview).split('\n')[0]}` : ''}`, 300); say('tool', text); this.#show('working', text); break; }
-      case 'tool.completed': if (e.error) say('error', clean(e.preview, 400) || 'That did not work'); this.#show('working', 'Thinking'); break;
+      case 'tool.started': { const text = clean(`Using ${String(e.tool ?? 'a tool').replaceAll('_', ' ')}${e.preview ? `: ${String(e.preview).split('\n')[0]}` : ''}`, 300); if (step) { this.#steps.delete(step); this.#steps.set(step, { session: this.#session, start: null }); if (this.#steps.size > 300) this.#steps.delete(this.#steps.keys().next().value!); } say('tool', text, step); this.#show('working', text); break; }
+      case 'tool.completed': { const s = this.#steps.get(step); if (s) s.start = String(e.preview ?? '').slice(0, 1000); } if (e.error) say('error', clean(e.preview, 400) || 'That did not work'); this.#show('working', 'Thinking'); break;
       case 'message.interim': say('agent', e.text); break;
       case 'subagent.start': say('note', 'Helper started'); break;
       case 'subagent.complete': say('note', `Helper finished${e.summary ? `: ${clean(e.summary, 300)}` : ''}`); break;
@@ -126,6 +135,13 @@ export class HermesLink implements Backend {
     const text = clean(e.command ?? e.preview ?? e.description ?? e.tool, 1200); this.#asking = id;
     this.#store.state.hermes.ask = { id: ask || id, kind: 'permission', title: 'Wants your approval', detail: [text, clean(e.command ? e.description : '', 400)].filter(Boolean), fields: [] };
     this.#store.line(HERMES, 'note', `Wants your approval: ${text}`); this.#show('needs', `Wants your approval: ${text}`);
+  }
+
+  /** Reads what a step printed from the conversation. Until Hermes has written it there, only the start of it is known. */
+  async output(_: string, ref: string): Promise<string> {
+    const s = this.#steps.get(ref); if (!s) throw new Refused('That step is no longer there.'); if (s.start === null && this.#runs.size) throw new Refused('Still running. Open this again when it is done.');
+    try { const r = await this.#api<any>('GET', `/api/sessions/${encodeURIComponent(s.session)}/messages?inline_images=false&order=latest&limit=200`); const m = (r.data ?? r.messages ?? r.items ?? []).find((x: any) => x.role === 'tool' && x.tool_call_id === ref); if (m?.content) return unwrap(m.content) || 'It printed nothing.'; } catch { /* the start will do */ }
+    if (s.start === null) return 'Hermes did not say what this printed.'; return s.start ? `${unwrap(s.start)}${s.start.length >= 500 ? '\n\n[ Hermes only passed on the start of this so far ]' : ''}` : 'It printed nothing.';
   }
 
   /** Returns the ID of the request, or nothing when it only adds to the one Hermes is on. */

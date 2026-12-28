@@ -12,6 +12,9 @@ services:
       OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:?set OPENCODE_PASSWORD}
       HERMES_URL: http://hermes:8642                          # leave out to use only OpenCode
       HERMES_KEY: ${HERMES_API_KEY:?set HERMES_API_KEY}
+      # Optional: links to their own web pages, at the address your browser reaches them.
+      # OPENCODE_PAGE: https://opencode.example.com
+      # HERMES_PAGE: https://hermes.example.com
     ports: ["${BOOTH_BIND:-127.0.0.1}:8700:8700"]
     volumes: ["booth-data:/data"]                           # keeps the board
     read_only: true
