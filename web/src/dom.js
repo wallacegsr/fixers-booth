@@ -44,6 +44,17 @@ export function soon(t) {
       : new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short' });
   return `${day} ${time}`;
 }
+/**
+ * When a limit resets, on the clock where you are: "Wed 10:00 AM", or with a date when that is a week or more away. Providers
+ * can be a fraction of a second off, which would make 10:00 read as 9:59, so it is rounded to the minute.
+ */
+export function resets(at, now = Date.now()) {
+  const t = Math.round(at / 60_000) * 60_000;
+  const time = new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const near = Math.round((midnight(t) - midnight(now)) / 86_400_000) < 7;
+  const day = new Date(t).toLocaleDateString('en', near ? { weekday: 'short' } : { month: 'short', day: 'numeric' });
+  return near ? `${day} ${time}` : `${day}, ${time}`;
+}
 export const EVERY = { '': '', day: 'every day', weekday: 'every weekday', week: 'every week' };
 
 /** Copies text. The second way is for pages without HTTPS, where browsers offer no clipboard. */

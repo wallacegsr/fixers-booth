@@ -6,8 +6,9 @@
 ## The usage bars
 
 The bars at the top left show how much of your subscriptions is used: yellow from 70%, red
-from 90%. Click them, or the token count, for when each limit starts over and for the
-tokens and cost per model over the last 24 hours, 7 days or 30 days.
+from 90%. Click them, or the token count, for the day and time each limit resets, such as
+"Resets Wed 10:00 AM" in your own time zone, and for the tokens and cost per model over the
+last 24 hours, 7 days or 30 days.
 
 | Subscription | Where the numbers come from |
 |---|---|

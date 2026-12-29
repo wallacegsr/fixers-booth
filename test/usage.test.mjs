@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import plugin from '../opencode-plugin/index.js';
 import { answered, claude, merge, opencode, seen, span } from '../server/usage.ts';
 import { sleep, startBridge, until } from './bridge.mjs';
+import { resets } from '../web/src/dom.js';
 
 const soon = 1_893_456_000; // seconds
 test('reads what each provider says about its plan', () => {
@@ -321,6 +322,24 @@ test('reads what Claude Code answers, and says why when there is nothing', () =>
     [0, says({ rate_limits_available: true, rate_limits: { model_scoped: [] } }), /did not say/],
   ])
     assert.match(answered(code, out, 7), why);
+});
+test('says the day and time a limit resets, on your own clock', () => {
+  const zone = process.env.TZ;
+  const clock = (h, m) => new Date(2026, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    const now = Date.parse('2026-12-29T17:30:00Z'); // Tuesday 9:30 there
+    assert.equal(resets(Date.parse('2026-12-29T21:20:00Z'), now), `Tue ${clock(13, 20)}`, '5 hours');
+    assert.equal(resets(Date.parse('2026-12-30T18:00:00Z'), now), `Wed ${clock(10, 0)}`, 'week');
+    assert.equal(resets(Date.parse('2026-12-30T17:59:59.6Z'), now), `Wed ${clock(10, 0)}`, 'a moment too early');
+    assert.equal(resets(Date.parse('2027-01-05T17:00:00Z'), now), `Jan 5, ${clock(9, 0)}`, 'the same day next week');
+    assert.equal(resets(Date.parse('2027-02-01'), now), `Jan 31, ${clock(16, 0)}`, 'month');
+    process.env.TZ = 'Europe/Amsterdam';
+    assert.equal(resets(Date.parse('2026-12-29T23:30:00Z'), now), `Wed ${clock(0, 30)}`, 'already the next day there');
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });
 test('a reply does not take away what only Claude Code tells', () => {
   const m = (label, percent, resets) => ({ label, percent, resets });

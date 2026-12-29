@@ -2135,10 +2135,12 @@ pre.review > .on {
   }
   #usage-box .meter {
     grid-template-columns: 74px minmax(40px, 1fr) 40px;
+    row-gap: 0;
+    margin-bottom: 8px;
   }
   #usage-box .meter small {
     grid-column: 2/-1;
-    margin-top: -6px;
+    margin-top: -4px;
   }
   .spent :is(th, td):nth-child(4) {
     display: none;

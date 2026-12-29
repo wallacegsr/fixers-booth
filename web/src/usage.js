@@ -1,16 +1,8 @@
 // How much of each subscription is used, small in the scene and in full after a click.
-import { ago, el } from './dom.js';
+import { ago, el, resets } from './dom.js';
 
 const level = (n) => (n >= 90 ? 'high' : n >= 70 ? 'mid' : 'low');
-const left = (t) => {
-  const m = Math.max(1, Math.round((t - Date.now()) / 60_000));
-  return m < 60
-    ? `${m} min`
-    : m < 2880
-      ? `${Math.floor(m / 60)} h${m < 600 && m % 60 ? ` ${m % 60} min` : ''}`
-      : `${Math.round(m / 1440)} days`;
-};
-/** A window that ended since the last reply starts over at nothing. */
+/** A limit that was reset since the last reply is back at nothing. */
 const now = (m) => {
   const over = m.resets > 0 && m.resets < Date.now();
   return { ...m, over, percent: over ? 0 : m.percent };
@@ -153,7 +145,7 @@ export function createUsage(hud, box, { spent, plans: ask, count }) {
                 el('span', {}, m.label),
                 bar(m),
                 el('b', {}, `${Math.round(m.percent)}%`),
-                el('small', {}, m.over ? 'Started over since' : m.resets ? `Starts over in ${left(m.resets)}` : ''),
+                el('small', {}, m.over ? 'Has reset since' : m.resets ? `Resets ${resets(m.resets)}` : ''),
               ),
             ),
           p.id === 'claude' && trouble && !asking && el('p', { class: 'hint warn' }, trouble),
