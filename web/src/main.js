@@ -9,81 +9,455 @@ import { URGENT } from './seats.js';
 import { createStage } from './stage.js';
 import { createUsage } from './usage.js';
 
-const $ = (id) => document.getElementById(id); let state = null; let stage = null; let panel = null; let board = null; let alerts = null; let projects = null; let usage = null; let history = null; let models = null; let data = { saved: true, cards: [] }; let stream = null; let online = false;
-const load = (k) => { try { return localStorage.getItem('booth-' + k); } catch { return null; } }; const keep = (k, v) => { try { localStorage.setItem('booth-' + k, v); } catch { /* private window */ } }; const saved = (k) => load(k) === 'yes'; const save = (k, v) => keep(k, v ? 'yes' : 'no');
+const $ = (id) => document.getElementById(id);
+let state = null;
+let stage = null;
+let panel = null;
+let board = null;
+let alerts = null;
+let projects = null;
+let usage = null;
+let history = null;
+let models = null;
+let data = { saved: true, cards: [] };
+let stream = null;
+let online = false;
+const load = (k) => {
+  try {
+    return localStorage.getItem('booth-' + k);
+  } catch {
+    return null;
+  }
+};
+const keep = (k, v) => {
+  try {
+    localStorage.setItem('booth-' + k, v);
+  } catch {
+    /* private window */
+  }
+};
+const saved = (k) => load(k) === 'yes';
+const save = (k, v) => keep(k, v ? 'yes' : 'no');
 
 /** What this page got when signing in. A cookie alone is not enough, because browsers send those to every port of a host. */
-let keys = {}; const mine = () => { try { return JSON.parse(load('keys')) ?? keys; } catch { return keys; } };
+let keys = {};
+const mine = () => {
+  try {
+    return JSON.parse(load('keys')) ?? keys;
+  } catch {
+    return keys;
+  }
+};
 async function call(path, body) {
-  const headers = { 'x-booth-key': mine().key ?? '' }; let r; try { r = await fetch(path, body === undefined ? { headers } : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('Fixer\'s Booth cannot be reached. Check your connection.'); }
-  const data = await r.json().catch(() => ({})); if (r.status === 401 && path !== '/api/login') { door(); throw new Error('Please sign in again.'); } if (!r.ok) throw new Error(data.error ?? 'That did not go through. Try again.'); return data;
+  const headers = { 'x-booth-key': mine().key ?? '' };
+  let r;
+  try {
+    r = await fetch(
+      path,
+      body === undefined
+        ? { headers }
+        : { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) },
+    );
+  } catch {
+    throw new Error("Fixer's Booth cannot be reached. Check your connection.");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== '/api/login') {
+    door();
+    throw new Error('Please sign in again.');
+  }
+  if (!r.ok) throw new Error(data.error ?? 'That did not go through. Try again.');
+  return data;
 }
 const act = (action) => call('/api/act', action);
 /** Asks before something that cannot be taken back. */
-const sure = (title, text, yes) => new Promise((done) => { const d = $('sure'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }); d.showModal(); d.querySelector('[value=""]').focus(); }); for (const b of $('sure').querySelectorAll('button')) b.addEventListener('click', () => $('sure').close(b.value));
+const sure = (title, text, yes) =>
+  new Promise((done) => {
+    const d = $('sure');
+    d.querySelector('h2').textContent = title;
+    d.querySelector('p').textContent = text;
+    d.querySelector('[value=yes]').textContent = yes;
+    d.returnValue = '';
+    d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true });
+    d.showModal();
+    d.querySelector('[value=""]').focus();
+  });
+for (const b of $('sure').querySelectorAll('button')) b.addEventListener('click', () => $('sure').close(b.value));
 
 const together = () => saved('together');
 /** Who is in a place, and its mood. The street is the lookout: it takes on the mood of everyone, so nobody waits out of sight. */
-const look = (name) => { const jobs = together() ? state.jobs : state.jobs.filter((j) => j.place === name); return { jobs, mood: moodOf(name === 'street' ? state : { ...state, jobs }) }; };
+const look = (name) => {
+  const jobs = together() ? state.jobs : state.jobs.filter((j) => j.place === name);
+  return { jobs, mood: moodOf(name === 'street' ? state : { ...state, jobs }) };
+};
 /** The whole room takes on the most urgent thing happening in it. */
-function moodOf(s) { if (!online || (s.links.opencode !== 'up' && s.links.hermes !== 'up')) return 'away'; const all = [s.hermes.status, ...s.jobs.map((j) => j.status)]; return URGENT.find((m) => m !== 'done' && all.includes(m)) ?? 'idle'; }
+function moodOf(s) {
+  if (!online || (s.links.opencode !== 'up' && s.links.hermes !== 'up')) return 'away';
+  const all = [s.hermes.status, ...s.jobs.map((j) => j.status)];
+  return URGENT.find((m) => m !== 'done' && all.includes(m)) ?? 'idle';
+}
 function show() {
-  if (!state) return; const total = state.hermes.tokens + state.jobs.reduce((a, j) => a + j.tokens, 0); stage?.update(state, look, Math.min(1, total / state.gauge), news, together()); models.update(state, data.saved); marks(); state.cards = data.cards; panel.update(state); board.update(null, state); projects.update(state); usage.update(state); history.update(state); placeOf('projects').hidden = state.links.opencode === 'off';
-  const text = { up: 'connected', down: 'not connected', off: 'not set up' }; for (const k of ['opencode', 'hermes']) { const e = $('link-' + k); const v = online ? state.links[k] : 'down'; e.dataset.link = v; e.title = text[v]; e.querySelector('span').textContent = v === 'up' ? '' : text[v]; }
-  $('total').textContent = count(total); $('gauge').title = `Shows usage in detail. The tank is full at ${count(state.gauge)} tokens`; const need = [state.hermes, ...state.jobs].filter((j) => j.status === 'needs').length; document.title = (need ? `(${need}) Needs you - ` : '') + state.name; $('alert').firstElementChild.textContent = need ? `${need} waiting for you` : ''; $('alert').hidden = !need;
-  const working = state.jobs.filter((j) => j.status === 'working'); const paused = state.jobs.filter((j) => j.status === 'paused'); $('pause-all').hidden = !state.canPause || !working.length; $('resume-all').hidden = !paused.length; $('stop-all').hidden = !(working.length + paused.length + need) && state.hermes.status !== 'working'; $('offline').hidden = online;
+  if (!state) return;
+  const total = state.hermes.tokens + state.jobs.reduce((a, j) => a + j.tokens, 0);
+  stage?.update(state, look, Math.min(1, total / state.gauge), news, together());
+  models.update(state, data.saved);
+  marks();
+  state.cards = data.cards;
+  panel.update(state);
+  board.update(null, state);
+  projects.update(state);
+  usage.update(state);
+  history.update(state);
+  placeOf('projects').hidden = state.links.opencode === 'off';
+  const text = { up: 'connected', down: 'not connected', off: 'not set up' };
+  for (const k of ['opencode', 'hermes']) {
+    const e = $('link-' + k);
+    const v = online ? state.links[k] : 'down';
+    e.dataset.link = v;
+    e.title = text[v];
+    e.querySelector('span').textContent = v === 'up' ? '' : text[v];
+  }
+  $('total').textContent = count(total);
+  $('gauge').title = `Shows usage in detail. The tank is full at ${count(state.gauge)} tokens`;
+  const need = [state.hermes, ...state.jobs].filter((j) => j.status === 'needs').length;
+  document.title = (need ? `(${need}) Needs you - ` : '') + state.name;
+  $('alert').firstElementChild.textContent = need ? `${need} waiting for you` : '';
+  $('alert').hidden = !need;
+  const working = state.jobs.filter((j) => j.status === 'working');
+  const paused = state.jobs.filter((j) => j.status === 'paused');
+  $('pause-all').hidden = !state.canPause || !working.length;
+  $('resume-all').hidden = !paused.length;
+  $('stop-all').hidden = !(working.length + paused.length + need) && state.hermes.status !== 'working';
+  $('offline').hidden = online;
 }
 
 /** What goes on in a place, for the mark on its tab: the most urgent status and how many have it. */
 function news(name) {
-  if (!online || !state || together()) return null; const mine = state.jobs.filter((j) => j.place === name); const top = URGENT.find((k) => k !== 'idle' && mine.some((j) => j.status === k)); if (!top) return null;
-  const n = mine.filter((j) => j.status === top).length; return [top, `${n} ${top === 'needs' ? (n === 1 ? 'needs you' : 'need you') : top === 'error' ? (n === 1 ? 'has an error' : 'have errors') : STATUS[top].toLowerCase()}`, n];
+  if (!online || !state || together()) return null;
+  const mine = state.jobs.filter((j) => j.place === name);
+  const top = URGENT.find((k) => k !== 'idle' && mine.some((j) => j.status === k));
+  if (!top) return null;
+  const n = mine.filter((j) => j.status === top).length;
+  return [
+    top,
+    `${n} ${top === 'needs' ? (n === 1 ? 'needs you' : 'need you') : top === 'error' ? (n === 1 ? 'has an error' : 'have errors') : STATUS[top].toLowerCase()}`,
+    n,
+  ];
 }
 function marks() {
   for (const [name, p] of Object.entries(PLACES)) {
-    const [top, words, n] = news(name) ?? []; const b = placeOf(name); const text = `${p.name}, ${p.kind}. ${p.what}: ${p.hint}${words ? ` ${words}.` : ''}`; if (b.getAttribute('aria-label') === text) continue;
-    b.setAttribute('aria-label', text); if (top) b.dataset.status = top; else delete b.dataset.status; b.dataset.n = top === 'needs' ? n : '';
+    const [top, words, n] = news(name) ?? [];
+    const b = placeOf(name);
+    const text = `${p.name}, ${p.kind}. ${p.what}: ${p.hint}${words ? ` ${words}.` : ''}`;
+    if (b.getAttribute('aria-label') === text) continue;
+    b.setAttribute('aria-label', text);
+    if (top) b.dataset.status = top;
+    else delete b.dataset.status;
+    b.dataset.n = top === 'needs' ? n : '';
   }
   tip.update();
 }
 /** Opens a job, and goes up to whoever is working on it if you are looking at a scene. */
-function meet(id, scroll = true) { panel.choose(id, scroll); const j = state.jobs.find((x) => x.id === id); if (j && stage && !together() && $('app').dataset.view === 'scene') travel(j.place, id); }
+function meet(id, scroll = true) {
+  panel.choose(id, scroll);
+  const j = state.jobs.find((x) => x.id === id);
+  if (j && stage && !together() && $('app').dataset.view === 'scene') travel(j.place, id);
+}
 
 function open(me) {
-  $('door').hidden = true; $('app').hidden = false; $('leave').hidden = me.demo; $('demo').hidden = !me.demo; $('name').textContent = me.name; told();
-  panel ??= createPanel($('side'), { act, onChoose: (id) => stage?.choose(id), onPlace: (name, id) => travel(name, together() ? '' : id), here: () => (stage && !together() && $('app').dataset.view === 'scene' ? stage.stats().where : 'room'), lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines), prompt: (id) => call('/api/card?id=' + encodeURIComponent(id)).then((r) => r.text), moveCard: (...a) => board.move(...a), sure, onHistory: () => history.show(), fold: load('fold') ?? '', onFold: (v) => keep('fold', v),
-    output: (id, ref) => call(`/api/output?id=${encodeURIComponent(id)}&ref=${encodeURIComponent(ref)}`).then((r) => r.text), changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)), patch: (id, file) => call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch) });
-  alerts ??= createAlerts($('alerts'), { on: saved('alerts'), onSave: (on) => save('alerts', on), onOpen: (id) => (id === 'hermes' ? panel.choose(id, true) : meet(id)), tell: panel.tell, warn: panel.warn }); $('alerts').hidden = byTouch();
-  board ??= createBoard($('board'), { send: (action, after) => panel.run(action, after, true), sure, onEdit: (c, to) => panel.edit(c, to), onOpen: (c) => { if (c.by === 'hermes' ? LIVE.has(c.status) : c.lane === 'opencode' && state.jobs.some((j) => j.id === c.ref)) panel.choose(c.by === 'hermes' ? 'hermes' : c.ref, true); else panel.edit(c); } });
-  const ask = (path, q) => call(`${path}?${new URLSearchParams(q)}`); usage ??= createUsage($('usage'), $('usage-box'), { count, spent: (days) => ask('/api/spent', { days }).then((r) => r.models) });
-  models ??= createPlaces($('places-box'), { load: () => call('/api/models'), set: act, together, onTogether: (on) => { save('together', on); show(); } });
-  history ??= createHistory($('history-box'), { list: () => call('/api/talks').then((r) => r.talks), read: (id) => ask('/api/talk', { id }), output: (ref) => ask('/api/output', { id: 'hermes', ref }).then((r) => r.text), run: act, count, onBoard: (text) => panel.run({ type: 'card-add', text, repo: '', to: 'todo' }, () => panel.tell('Added to the board, under To do.'), true), onDone: () => { panel.choose('hermes', true); if (!byTouch()) panel.focus(); } });
-  projects ??= createProjects($('projects'), { send: (action, after) => panel.run(action, after, true), sure, refresh: () => call('/api/projects'), look: (repo) => ask('/api/project', { repo }), patch: (repo, file) => ask('/api/project', { repo, file }).then((r) => r.patch), onJob: (repo) => panel.startIn(repo), warn: panel.warn });
+  $('door').hidden = true;
+  $('app').hidden = false;
+  $('leave').hidden = me.demo;
+  $('demo').hidden = !me.demo;
+  $('name').textContent = me.name;
+  told();
+  panel ??= createPanel($('side'), {
+    act,
+    onChoose: (id) => stage?.choose(id),
+    onPlace: (name, id) => travel(name, together() ? '' : id),
+    here: () => (stage && !together() && $('app').dataset.view === 'scene' ? stage.stats().where : 'room'),
+    lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines),
+    prompt: (id) => call('/api/card?id=' + encodeURIComponent(id)).then((r) => r.text),
+    moveCard: (...a) => board.move(...a),
+    sure,
+    onHistory: () => history.show(),
+    fold: load('fold') ?? '',
+    onFold: (v) => keep('fold', v),
+    output: (id, ref) =>
+      call(`/api/output?id=${encodeURIComponent(id)}&ref=${encodeURIComponent(ref)}`).then((r) => r.text),
+    changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)),
+    patch: (id, file) =>
+      call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch),
+  });
+  alerts ??= createAlerts($('alerts'), {
+    on: saved('alerts'),
+    onSave: (on) => save('alerts', on),
+    onOpen: (id) => (id === 'hermes' ? panel.choose(id, true) : meet(id)),
+    tell: panel.tell,
+    warn: panel.warn,
+  });
+  $('alerts').hidden = byTouch();
+  board ??= createBoard($('board'), {
+    send: (action, after) => panel.run(action, after, true),
+    sure,
+    onEdit: (c, to) => panel.edit(c, to),
+    onOpen: (c) => {
+      if (c.by === 'hermes' ? LIVE.has(c.status) : c.lane === 'opencode' && state.jobs.some((j) => j.id === c.ref))
+        panel.choose(c.by === 'hermes' ? 'hermes' : c.ref, true);
+      else panel.edit(c);
+    },
+  });
+  const ask = (path, q) => call(`${path}?${new URLSearchParams(q)}`);
+  usage ??= createUsage($('usage'), $('usage-box'), {
+    count,
+    spent: (days) => ask('/api/spent', { days }).then((r) => r.models),
+  });
+  models ??= createPlaces($('places-box'), {
+    load: () => call('/api/models'),
+    set: act,
+    together,
+    onTogether: (on) => {
+      save('together', on);
+      show();
+    },
+  });
+  history ??= createHistory($('history-box'), {
+    list: () => call('/api/talks').then((r) => r.talks),
+    read: (id) => ask('/api/talk', { id }),
+    output: (ref) => ask('/api/output', { id: 'hermes', ref }).then((r) => r.text),
+    run: act,
+    count,
+    onBoard: (text) =>
+      panel.run(
+        { type: 'card-add', text, repo: '', to: 'todo' },
+        () => panel.tell('Added to the board, under To do.'),
+        true,
+      ),
+    onDone: () => {
+      panel.choose('hermes', true);
+      if (!byTouch()) panel.focus();
+    },
+  });
+  projects ??= createProjects($('projects'), {
+    send: (action, after) => panel.run(action, after, true),
+    sure,
+    refresh: () => call('/api/projects'),
+    look: (repo) => ask('/api/project', { repo }),
+    patch: (repo, file) => ask('/api/project', { repo, file }).then((r) => r.patch),
+    onJob: (repo) => panel.startIn(repo),
+    warn: panel.warn,
+  });
   // Going light by itself is not remembered: that may have been one slow moment.
-  if (!stage) { try { stage = createStage($('view'), $('labels'), { start: load('place'), onPick: (id) => panel.choose(id), onVisit: (id) => meet(id, false), onGo: (name) => travel(name), onLite: (on) => $('effects').setAttribute('aria-pressed', String(on)) }); stage.setLite(saved('lite'), saved('lite')); } catch (e) { console.error(e); for (const b of places) b.hidden = !FLAT.has(b.dataset.place); } travel(load('place') ?? 'street'); }
-  stream?.close(); stream = new EventSource('/api/stream?key=' + encodeURIComponent(mine().stream ?? ''));
-  stream.addEventListener('state', (e) => { const back = !online; online = true; state = JSON.parse(e.data); show(); if (back) panel.reload(); board.update(data, state); alerts.watch(state); }); stream.addEventListener('line', (e) => { const { id, line } = JSON.parse(e.data); panel.addLine(id, line); }); stream.addEventListener('lines', (e) => { const { id, lines } = JSON.parse(e.data); panel.setLines(id, lines); });
-  stream.addEventListener('cards', (e) => { data = JSON.parse(e.data); if (!state) return; state.cards = data.cards; board.update(data, state); panel.update(state); });
-  stream.addEventListener('error', async () => { if (!online && stream.readyState !== EventSource.CLOSED) return; online = false; show(); const again = stream.readyState === EventSource.CLOSED; try { const me2 = await call('/api/me'); if (!me2.in) door(); else if (again) setTimeout(() => open(me2), 3000); } catch { if (again) setTimeout(start, 5000); } });
+  if (!stage) {
+    try {
+      stage = createStage($('view'), $('labels'), {
+        start: load('place'),
+        onPick: (id) => panel.choose(id),
+        onVisit: (id) => meet(id, false),
+        onGo: (name) => travel(name),
+        onLite: (on) => $('effects').setAttribute('aria-pressed', String(on)),
+      });
+      stage.setLite(saved('lite'), saved('lite'));
+    } catch (e) {
+      console.error(e);
+      for (const b of places) b.hidden = !FLAT.has(b.dataset.place);
+    }
+    travel(load('place') ?? 'street');
+  }
+  stream?.close();
+  stream = new EventSource('/api/stream?key=' + encodeURIComponent(mine().stream ?? ''));
+  stream.addEventListener('state', (e) => {
+    const back = !online;
+    online = true;
+    state = JSON.parse(e.data);
+    show();
+    if (back) panel.reload();
+    board.update(data, state);
+    alerts.watch(state);
+  });
+  stream.addEventListener('line', (e) => {
+    const { id, line } = JSON.parse(e.data);
+    panel.addLine(id, line);
+  });
+  stream.addEventListener('lines', (e) => {
+    const { id, lines } = JSON.parse(e.data);
+    panel.setLines(id, lines);
+  });
+  stream.addEventListener('cards', (e) => {
+    data = JSON.parse(e.data);
+    if (!state) return;
+    state.cards = data.cards;
+    board.update(data, state);
+    panel.update(state);
+  });
+  stream.addEventListener('error', async () => {
+    if (!online && stream.readyState !== EventSource.CLOSED) return;
+    online = false;
+    show();
+    const again = stream.readyState === EventSource.CLOSED;
+    try {
+      const me2 = await call('/api/me');
+      if (!me2.in) door();
+      else if (again) setTimeout(() => open(me2), 3000);
+    } catch {
+      if (again) setTimeout(start, 5000);
+    }
+  });
 }
-function door() { for (const d of document.querySelectorAll('dialog[open]')) d.close(); stream?.close(); stream = null; online = false; $('app').hidden = true; $('door').hidden = false; $('password').focus(); }
-async function start() { try { const me = await call('/api/me'); $('door-name').textContent = me.name; document.title = me.name; if (me.in) open(me); else door(); } catch (e) { if ($('app').hidden) { $('door').hidden = false; $('door-note').textContent = e.message; } setTimeout(start, 5000); } } // an open page stays as it is and says it is not connected
+function door() {
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  stream?.close();
+  stream = null;
+  online = false;
+  $('app').hidden = true;
+  $('door').hidden = false;
+  $('password').focus();
+}
+async function start() {
+  try {
+    const me = await call('/api/me');
+    $('door-name').textContent = me.name;
+    document.title = me.name;
+    if (me.in) open(me);
+    else door();
+  } catch (e) {
+    if ($('app').hidden) {
+      $('door').hidden = false;
+      $('door-note').textContent = e.message;
+    }
+    setTimeout(start, 5000);
+  }
+} // an open page stays as it is and says it is not connected
 
-$('door-form').addEventListener('submit', async (e) => { e.preventDefault(); const p = $('password'); $('door-note').textContent = ''; try { const { key, stream: live } = await call('/api/login', { password: p.value }); keys = { key, stream: live }; keep('keys', JSON.stringify(keys)); p.value = ''; await start(); } catch (err) { $('door-note').textContent = err.message; p.value = ''; p.focus(); } });
-$('leave').addEventListener('click', async () => { await call('/api/logout', {}).catch(() => {}); keep('keys', ''); location.reload(); });
-function effects(on) { $('effects').setAttribute('aria-pressed', String(on)); save('lite', on); } $('effects').addEventListener('click', () => { const on = $('effects').getAttribute('aria-pressed') !== 'true'; effects(on); stage?.setLite(on, true); }); $('effects').setAttribute('aria-pressed', String(saved('lite')));
-const places = [...document.querySelectorAll('[data-place]')]; const placeOf = (name) => places.find((b) => b.dataset.place === name); const tip = createTip($('tip'), Object.keys(PLACES).map(placeOf), news); const FLAT = new Set(['board', 'projects']); $('gauge').addEventListener('click', () => usage?.show()); function mark(name) { for (const b of places) b.setAttribute('aria-pressed', String(b.dataset.place === name)); }
+$('door-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p = $('password');
+  $('door-note').textContent = '';
+  try {
+    const { key, stream: live } = await call('/api/login', { password: p.value });
+    keys = { key, stream: live };
+    keep('keys', JSON.stringify(keys));
+    p.value = '';
+    await start();
+  } catch (err) {
+    $('door-note').textContent = err.message;
+    p.value = '';
+    p.focus();
+  }
+});
+$('leave').addEventListener('click', async () => {
+  await call('/api/logout', {}).catch(() => {});
+  keep('keys', '');
+  location.reload();
+});
+function effects(on) {
+  $('effects').setAttribute('aria-pressed', String(on));
+  save('lite', on);
+}
+$('effects').addEventListener('click', () => {
+  const on = $('effects').getAttribute('aria-pressed') !== 'true';
+  effects(on);
+  stage?.setLite(on, true);
+});
+$('effects').setAttribute('aria-pressed', String(saved('lite')));
+const places = [...document.querySelectorAll('[data-place]')];
+const placeOf = (name) => places.find((b) => b.dataset.place === name);
+const tip = createTip($('tip'), Object.keys(PLACES).map(placeOf), news);
+const FLAT = new Set(['board', 'projects']);
+$('gauge').addEventListener('click', () => usage?.show());
+function mark(name) {
+  for (const b of places) b.setAttribute('aria-pressed', String(b.dataset.place === name));
+}
 /** Goes to a place, to the board or to the projects. The scene stops drawing while one of those two is open. */
-function travel(to, who) { const flat = FLAT.has(to) || !stage; const name = FLAT.has(to) ? to : stage ? stage.go(to, who) ?? 'street' : 'board'; for (const id of ['view', 'labels', 'effects']) $(id).hidden = flat; $('flat').hidden = flat || !!stage; $('app').dataset.view = flat ? 'flat' : 'scene'; board.open(name === 'board'); projects.open(name === 'projects'); mark(name); keep('place', name); } for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
-const hush = (on) => { $('hide').setAttribute('aria-pressed', String(on)); save('hide', on); panel?.hide(on); board?.hide(on); projects?.hide(on); history?.hide(on); alerts?.hide(on); }; $('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));
-async function all(type, from) { for (const id of state.jobs.filter((j) => from.includes(j.status)).map((j) => j.id)) await act({ type, id }).catch((e) => { $('note').textContent = e.message; $('note').hidden = false; }); }
-$('pause-all').addEventListener('click', () => all('pause', ['working'])); $('resume-all').addEventListener('click', () => all('resume', ['paused']));
-$('alert').firstElementChild.addEventListener('click', () => { if (state.hermes.status === 'needs') panel.choose('hermes', true); else { const j = state.jobs.find((x) => x.status === 'needs'); if (j) meet(j.id); } }); for (const id of ['places-set', 'where-models']) $(id).addEventListener('click', () => void models.show());
-let armed = 0; $('stop-all').addEventListener('click', async (e) => {
-  const b = e.currentTarget; if (Date.now() > armed) { armed = Date.now() + 4000; b.textContent = 'Really stop everything?'; setTimeout(() => { b.textContent = 'Stop all'; }, 4000); return; } armed = 0; b.textContent = 'Stop all';
-  if (['working', 'needs'].includes(state.hermes.status)) await act({ type: 'stop', id: 'hermes' }).catch(() => {}); await all('stop', ['working', 'paused', 'needs']); // Hermes first, so it cannot start another job meanwhile
+function travel(to, who) {
+  const flat = FLAT.has(to) || !stage;
+  const name = FLAT.has(to) ? to : stage ? (stage.go(to, who) ?? 'street') : 'board';
+  for (const id of ['view', 'labels', 'effects']) $(id).hidden = flat;
+  $('flat').hidden = flat || !!stage;
+  $('app').dataset.view = flat ? 'flat' : 'scene';
+  board.open(name === 'board');
+  projects.open(name === 'projects');
+  mark(name);
+  keep('place', name);
+}
+for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
+const hush = (on) => {
+  $('hide').setAttribute('aria-pressed', String(on));
+  save('hide', on);
+  panel?.hide(on);
+  board?.hide(on);
+  projects?.hide(on);
+  history?.hide(on);
+  alerts?.hide(on);
+};
+$('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));
+async function all(type, from) {
+  for (const id of state.jobs.filter((j) => from.includes(j.status)).map((j) => j.id))
+    await act({ type, id }).catch((e) => {
+      $('note').textContent = e.message;
+      $('note').hidden = false;
+    });
+}
+$('pause-all').addEventListener('click', () => all('pause', ['working']));
+$('resume-all').addEventListener('click', () => all('resume', ['paused']));
+$('alert').firstElementChild.addEventListener('click', () => {
+  if (state.hermes.status === 'needs') panel.choose('hermes', true);
+  else {
+    const j = state.jobs.find((x) => x.status === 'needs');
+    if (j) meet(j.id);
+  }
+});
+for (const id of ['places-set', 'where-models']) $(id).addEventListener('click', () => void models.show());
+let armed = 0;
+$('stop-all').addEventListener('click', async (e) => {
+  const b = e.currentTarget;
+  if (Date.now() > armed) {
+    armed = Date.now() + 4000;
+    b.textContent = 'Really stop everything?';
+    setTimeout(() => {
+      b.textContent = 'Stop all';
+    }, 4000);
+    return;
+  }
+  armed = 0;
+  b.textContent = 'Stop all';
+  if (['working', 'needs'].includes(state.hermes.status)) await act({ type: 'stop', id: 'hermes' }).catch(() => {});
+  await all('stop', ['working', 'paused', 'needs']); // Hermes first, so it cannot start another job meanwhile
 });
 // The panel can be made wider, for long output. The width is remembered.
-const grip = $('grip'); const width = (px) => { const w = px ? Math.round(Math.max(300, Math.min(innerWidth * 0.7, px))) : 0; if (w) $('app').style.setProperty('--side', w + 'px'); else $('app').style.removeProperty('--side'); keep('side', w || ''); told(); }; const told = () => { const w = $('side').offsetWidth; if (w) { grip.setAttribute('aria-valuenow', w); grip.setAttribute('aria-valuemax', Math.round(innerWidth * 0.7)); } }; grip.addEventListener('focus', told); if (Number(load('side'))) width(Number(load('side')));
-grip.addEventListener('pointerdown', (e) => { e.preventDefault(); grip.setPointerCapture(e.pointerId); }); grip.addEventListener('pointermove', (e) => { if (grip.hasPointerCapture(e.pointerId)) width(innerWidth - e.clientX); }); grip.addEventListener('dblclick', () => width(0)); grip.addEventListener('keydown', (e) => { const by = { ArrowLeft: 24, ArrowRight: -24 }[e.key]; if (by) { e.preventDefault(); width($('side').offsetWidth + by); } });
-globalThis.booth = { stats: () => stage?.stats() }; void start().then(() => { if (saved('hide')) hush(true); });
+const grip = $('grip');
+const width = (px) => {
+  const w = px ? Math.round(Math.max(300, Math.min(innerWidth * 0.7, px))) : 0;
+  if (w) $('app').style.setProperty('--side', w + 'px');
+  else $('app').style.removeProperty('--side');
+  keep('side', w || '');
+  told();
+};
+const told = () => {
+  const w = $('side').offsetWidth;
+  if (w) {
+    grip.setAttribute('aria-valuenow', w);
+    grip.setAttribute('aria-valuemax', Math.round(innerWidth * 0.7));
+  }
+};
+grip.addEventListener('focus', told);
+if (Number(load('side'))) width(Number(load('side')));
+grip.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+});
+grip.addEventListener('pointermove', (e) => {
+  if (grip.hasPointerCapture(e.pointerId)) width(innerWidth - e.clientX);
+});
+grip.addEventListener('dblclick', () => width(0));
+grip.addEventListener('keydown', (e) => {
+  const by = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
+  if (by) {
+    e.preventDefault();
+    width($('side').offsetWidth + by);
+  }
+});
+globalThis.booth = { stats: () => stage?.stats() };
+void start().then(() => {
+  if (saved('hide')) hush(true);
+});

@@ -8,64 +8,211 @@ import { constants, brotliCompressSync, createGzip, gzipSync } from 'node:zlib';
 import type { Config } from './config.ts';
 import { BRANCH, FOLDER, RISKY, type GitAction, type GitDesk } from './git.ts';
 import { TALK } from './hermes.ts';
-import { PLACES, PROMPT, Refused, type Action, type BoardAction, type FileChange, type Lane, type Models, type Place, type PlaceAction, type Spent, type Store, type Talk, type TalkText } from './store.ts';
+import {
+  PLACES,
+  PROMPT,
+  Refused,
+  type Action,
+  type BoardAction,
+  type FileChange,
+  type Lane,
+  type Models,
+  type Place,
+  type PlaceAction,
+  type Spent,
+  type Store,
+  type Talk,
+  type TalkText,
+} from './store.ts';
 
 const HEADERS = {
-  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-  'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin',
+  'content-security-policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 };
 const accepts = (req: IncomingMessage): string[] => String(req.headers['accept-encoding'] ?? '').split(/\s*,\s*/);
-const DAY = 86_400_000; const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
+const DAY = 86_400_000;
+const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
 
-class Bad extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
-const text = (v: unknown, max: number, name: string): string => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw new Bad(400, `${name} is missing or too long.`); return v; };
-const target = (v: unknown): string => { if (typeof v !== 'string' || !/^(hermes|ses_[A-Za-z0-9]{8,64})$/.test(v)) throw new Bad(400, 'Unknown job.'); return v; };
-const word = (v: unknown, max: number): string => { if (typeof v !== 'string' || !v || v.length > max || /[\u0000-\u001f\u007f]/.test(v)) throw new Bad(400, 'Not understood.'); return v; };
-const askID = (v: unknown): string => { if (typeof v !== 'string' || !/^[\w:.-]{1,120}$/.test(v)) throw new Bad(400, 'Unknown question.'); return v; };
+class Bad extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+const text = (v: unknown, max: number, name: string): string => {
+  if (typeof v !== 'string' || !v.trim() || v.length > max) throw new Bad(400, `${name} is missing or too long.`);
+  return v;
+};
+const target = (v: unknown): string => {
+  if (typeof v !== 'string' || !/^(hermes|ses_[A-Za-z0-9]{8,64})$/.test(v)) throw new Bad(400, 'Unknown job.');
+  return v;
+};
+const word = (v: unknown, max: number): string => {
+  if (typeof v !== 'string' || !v || v.length > max || /[\u0000-\u001f\u007f]/.test(v))
+    throw new Bad(400, 'Not understood.');
+  return v;
+};
+const askID = (v: unknown): string => {
+  if (typeof v !== 'string' || !/^[\w:.-]{1,120}$/.test(v)) throw new Bad(400, 'Unknown question.');
+  return v;
+};
 
-const cardID = (v: unknown): string => { if (typeof v !== 'string' || !/^c_[a-f0-9]{16}$/.test(v)) throw new Bad(400, 'Unknown card.'); return v; };
-const talkID = (v: unknown): string => { if (typeof v !== 'string' || !TALK.test(v)) throw new Bad(400, 'Unknown conversation.'); return v; };
-const lane = (v: unknown): Lane => { if (v !== 'todo' && v !== 'hermes' && v !== 'opencode' && v !== 'done') throw new Bad(400, 'Unknown list.'); return v; };
+const cardID = (v: unknown): string => {
+  if (typeof v !== 'string' || !/^c_[a-f0-9]{16}$/.test(v)) throw new Bad(400, 'Unknown card.');
+  return v;
+};
+const talkID = (v: unknown): string => {
+  if (typeof v !== 'string' || !TALK.test(v)) throw new Bad(400, 'Unknown conversation.');
+  return v;
+};
+const lane = (v: unknown): Lane => {
+  if (v !== 'todo' && v !== 'hermes' && v !== 'opencode' && v !== 'done') throw new Bad(400, 'Unknown list.');
+  return v;
+};
 const project = (v: unknown): string => (v ? text(v, 100, 'The project') : '');
-const place = (v: unknown): Place => { if (!PLACES.includes(v as Place)) throw new Bad(400, 'Unknown place.'); return v as Place; }; const maybe = (v: unknown): Place | '' => (v ? place(v) : '');
+const place = (v: unknown): Place => {
+  if (!PLACES.includes(v as Place)) throw new Bad(400, 'Unknown place.');
+  return v as Place;
+};
+const maybe = (v: unknown): Place | '' => (v ? place(v) : '');
 
 /** Turns a request body into one of the known actions, or refuses it. */
-const folder = (v: unknown): string => { if (typeof v !== 'string' || !FOLDER.test(v)) throw new Bad(400, 'Give the folder a name with only letters, digits, dots, dashes and underscores.'); return v; };
+const folder = (v: unknown): string => {
+  if (typeof v !== 'string' || !FOLDER.test(v))
+    throw new Bad(400, 'Give the folder a name with only letters, digits, dots, dashes and underscores.');
+  return v;
+};
 export type Asked = Action | BoardAction | GitAction | PlaceAction;
 export function parseAction(b: any): Asked {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
   switch (b.type) {
-    case 'pause': case 'resume': case 'stop': case 'seen': return { type: b.type, id: target(b.id) };
-    case 'new': return { type: 'new', id: 'hermes' };
-    case 'continue': return { type: 'continue', id: 'hermes', talk: talkID(b.talk) };
-    case 'approve': return { type: 'approve', id: target(b.id), ask: askID(b.ask) };
-    case 'deny': return { type: 'deny', id: target(b.id), ask: askID(b.ask), why: b.why ? text(b.why, 2000, 'The reason') : '' };
-    case 'say': return { type: 'say', id: target(b.id), text: text(b.text, PROMPT, 'The message'), when: b.when === 'next' ? 'next' : 'now' };
-    case 'card-add': return { type: 'card-add', text: text(b.text, PROMPT, 'The prompt'), repo: project(b.repo), to: lane(b.to), place: maybe(b.place) };
-    case 'card-edit': return { type: 'card-edit', card: cardID(b.card), text: text(b.text, PROMPT, 'The prompt'), repo: project(b.repo), place: maybe(b.place) };
-    case 'card-move': return { type: 'card-move', card: cardID(b.card), to: lane(b.to), before: b.before && b.before !== 'end' ? cardID(b.before) : b.before ?? '', repo: project(b.repo), place: maybe(b.place), stop: b.stop === true, again: b.again === true };
-    case 'card-remove': return { type: 'card-remove', card: cardID(b.card) };
-    case 'cards-clear': return { type: 'cards-clear' };
-    case 'git-clone': return { type: 'git-clone', url: text(b.url, 500, 'The address'), repo: b.repo ? folder(b.repo) : '' };
-    case 'git-new': return { type: 'git-new', repo: folder(b.repo) };
-    case 'git-check': return { type: 'git-check' };
-    case 'git-pull': return { type: 'git-pull', repo: folder(b.repo), anyway: b.anyway === true };
-    case 'git-push': return { type: 'git-push', repo: folder(b.repo), aim: word(b.aim, 64) };
-    case 'git-switch': if (typeof b.branch !== 'string' || !BRANCH.test(b.branch)) throw new Bad(400, 'That is not a name a branch can have.'); return { type: 'git-switch', repo: folder(b.repo), branch: b.branch, create: b.create === true, anyway: b.anyway === true };
-    case 'git-commit': return { type: 'git-commit', repo: folder(b.repo), message: text(b.message, 4000, 'The message'), anyway: b.anyway === true };
-    case 'start': return { type: 'start', repo: text(b.repo, 100, 'The project'), text: text(b.text, PROMPT, 'The job'), place: maybe(b.place) || 'room' };
-    case 'place': return { type: 'place', place: place(b.place), model: b.model ? { provider: word(b.model.provider, 200), id: word(b.model.id, 300), variant: b.model.variant ? word(b.model.variant, 100) : '' } : null };
+    case 'pause':
+    case 'resume':
+    case 'stop':
+    case 'seen':
+      return { type: b.type, id: target(b.id) };
+    case 'new':
+      return { type: 'new', id: 'hermes' };
+    case 'continue':
+      return { type: 'continue', id: 'hermes', talk: talkID(b.talk) };
+    case 'approve':
+      return { type: 'approve', id: target(b.id), ask: askID(b.ask) };
+    case 'deny':
+      return { type: 'deny', id: target(b.id), ask: askID(b.ask), why: b.why ? text(b.why, 2000, 'The reason') : '' };
+    case 'say':
+      return {
+        type: 'say',
+        id: target(b.id),
+        text: text(b.text, PROMPT, 'The message'),
+        when: b.when === 'next' ? 'next' : 'now',
+      };
+    case 'card-add':
+      return {
+        type: 'card-add',
+        text: text(b.text, PROMPT, 'The prompt'),
+        repo: project(b.repo),
+        to: lane(b.to),
+        place: maybe(b.place),
+      };
+    case 'card-edit':
+      return {
+        type: 'card-edit',
+        card: cardID(b.card),
+        text: text(b.text, PROMPT, 'The prompt'),
+        repo: project(b.repo),
+        place: maybe(b.place),
+      };
+    case 'card-move':
+      return {
+        type: 'card-move',
+        card: cardID(b.card),
+        to: lane(b.to),
+        before: b.before && b.before !== 'end' ? cardID(b.before) : (b.before ?? ''),
+        repo: project(b.repo),
+        place: maybe(b.place),
+        stop: b.stop === true,
+        again: b.again === true,
+      };
+    case 'card-remove':
+      return { type: 'card-remove', card: cardID(b.card) };
+    case 'cards-clear':
+      return { type: 'cards-clear' };
+    case 'git-clone':
+      return { type: 'git-clone', url: text(b.url, 500, 'The address'), repo: b.repo ? folder(b.repo) : '' };
+    case 'git-new':
+      return { type: 'git-new', repo: folder(b.repo) };
+    case 'git-check':
+      return { type: 'git-check' };
+    case 'git-pull':
+      return { type: 'git-pull', repo: folder(b.repo), anyway: b.anyway === true };
+    case 'git-push':
+      return { type: 'git-push', repo: folder(b.repo), aim: word(b.aim, 64) };
+    case 'git-switch':
+      if (typeof b.branch !== 'string' || !BRANCH.test(b.branch))
+        throw new Bad(400, 'That is not a name a branch can have.');
+      return {
+        type: 'git-switch',
+        repo: folder(b.repo),
+        branch: b.branch,
+        create: b.create === true,
+        anyway: b.anyway === true,
+      };
+    case 'git-commit':
+      return {
+        type: 'git-commit',
+        repo: folder(b.repo),
+        message: text(b.message, 4000, 'The message'),
+        anyway: b.anyway === true,
+      };
+    case 'start':
+      return {
+        type: 'start',
+        repo: text(b.repo, 100, 'The project'),
+        text: text(b.text, PROMPT, 'The job'),
+        place: maybe(b.place) || 'room',
+      };
+    case 'place':
+      return {
+        type: 'place',
+        place: place(b.place),
+        model: b.model
+          ? {
+              provider: word(b.model.provider, 200),
+              id: word(b.model.id, 300),
+              variant: b.model.variant ? word(b.model.variant, 100) : '',
+            }
+          : null,
+      };
     case 'reply': {
-      const answer: Record<string, string | number | boolean | string[]> = {}; if (!b.answer || typeof b.answer !== 'object') throw new Bad(400, 'The answer is missing.');
-      for (const [k, v] of Object.entries(b.answer).slice(0, 30)) { if (typeof v === 'string' ? v.length <= 4000 : typeof v === 'boolean' || Number.isFinite(v) || (Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === 'string' && x.length <= 500))) answer[k] = v as string; else throw new Bad(400, 'That answer is not valid.'); }
+      const answer: Record<string, string | number | boolean | string[]> = {};
+      if (!b.answer || typeof b.answer !== 'object') throw new Bad(400, 'The answer is missing.');
+      for (const [k, v] of Object.entries(b.answer).slice(0, 30)) {
+        if (
+          typeof v === 'string'
+            ? v.length <= 4000
+            : typeof v === 'boolean' ||
+              Number.isFinite(v) ||
+              (Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === 'string' && x.length <= 500))
+        )
+          answer[k] = v as string;
+        else throw new Bad(400, 'That answer is not valid.');
+      }
       return { type: 'reply', id: target(b.id), ask: askID(b.ask), answer };
     }
-    default: throw new Bad(400, 'Not understood.');
+    default:
+      throw new Bad(400, 'Not understood.');
   }
 }
 
-const PRIVATE = /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|f[cd]|fe[89ab])/i;
+const PRIVATE =
+  /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|f[cd]|fe[89ab])/i;
 /**
  * Where a visitor comes from, for counting wrong passwords. Behind a reverse proxy everyone seems to be the proxy, so the
  * address it adds at the end of X-Forwarded-For counts instead. That is only believed when the request itself comes from a
@@ -73,101 +220,342 @@ const PRIVATE = /^(?:10\.|127\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\
  * also a limit for everyone together.
  */
 export function visitor(peer: string, forwarded = ''): string {
-  const tidy = (ip: string): string => ip.trim().replace(/^::ffff:(?=\d+\.)/i, ''); const from = tidy(peer); const last = tidy(forwarded.split(',').at(-1) ?? ''); const ip = PRIVATE.test(from) && isIP(last) ? last : from; if (isIP(ip) !== 6) return ip || '?';
-  const [head = '', tail] = ip.toLowerCase().split('%')[0]!.split('::'); const a = head ? head.split(':') : []; const b = tail ? tail.split(':') : []; const all = tail === undefined ? a : [...a, ...Array<string>(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b];
-  return all.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':') + '::/64'; // one home or server usually has a whole /64
+  const tidy = (ip: string): string => ip.trim().replace(/^::ffff:(?=\d+\.)/i, '');
+  const from = tidy(peer);
+  const last = tidy(forwarded.split(',').at(-1) ?? '');
+  const ip = PRIVATE.test(from) && isIP(last) ? last : from;
+  if (isIP(ip) !== 6) return ip || '?';
+  const [head = '', tail] = ip.toLowerCase().split('%')[0]!.split('::');
+  const a = head ? head.split(':') : [];
+  const b = tail ? tail.split(':') : [];
+  const all = tail === undefined ? a : [...a, ...Array<string>(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b];
+  return (
+    all
+      .slice(0, 4)
+      .map((x) => x.replace(/^0+(?=.)/, ''))
+      .join(':') + '::/64'
+  ); // one home or server usually has a whole /64
 }
 
-const summary = (all: FileChange[]): object => ({ files: all.slice(0, 300), total: all.length, added: all.reduce((n, f) => n + f.added, 0), removed: all.reduce((n, f) => n + f.removed, 0) });
+const summary = (all: FileChange[]): object => ({
+  files: all.slice(0, 300),
+  total: all.length,
+  added: all.reduce((n, f) => n + f.added, 0),
+  removed: all.reduce((n, f) => n + f.removed, 0),
+});
 
 /** What the page can ask for besides the live updates. */
 export interface Desk {
-  act(a: Asked): Promise<void>; git: GitDesk; spent(days: number): Promise<Spent[]>; models(): Promise<Models>; history(id: string): Promise<void>; prompt(card: string): Promise<string>;
-  output(id: string, ref: string): Promise<string>; changes(id: string): Promise<FileChange[]>; patch(id: string, file: string): Promise<string>;
-  talks(): Promise<Talk[]>; talk(id: string): Promise<TalkText>;
+  act(a: Asked): Promise<void>;
+  git: GitDesk;
+  spent(days: number): Promise<Spent[]>;
+  models(): Promise<Models>;
+  history(id: string): Promise<void>;
+  prompt(card: string): Promise<string>;
+  output(id: string, ref: string): Promise<string>;
+  changes(id: string): Promise<FileChange[]>;
+  patch(id: string, file: string): Promise<string>;
+  talks(): Promise<Talk[]>;
+  talk(id: string): Promise<TalkText>;
 }
 
-export function serve(config: Config, store: Store, desk: Desk, dist = join(import.meta.dirname, '../web/dist')): Server {
-  const secure = config.url.protocol === 'https:'; const cookie = secure ? '__Host-booth' : 'booth';
+export function serve(
+  config: Config,
+  store: Store,
+  desk: Desk,
+  dist = join(import.meta.dirname, '../web/dist'),
+): Server {
+  const secure = config.url.protocol === 'https:';
+  const cookie = secure ? '__Host-booth' : 'booth';
   // Made smaller once, at the start. The page is 700 kB, and a quarter of that when compressed.
-  const files = new Map<string, { bodies: Record<string, Buffer>; type: string; tag: string }>(([['/', 'index.html', 'text/html; charset=utf-8'], ['/app.js', 'app.js', 'text/javascript; charset=utf-8'], ['/style.css', 'style.css', 'text/css; charset=utf-8'], ['/icon.svg', 'icon.svg', 'image/svg+xml']] as const).map(([path, name, type]) => { const body = readFileSync(join(dist, name)); return [path, { bodies: { '': body, gzip: gzipSync(body, { level: 9 }), br: brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }) }, type, tag: digest(body.toString('latin1')).toString('hex').slice(0, 20) }]; }));
-  const hosts = new Set([config.url.host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]); const origins = new Set([config.url.origin, `http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`]);
-  const sessions = new Map<string, { until: number; idle: number; key: Buffer; stream: Buffer }>(); const tries = new Map<string, number[]>(); const wanted = digest(config.password); const streams = new Map<ServerResponse, string>();
+  const files = new Map<string, { bodies: Record<string, Buffer>; type: string; tag: string }>(
+    (
+      [
+        ['/', 'index.html', 'text/html; charset=utf-8'],
+        ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
+        ['/style.css', 'style.css', 'text/css; charset=utf-8'],
+        ['/icon.svg', 'icon.svg', 'image/svg+xml'],
+      ] as const
+    ).map(([path, name, type]) => {
+      const body = readFileSync(join(dist, name));
+      return [
+        path,
+        {
+          bodies: {
+            '': body,
+            gzip: gzipSync(body, { level: 9 }),
+            br: brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }),
+          },
+          type,
+          tag: digest(body.toString('latin1')).toString('hex').slice(0, 20),
+        },
+      ];
+    }),
+  );
+  const hosts = new Set([config.url.host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]);
+  const origins = new Set([config.url.origin, `http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`]);
+  const sessions = new Map<string, { until: number; idle: number; key: Buffer; stream: Buffer }>();
+  const tries = new Map<string, number[]>();
+  const wanted = digest(config.password);
+  const streams = new Map<ServerResponse, string>();
 
-  const given = (req: IncomingMessage, name: string): string => (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';
-  const token = (req: IncomingMessage): string => { const raw = given(req, cookie); return raw ? digest(raw).toString('hex') : ''; };
+  const given = (req: IncomingMessage, name: string): string =>
+    (req.headers.cookie ?? '')
+      .split(/;\s*/)
+      .find((c) => c.startsWith(name + '='))
+      ?.slice(name.length + 1) ?? '';
+  const token = (req: IncomingMessage): string => {
+    const raw = given(req, cookie);
+    return raw ? digest(raw).toString('hex') : '';
+  };
   /**
    * A browser sends its cookies to every port of a host, so anything else that runs on this machine and is opened there gets to see
    * them. That is why a cookie alone opens nothing: the page also sends a key that browsers keep apart for each port. The live
    * updates cannot carry a header, so they have a key of their own in the address, which is good for nothing else.
    */
   const signedIn = (req: IncomingMessage, stream = ''): boolean => {
-    if (config.demo) return true; const key = token(req); const s = sessions.get(key); const now = Date.now(); if (!s) return false;
-    if (!timingSafeEqual(digest(stream || String(req.headers['x-booth-key'] ?? '')), stream ? s.stream : s.key)) return false;
-    if (now > s.until || now > s.idle) { sessions.delete(key); return false; } s.idle = now + DAY; return true;
+    if (config.demo) return true;
+    const key = token(req);
+    const s = sessions.get(key);
+    const now = Date.now();
+    if (!s) return false;
+    if (!timingSafeEqual(digest(stream || String(req.headers['x-booth-key'] ?? '')), stream ? s.stream : s.key))
+      return false;
+    if (now > s.until || now > s.idle) {
+      sessions.delete(key);
+      return false;
+    }
+    s.idle = now + DAY;
+    return true;
   };
-  const baked = (name: string, value: string, age: number): string => `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+  const baked = (name: string, value: string, age: number): string =>
+    `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
   // A browser that has signed in before gets a mark. It opens nothing, but its tries are counted apart from everyone else's,
   // so strangers guessing passwords cannot keep you out. The mark is signed with the password, so changing that ends it.
-  const known = cookie + '-known'; const seal = config.demo ? randomBytes(32) : scryptSync(config.password, 'booth known browser', 32); const sign = (id: string): string => createHmac('sha256', seal).update(id).digest('base64url');
-  const browser = (req: IncomingMessage): string => { const [id = '', mark = ''] = given(req, known).split('.'); return /^[\w-]{22}$/.test(id) && timingSafeEqual(digest(mark), digest(sign(id))) ? id : ''; };
-  const json = (res: ServerResponse, status: number, body: unknown): void => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body)); };
+  const known = cookie + '-known';
+  const seal = config.demo ? randomBytes(32) : scryptSync(config.password, 'booth known browser', 32);
+  const sign = (id: string): string => createHmac('sha256', seal).update(id).digest('base64url');
+  const browser = (req: IncomingMessage): string => {
+    const [id = '', mark = ''] = given(req, known).split('.');
+    return /^[\w-]{22}$/.test(id) && timingSafeEqual(digest(mark), digest(sign(id))) ? id : '';
+  };
+  const json = (res: ServerResponse, status: number, body: unknown): void => {
+    res
+      .writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      .end(JSON.stringify(body));
+  };
   const body = async (req: IncomingMessage, most = 100_000): Promise<any> => {
-    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Bad(415, 'Not understood.'); let size = 0; const parts: Buffer[] = [];
-    for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > most) throw new Bad(413, 'That is too long.'); parts.push(c); }
-    let v: unknown = null; try { v = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { /* said below */ } if (!v || typeof v !== 'object') throw new Bad(400, 'Not understood.'); return v;
+    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Bad(415, 'Not understood.');
+    let size = 0;
+    const parts: Buffer[] = [];
+    for await (const c of req as AsyncIterable<Buffer>) {
+      size += c.length;
+      if (size > most) throw new Bad(413, 'That is too long.');
+      parts.push(c);
+    }
+    let v: unknown = null;
+    try {
+      v = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    } catch {
+      /* said below */
+    }
+    if (!v || typeof v !== 'object') throw new Bad(400, 'Not understood.');
+    return v;
   };
   // Five wrong passwords a minute from one place, and thirty from all unknown browsers together.
   const recent = (key: string): number[] => (tries.get(key) ?? []).filter((t) => Date.now() - t < 60_000);
-  const wrong = (key: string): void => { if (tries.size > 200) for (const k of tries.keys()) if (!recent(k).length) tries.delete(k); tries.set(key, [...recent(key), Date.now()]); };
+  const wrong = (key: string): void => {
+    if (tries.size > 200) for (const k of tries.keys()) if (!recent(k).length) tries.delete(k);
+    tries.set(key, [...recent(key), Date.now()]);
+  };
 
   const server = createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
-    for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v); if (secure) res.setHeader('strict-transport-security', 'max-age=31536000');
+    for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
+    if (secure) res.setHeader('strict-transport-security', 'max-age=31536000');
     try {
-      let url: URL; try { url = new URL(req.url ?? '/', 'http://x'); } catch { throw new Bad(400, 'Not understood.'); } const path = url.pathname;
-      if (path === '/healthz') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
-      if (!hosts.has(req.headers.host ?? '')) throw new Bad(421, 'Open Fixer\'s Booth at the address in BOOTH_URL.'); // stops other sites pointing their name at this server
-      if (req.method === 'GET' && files.has(path)) { const f = files.get(path)!; const how = ['br', 'gzip'].find((k) => accepts(req).includes(k)) ?? ''; const tag = `"${f.tag}${how && '-' + how}"`;
-        res.setHeader('etag', tag); res.setHeader('cache-control', 'no-cache'); res.setHeader('vary', 'accept-encoding'); if (req.headers['if-none-match'] === tag) return void res.writeHead(304).end();
-        const body = f.bodies[how]!; return void res.writeHead(200, { 'content-type': f.type, 'content-length': body.length, ...(how ? { 'content-encoding': how } : {}) }).end(body); }
-      if (!path.startsWith('/api/')) throw new Bad(404, 'Not found.');
-      if (req.method === 'POST' && (!origins.has(req.headers.origin ?? '') || !['same-origin', undefined].includes(req.headers['sec-fetch-site'] as string | undefined))) throw new Bad(403, 'That request came from another site.');
-
-      if (path === '/api/me' && req.method === 'GET') return json(res, 200, { name: config.name, in: signedIn(req), demo: config.demo });
-      if (path === '/api/login' && req.method === 'POST') {
-        if (req.headers['x-booth-key'] === undefined) throw new Bad(409, 'Fixer\'s Booth was updated. Reload this page, then sign in.'); // a page from before the update has no use for the keys
-        const { password } = await body(req, 2000); const from = visitor(req.socket.remoteAddress ?? '', String(req.headers['x-forwarded-for'] ?? '')); const mine = browser(req); const who = mine ? 'browser ' + mine : from; if (recent(who).length >= 5 || (!mine && recent('*').length >= 30)) throw new Bad(429, 'Too many tries. Wait a minute and try again.');
-        if (config.demo || typeof password !== 'string' || !timingSafeEqual(digest(password), wanted)) { wrong(who); if (!mine) wrong('*'); console.warn('Wrong password from', from); throw new Bad(401, 'That password is not right.'); }
-        const [value, key, stream] = [0, 0, 0].map(() => randomBytes(32).toString('base64url')) as [string, string, string]; if (sessions.size > 50) sessions.delete(sessions.keys().next().value!); sessions.set(digest(value).toString('hex'), { until: Date.now() + 7 * DAY, idle: Date.now() + DAY, key: digest(key), stream: digest(stream) }); const id = mine || randomBytes(16).toString('base64url'); res.setHeader('set-cookie', [baked(cookie, value, 7 * 86_400), baked(known, `${id}.${sign(id)}`, 180 * 86_400)]); return json(res, 200, { ok: true, key, stream });
+      let url: URL;
+      try {
+        url = new URL(req.url ?? '/', 'http://x');
+      } catch {
+        throw new Bad(400, 'Not understood.');
       }
-      const live = path === '/api/stream' ? url.searchParams.get('key') || '-' : ''; if (!signedIn(req, live)) throw new Bad(401, 'Please sign in.');
-      if (path === '/api/logout' && req.method === 'POST') { const key = token(req); sessions.delete(key); for (const [stream, whose] of streams) if (whose === key) stream.end(); res.setHeader('set-cookie', baked(cookie, '', 0)); return json(res, 200, { ok: true }); }
-      if (path === '/api/act' && req.method === 'POST') { await desk.act(parseAction(await body(req))); return json(res, 200, { ok: true }); }
-      if (path === '/api/lines' && req.method === 'GET') { const id = target(url.searchParams.get('id')); await desk.history(id); return json(res, 200, { id, lines: store.lines(id) }); }
-      if (path === '/api/card' && req.method === 'GET') { const id = cardID(url.searchParams.get('id')); return json(res, 200, { id, text: await desk.prompt(id) }); }
-      if (path === '/api/output' && req.method === 'GET') { const id = target(url.searchParams.get('id')); return json(res, 200, { text: await desk.output(id, word(url.searchParams.get('ref'), 300)) }); }
-      if (path === '/api/changes' && req.method === 'GET') { const id = target(url.searchParams.get('id')); const file = url.searchParams.get('file'); return json(res, 200, file === null ? summary(await desk.changes(id)) : { patch: await desk.patch(id, word(file, 400)) }); }
+      const path = url.pathname;
+      if (path === '/healthz') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+      if (!hosts.has(req.headers.host ?? '')) throw new Bad(421, "Open Fixer's Booth at the address in BOOTH_URL."); // stops other sites pointing their name at this server
+      if (req.method === 'GET' && files.has(path)) {
+        const f = files.get(path)!;
+        const how = ['br', 'gzip'].find((k) => accepts(req).includes(k)) ?? '';
+        const tag = `"${f.tag}${how && '-' + how}"`;
+        res.setHeader('etag', tag);
+        res.setHeader('cache-control', 'no-cache');
+        res.setHeader('vary', 'accept-encoding');
+        if (req.headers['if-none-match'] === tag) return void res.writeHead(304).end();
+        const body = f.bodies[how]!;
+        return void res
+          .writeHead(200, {
+            'content-type': f.type,
+            'content-length': body.length,
+            ...(how ? { 'content-encoding': how } : {}),
+          })
+          .end(body);
+      }
+      if (!path.startsWith('/api/')) throw new Bad(404, 'Not found.');
+      if (
+        req.method === 'POST' &&
+        (!origins.has(req.headers.origin ?? '') ||
+          !['same-origin', undefined].includes(req.headers['sec-fetch-site'] as string | undefined))
+      )
+        throw new Bad(403, 'That request came from another site.');
+
+      if (path === '/api/me' && req.method === 'GET')
+        return json(res, 200, { name: config.name, in: signedIn(req), demo: config.demo });
+      if (path === '/api/login' && req.method === 'POST') {
+        if (req.headers['x-booth-key'] === undefined)
+          throw new Bad(409, "Fixer's Booth was updated. Reload this page, then sign in."); // a page from before the update has no use for the keys
+        const { password } = await body(req, 2000);
+        const from = visitor(req.socket.remoteAddress ?? '', String(req.headers['x-forwarded-for'] ?? ''));
+        const mine = browser(req);
+        const who = mine ? 'browser ' + mine : from;
+        if (recent(who).length >= 5 || (!mine && recent('*').length >= 30))
+          throw new Bad(429, 'Too many tries. Wait a minute and try again.');
+        if (config.demo || typeof password !== 'string' || !timingSafeEqual(digest(password), wanted)) {
+          wrong(who);
+          if (!mine) wrong('*');
+          console.warn('Wrong password from', from);
+          throw new Bad(401, 'That password is not right.');
+        }
+        const [value, key, stream] = [0, 0, 0].map(() => randomBytes(32).toString('base64url')) as [
+          string,
+          string,
+          string,
+        ];
+        if (sessions.size > 50) sessions.delete(sessions.keys().next().value!);
+        sessions.set(digest(value).toString('hex'), {
+          until: Date.now() + 7 * DAY,
+          idle: Date.now() + DAY,
+          key: digest(key),
+          stream: digest(stream),
+        });
+        const id = mine || randomBytes(16).toString('base64url');
+        res.setHeader('set-cookie', [
+          baked(cookie, value, 7 * 86_400),
+          baked(known, `${id}.${sign(id)}`, 180 * 86_400),
+        ]);
+        return json(res, 200, { ok: true, key, stream });
+      }
+      const live = path === '/api/stream' ? url.searchParams.get('key') || '-' : '';
+      if (!signedIn(req, live)) throw new Bad(401, 'Please sign in.');
+      if (path === '/api/logout' && req.method === 'POST') {
+        const key = token(req);
+        sessions.delete(key);
+        for (const [stream, whose] of streams) if (whose === key) stream.end();
+        res.setHeader('set-cookie', baked(cookie, '', 0));
+        return json(res, 200, { ok: true });
+      }
+      if (path === '/api/act' && req.method === 'POST') {
+        await desk.act(parseAction(await body(req)));
+        return json(res, 200, { ok: true });
+      }
+      if (path === '/api/lines' && req.method === 'GET') {
+        const id = target(url.searchParams.get('id'));
+        await desk.history(id);
+        return json(res, 200, { id, lines: store.lines(id) });
+      }
+      if (path === '/api/card' && req.method === 'GET') {
+        const id = cardID(url.searchParams.get('id'));
+        return json(res, 200, { id, text: await desk.prompt(id) });
+      }
+      if (path === '/api/output' && req.method === 'GET') {
+        const id = target(url.searchParams.get('id'));
+        return json(res, 200, { text: await desk.output(id, word(url.searchParams.get('ref'), 300)) });
+      }
+      if (path === '/api/changes' && req.method === 'GET') {
+        const id = target(url.searchParams.get('id'));
+        const file = url.searchParams.get('file');
+        return json(
+          res,
+          200,
+          file === null ? summary(await desk.changes(id)) : { patch: await desk.patch(id, word(file, 400)) },
+        );
+      }
       if (path === '/api/talks' && req.method === 'GET') return json(res, 200, { talks: await desk.talks() });
-      if (path === '/api/talk' && req.method === 'GET') return json(res, 200, await desk.talk(talkID(url.searchParams.get('id'))));
-      if (path === '/api/projects' && req.method === 'GET') { await desk.git.refresh(); return json(res, 200, { ok: true }); }
-      if (path === '/api/project' && req.method === 'GET') { const repo = folder(url.searchParams.get('repo')); const file = url.searchParams.get('file'); if (file !== null) return json(res, 200, { patch: await desk.git.patch(repo, word(file, 1000)) }); const { branches, files } = await desk.git.look(repo); return json(res, 200, { branches, ...summary(files), risky: files.filter((f) => f.status !== 'deleted' && RISKY.test(f.file)).map((f) => f.file).slice(0, 20) }); }
-      if (path === '/api/spent' && req.method === 'GET') { const days = Number(url.searchParams.get('days')); if (![1, 7, 30].includes(days)) throw new Bad(400, 'Not understood.'); return json(res, 200, { models: await desk.spent(days) }); }
+      if (path === '/api/talk' && req.method === 'GET')
+        return json(res, 200, await desk.talk(talkID(url.searchParams.get('id'))));
+      if (path === '/api/projects' && req.method === 'GET') {
+        await desk.git.refresh();
+        return json(res, 200, { ok: true });
+      }
+      if (path === '/api/project' && req.method === 'GET') {
+        const repo = folder(url.searchParams.get('repo'));
+        const file = url.searchParams.get('file');
+        if (file !== null) return json(res, 200, { patch: await desk.git.patch(repo, word(file, 1000)) });
+        const { branches, files } = await desk.git.look(repo);
+        return json(res, 200, {
+          branches,
+          ...summary(files),
+          risky: files
+            .filter((f) => f.status !== 'deleted' && RISKY.test(f.file))
+            .map((f) => f.file)
+            .slice(0, 20),
+        });
+      }
+      if (path === '/api/spent' && req.method === 'GET') {
+        const days = Number(url.searchParams.get('days'));
+        if (![1, 7, 30].includes(days)) throw new Bad(400, 'Not understood.');
+        return json(res, 200, { models: await desk.spent(days) });
+      }
       if (path === '/api/models' && req.method === 'GET') return json(res, 200, await desk.models());
       if (path === '/api/stream' && req.method === 'GET') {
-        if (streams.size >= 12) throw new Bad(429, 'Fixer\'s Booth is open in too many tabs.'); streams.set(res, token(req));
+        if (streams.size >= 12) throw new Bad(429, "Fixer's Booth is open in too many tabs.");
+        streams.set(res, token(req));
         // Every update carries how everything stands, and most of that is the same as before. Compressed in one go, a repeat costs next to nothing.
-        const small = accepts(req).includes('gzip') ? createGzip({ level: 5 }) : null; if (small) { res.setHeader('content-encoding', 'gzip'); small.on('error', () => res.destroy()); small.pipe(res); }
-        const write = (s: string): void => { if (res.writableEnded) return; if (res.writableLength + (small?.writableLength ?? 0) > 8_000_000) res.destroy(); else if (small) { small.write(s); small.flush(constants.Z_SYNC_FLUSH); } else res.write(s); };
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); const send = (event: string, data: string): void => write(`event: ${event}\ndata: ${data}\n\n`);
-        send('state', JSON.stringify(store.state)); send('cards', store.cards); const off = store.subscribe(send); const beat = setInterval(() => { if (signedIn(req, live)) write(': still here\n\n'); else res.end(); }, 20_000);
-        res.on('close', () => { streams.delete(res); off(); clearInterval(beat); small?.destroy(); }); return;
+        const small = accepts(req).includes('gzip') ? createGzip({ level: 5 }) : null;
+        if (small) {
+          res.setHeader('content-encoding', 'gzip');
+          small.on('error', () => res.destroy());
+          small.pipe(res);
+        }
+        const write = (s: string): void => {
+          if (res.writableEnded) return;
+          if (res.writableLength + (small?.writableLength ?? 0) > 8_000_000) res.destroy();
+          else if (small) {
+            small.write(s);
+            small.flush(constants.Z_SYNC_FLUSH);
+          } else res.write(s);
+        };
+        res.writeHead(200, {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-store',
+          'x-accel-buffering': 'no',
+        });
+        const send = (event: string, data: string): void => write(`event: ${event}\ndata: ${data}\n\n`);
+        send('state', JSON.stringify(store.state));
+        send('cards', store.cards);
+        const off = store.subscribe(send);
+        const beat = setInterval(() => {
+          if (signedIn(req, live)) write(': still here\n\n');
+          else res.end();
+        }, 20_000);
+        res.on('close', () => {
+          streams.delete(res);
+          off();
+          clearInterval(beat);
+          small?.destroy();
+        });
+        return;
       }
       throw new Bad(404, 'Not found.');
     } catch (e) {
       if (res.headersSent) return void res.destroy();
-      if (e instanceof Bad) return json(res, e.status, { error: e.message }); if (e instanceof Refused) return json(res, 409, { error: e.message });
-      console.error('Request failed:', (e as Error).message); json(res, 502, { error: 'That did not go through. Check the connection to your agents and try again.' });
+      if (e instanceof Bad) return json(res, e.status, { error: e.message });
+      if (e instanceof Refused) return json(res, 409, { error: e.message });
+      console.error('Request failed:', (e as Error).message);
+      json(res, 502, { error: 'That did not go through. Check the connection to your agents and try again.' });
     }
   });
-  server.headersTimeout = 10_000; server.requestTimeout = 30_000; server.maxHeadersCount = 60; server.maxConnections = 1000; return server;
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
+  server.maxHeadersCount = 60;
+  server.maxConnections = 1000;
+  return server;
 }

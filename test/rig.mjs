@@ -7,28 +7,136 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fakeModel } from './fake-model.mjs';
 
-const freePort = () => new Promise((r) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const freePort = () =>
+  new Promise((r) => {
+    const s = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => r(port));
+    });
+  });
 
-export async function openCodeRig({ repos = ['demo-shop', 'demo-api'], permissions, plugin = true, log = false, provider = 'fake', headers, onRequest, settings = {}, main = 'scripted', same } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'booth-rig-'))); const dir = (...p) => { const d = join(root, ...p); mkdirSync(d, { recursive: true }); return d; };
-  const model = fakeModel({ headers, onRequest, same }); const modelPort = await model.listen(); const port = await freePort(); const password = 'rig-' + Math.random().toString(36).slice(2);
-  const env = { PATH: process.env.PATH, HOME: dir('home'), XDG_CONFIG_HOME: dir('config'), XDG_DATA_HOME: dir('data'), XDG_STATE_HOME: dir('state'), XDG_CACHE_HOME: dir('cache'), TMPDIR: dir('tmp'), OPENCODE_PASSWORD: password, GIT_CONFIG_GLOBAL: '/dev/null' };
+export async function openCodeRig({
+  repos = ['demo-shop', 'demo-api'],
+  permissions,
+  plugin = true,
+  log = false,
+  provider = 'fake',
+  headers,
+  onRequest,
+  settings = {},
+  main = 'scripted',
+  same,
+} = {}) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'booth-rig-')));
+  const dir = (...p) => {
+    const d = join(root, ...p);
+    mkdirSync(d, { recursive: true });
+    return d;
+  };
+  const model = fakeModel({ headers, onRequest, same });
+  const modelPort = await model.listen();
+  const port = await freePort();
+  const password = 'rig-' + Math.random().toString(36).slice(2);
+  const env = {
+    PATH: process.env.PATH,
+    HOME: dir('home'),
+    XDG_CONFIG_HOME: dir('config'),
+    XDG_DATA_HOME: dir('data'),
+    XDG_STATE_HOME: dir('state'),
+    XDG_CACHE_HOME: dir('cache'),
+    TMPDIR: dir('tmp'),
+    OPENCODE_PASSWORD: password,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  };
   const work = dir('workspace');
   for (const name of repos) {
-    const d = dir('workspace', name); writeFileSync(join(d, 'README.md'), `# ${name}\n`);
-    const git = (...a) => execFileSync('git', ['-c', 'user.name=Rig', '-c', 'user.email=rig@example.invalid', ...a], { cwd: d, env, stdio: 'ignore' });
-    git('init', '-b', 'main'); git('add', '.'); git('commit', '-m', 'Start');
+    const d = dir('workspace', name);
+    writeFileSync(join(d, 'README.md'), `# ${name}\n`);
+    const git = (...a) =>
+      execFileSync('git', ['-c', 'user.name=Rig', '-c', 'user.email=rig@example.invalid', ...a], {
+        cwd: d,
+        env,
+        stdio: 'ignore',
+      });
+    git('init', '-b', 'main');
+    git('add', '.');
+    git('commit', '-m', 'Start');
   }
-  writeFileSync(join(dir('config', 'opencode'), 'opencode.json'), JSON.stringify({
-    $schema: 'https://opencode.ai/config.json', model: `${provider}/${main}`,
-    providers: { [provider]: { name: 'Fake', package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: `http://127.0.0.1:${modelPort}/v1`, apiKey: 'none', transport: 'http' }, models: { [main]: { name: 'Scripted' }, quick: { name: 'Quick', variants: [{ id: 'low', settings: { reasoningEffort: 'low' } }, { id: 'high', settings: { reasoningEffort: 'high' } }] } } } },
-    permissions: permissions ?? [{ action: '*', resource: '*', effect: 'allow' }, { action: 'shell', resource: 'npm *', effect: 'ask' }],
-    plugins: plugin ? [resolve(import.meta.dirname, '../opencode-plugin')] : [], ...settings,
-  }));
-  const p = spawn('opencode', ['serve', '--hostname', '127.0.0.1', '--port', String(port), '--print-logs'], { cwd: work, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; if (log) process.stderr.write(d); });
-  const url = `http://127.0.0.1:${port}`; const auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
-  const api = async (method, path, body) => { const r = await fetch(url + path, { method, headers: { authorization: auth, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }); const t = await r.text(); if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${t.slice(0, 400)}`); return t ? JSON.parse(t) : null; };
-  for (let i = 0; ; i++) { try { await api('GET', '/api/info'); break; } catch (e) { if (i > 100 || p.exitCode !== null) throw new Error('OpenCode did not start:\n' + out.slice(-2000)); await new Promise((r) => setTimeout(r, 100)); } }
-  return { url, password, work, api, auth, model, output: () => out, stop: async () => { p.kill(); await new Promise((r) => p.once('exit', r)); model.close(); rmSync(root, { recursive: true, force: true }); } };
+  writeFileSync(
+    join(dir('config', 'opencode'), 'opencode.json'),
+    JSON.stringify({
+      $schema: 'https://opencode.ai/config.json',
+      model: `${provider}/${main}`,
+      providers: {
+        [provider]: {
+          name: 'Fake',
+          package: '@opencode/ai/providers/openai-compatible',
+          settings: { baseURL: `http://127.0.0.1:${modelPort}/v1`, apiKey: 'none', transport: 'http' },
+          models: {
+            [main]: { name: 'Scripted' },
+            quick: {
+              name: 'Quick',
+              variants: [
+                { id: 'low', settings: { reasoningEffort: 'low' } },
+                { id: 'high', settings: { reasoningEffort: 'high' } },
+              ],
+            },
+          },
+        },
+      },
+      permissions: permissions ?? [
+        { action: '*', resource: '*', effect: 'allow' },
+        { action: 'shell', resource: 'npm *', effect: 'ask' },
+      ],
+      plugins: plugin ? [resolve(import.meta.dirname, '../opencode-plugin')] : [],
+      ...settings,
+    }),
+  );
+  const p = spawn('opencode', ['serve', '--hostname', '127.0.0.1', '--port', String(port), '--print-logs'], {
+    cwd: work,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  for (const s of [p.stdout, p.stderr])
+    s.on('data', (d) => {
+      out += d;
+      if (log) process.stderr.write(d);
+    });
+  const url = `http://127.0.0.1:${port}`;
+  const auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
+  const api = async (method, path, body) => {
+    const r = await fetch(url + path, {
+      method,
+      headers: { authorization: auth, ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body && JSON.stringify(body),
+    });
+    const t = await r.text();
+    if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${t.slice(0, 400)}`);
+    return t ? JSON.parse(t) : null;
+  };
+  for (let i = 0; ; i++) {
+    try {
+      await api('GET', '/api/info');
+      break;
+    } catch (e) {
+      if (i > 100 || p.exitCode !== null) throw new Error('OpenCode did not start:\n' + out.slice(-2000));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  return {
+    url,
+    password,
+    work,
+    api,
+    auth,
+    model,
+    output: () => out,
+    stop: async () => {
+      p.kill();
+      await new Promise((r) => p.once('exit', r));
+      model.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
 }

@@ -20,6 +20,7 @@ jobs:
         with: { node-version: 24, package-manager-cache: false }
       - run: npm ci --ignore-scripts
       - run: npm run check
+      - run: npm run format:check
       - run: npm run build
       - run: npm test
       - name: Build the image and open the demo in it

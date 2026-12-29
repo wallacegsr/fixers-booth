@@ -1,18 +1,47 @@
 // What is being shown right now. Backends write to it and browsers get copies.
 export type Status = 'idle' | 'working' | 'needs' | 'paused' | 'error' | 'done';
-export interface Field { key: string; label: string; hint: string; type: 'text' | 'number' | 'yesno' | 'one' | 'many'; required: boolean; free: boolean; options: { value: string; label: string; hint: string }[] }
-export interface Ask { id: string; kind: 'permission' | 'question' | 'elsewhere'; title: string; detail: string[];
+export interface Field {
+  key: string;
+  label: string;
+  hint: string;
+  type: 'text' | 'number' | 'yesno' | 'one' | 'many';
+  required: boolean;
+  free: boolean;
+  options: { value: string; label: string; hint: string }[];
+}
+export interface Ask {
+  id: string;
+  kind: 'permission' | 'question' | 'elsewhere';
+  title: string;
+  detail: string[];
   /** What changes in files, as patches. */
-  changes: { file: string; patch: string }[]; fields: Field[];
+  changes: { file: string; patch: string }[];
+  fields: Field[];
   /** Why this cannot be approved from here, for example because not all of it can be shown. Denying always works. */
   locked: string;
   /** When the agent stops waiting for an answer, if it said so. */
-  until: number }
+  until: number;
+}
 /** Where a job belongs: thinking on the street, building in the room, quick orders in the alley. */
-export type Place = 'street' | 'room' | 'alley'; export const PLACES: readonly Place[] = ['street', 'room', 'alley'];
+export type Place = 'street' | 'room' | 'alley';
+export const PLACES: readonly Place[] = ['street', 'room', 'alley'];
 export interface Job {
-  id: string; code: string; look: number; title: string; repo: string; branch: string; status: Status; now: string;
-  tokens: number; cached: number; started: number; updated: number; helpers: number; queued: number; ask: Ask | null; seen: boolean;
+  id: string;
+  code: string;
+  look: number;
+  title: string;
+  repo: string;
+  branch: string;
+  status: Status;
+  now: string;
+  tokens: number;
+  cached: number;
+  started: number;
+  updated: number;
+  helpers: number;
+  queued: number;
+  ask: Ask | null;
+  seen: boolean;
   /** How it last ended: succeeded, failed, interrupted, or empty while it runs. */
   end: string;
   /** When it last changed files, as far as this app has seen. */
@@ -22,55 +51,144 @@ export interface Job {
   model: string;
 }
 /** The model picked for a place, and one that can be picked. Prices are in dollars per million tokens, when known. */
-export interface Choice { provider: string; id: string; variant: string; name: string }
-export interface Model { provider: string; maker: string; id: string; name: string; variants: string[]; price: [number, number] | null }
+export interface Choice {
+  provider: string;
+  id: string;
+  variant: string;
+  name: string;
+}
+export interface Model {
+  provider: string;
+  maker: string;
+  id: string;
+  name: string;
+  variants: string[];
+  price: [number, number] | null;
+}
 /** "usual" is what OpenCode uses in each place when nothing was picked. */
-export interface Models { models: Model[]; usual: Record<Place, string> }
+export interface Models {
+  models: Model[];
+  usual: Record<Place, string>;
+}
 /** A folder in the workspace, and how it stands in Git. */
-export interface Project { name: string; git: boolean; branch: string; remote: string;
+export interface Project {
+  name: string;
+  git: boolean;
+  branch: string;
+  remote: string;
   /** Stands for the address, branch and commit of a push as they were when this was read. */
   aim: string;
   /** Where a push goes. Usually the same address, but a project can name another one. */
-  to: string; upstream: boolean; ahead: number; behind: number; changed: number; last: string; at: number; trouble: string }
+  to: string;
+  upstream: boolean;
+  ahead: number;
+  behind: number;
+  changed: number;
+  last: string;
+  at: number;
+  trouble: string;
+}
 /** The latest thing Git did in a project, or is doing. */
-export interface GitWork { repo: string; text: string; status: 'running' | 'done' | 'failed'; out: string; at: number }
+export interface GitWork {
+  repo: string;
+  text: string;
+  status: 'running' | 'done' | 'failed';
+  out: string;
+  at: number;
+}
 /** How much of a subscription is used, as its provider last said. */
-export interface Plan { id: string; name: string; meters: { label: string; percent: number; resets: number }[]; at: number }
+export interface Plan {
+  id: string;
+  name: string;
+  meters: { label: string; percent: number; resets: number }[];
+  at: number;
+}
 /** What each model used in OpenCode over some days. */
-export interface Spent { provider: string; model: string; steps: number; tokens: number; cached: number; cost: number }
+export interface Spent {
+  provider: string;
+  model: string;
+  steps: number;
+  tokens: number;
+  cached: number;
+  cost: number;
+}
 /** An earlier conversation with Hermes. "last" is when something was last said in it. */
-export interface Talk { id: string; title: string; last: number; current: boolean }
+export interface Talk {
+  id: string;
+  title: string;
+  last: number;
+  current: boolean;
+}
 /** What was said in one. "size" is roughly how many tokens Hermes reads again with each request in it, and "more" is set when the start is left out. */
-export interface TalkText { lines: Line[]; size: number; more: boolean }
-export interface FileChange { file: string; status: string; added: number; removed: number }
-export interface Hermes { status: Status; now: string; tokens: number; ask: Ask | null }
+export interface TalkText {
+  lines: Line[];
+  size: number;
+  more: boolean;
+}
+export interface FileChange {
+  file: string;
+  status: string;
+  added: number;
+  removed: number;
+}
+export interface Hermes {
+  status: Status;
+  now: string;
+  tokens: number;
+  ask: Ask | null;
+}
 export type LinkState = 'up' | 'down' | 'off';
-export interface Line { t: number; kind: 'you' | 'agent' | 'tool' | 'note' | 'error'; text: string;
+export interface Line {
+  t: number;
+  kind: 'you' | 'agent' | 'tool' | 'note' | 'error';
+  text: string;
   /** Set on steps whose output can be asked for. */
-  ref?: string }
-export interface Snapshot { name: string; demo: boolean;
+  ref?: string;
+}
+export interface Snapshot {
+  name: string;
+  demo: boolean;
   /** Where each agent's own web page shows a job, if there is one. For OpenCode the ID of the job goes at the end. */
-  pages: { opencode: string; hermes: string }; gauge: number; canPause: boolean; links: { opencode: LinkState; hermes: LinkState }; hermes: Hermes; jobs: Job[]; repos: string[];
-  projects: Project[]; git: GitWork[]; plans: Plan[];
+  pages: { opencode: string; hermes: string };
+  gauge: number;
+  canPause: boolean;
+  links: { opencode: LinkState; hermes: LinkState };
+  hermes: Hermes;
+  jobs: Job[];
+  repos: string[];
+  projects: Project[];
+  git: GitWork[];
+  plans: Plan[];
   /** The model for new jobs in each place, or null to leave it to OpenCode. */
   places: Record<Place, Choice | null>;
   /** Whether the plugin in OpenCode is new enough to pass on what ChatGPT and Copilot say about their limits. */
   canMeter: boolean;
   /** How Claude is connected in OpenCode, to say why it has no bar. Empty while that is not known. */
-  claude: '' | 'ready' | 'signin' | 'key' | 'none' }
+  claude: '' | 'ready' | 'signin' | 'key' | 'none';
+}
 
 /** Tokens told by their shape. Each can only hold letters, digits and a few signs, so none can swallow a command. */
 const TOKENS = [
-  /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{30,}/g, /\bnpm_[A-Za-z0-9]{30,}/g, /\bglpat-[A-Za-z0-9_-]{20,}/g, /\bhf_[A-Za-z0-9]{30,}/g,
+  /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bAIza[0-9A-Za-z_-]{30,}/g,
+  /\bnpm_[A-Za-z0-9]{30,}/g,
+  /\bglpat-[A-Za-z0-9_-]{20,}/g,
+  /\bhf_[A-Za-z0-9]{30,}/g,
 ];
 /** A signed web token. It is only looked for near the start of a word: trying again at every place in a long one takes minutes. */
 const JWT = /(?<![\w-])([\w-]{0,40}?)eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}/g;
 const PRIVATE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 /** What follows "password=", "token:" and the like. */
-const NAMED = /(?<=(?:password|passwd|passphrase|[_-]pass|secret|token|(?:api|access|private|secret)[_-]?key|authorization)["']?\s{0,20}[=:]\s{0,20}["']?)(?:Bearer\s+|Basic\s+)?[^\s"',;]{6,}/gi;
+const NAMED =
+  /(?<=(?:password|passwd|passphrase|[_-]pass|secret|token|(?:api|access|private|secret)[_-]?key|authorization)["']?\s{0,20}[=:]\s{0,20}["']?)(?:Bearer\s+|Basic\s+)?[^\s"',;]{6,}/gi;
 /** A sign-in inside an address: https://me:password@example.com */
 const LOGIN = /(:\/\/[^\s/:@]{1,100}:)[^\s/@]{3,200}(?=@)/g;
-const HIDDEN = '[hidden]'; const tokens = (s: string): string => TOKENS.reduce((t, r) => t.replace(r, HIDDEN), s).replace(JWT, `$1${HIDDEN}`);
+const HIDDEN = '[hidden]';
+const tokens = (s: string): string => TOKENS.reduce((t, r) => t.replace(r, HIDDEN), s).replace(JWT, `$1${HIDDEN}`);
 /** Shortens text, drops control characters and masks anything that looks like a credential. */
 export function clean(text: unknown, max = 2000): string {
   let s = typeof text === 'string' ? text : text == null ? '' : String(text);
@@ -85,53 +203,131 @@ export function clean(text: unknown, max = 2000): string {
  */
 export function exact(text: unknown, max: number): { text: string; whole: boolean } {
   const all = typeof text === 'string' ? text : text == null ? '' : String(text);
-  const s = all.slice(0, max * 2).replace(/[^\P{C}\n\t]|[^\P{Z} ]|\p{Default_Ignorable_Code_Point}|\u2800/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`);
+  const s = all
+    .slice(0, max * 2)
+    .replace(
+      /[^\P{C}\n\t]|[^\P{Z} ]|\p{Default_Ignorable_Code_Point}|\u2800/gu,
+      (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`,
+    );
   return { text: s.slice(0, max), whole: all.length <= max * 2 && s.length <= max };
 }
 
-const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[PX^_][^\u001b]*(?:\u001b\\)?|[@-Z\\-_])/g;
+const ANSI =
+  /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[PX^_][^\u001b]*(?:\u001b\\)?|[@-Z\\-_])/g;
 /** What a command printed, as it would look in a terminal: no colour codes, only the last state of progress bars, credentials masked, and a long middle left out. */
 export function printed(text: string, head = 4000, tail = 12_000): string {
   const all = text.length > 200_000 ? `${text.slice(0, 50_000)}\n${text.slice(-150_000)}` : text;
-  const s = clean(all.replace(ANSI, '').split('\n').map((l) => { let end = l.length; while (l[end - 1] === '\r') end--; const x = l.slice(0, end); return x.slice(x.lastIndexOf('\r') + 1); }).join('\n'), Infinity).trimEnd();
-  if (s.length <= head + tail) return s; const from = s.lastIndexOf('\n', head); const to = s.indexOf('\n', s.length - tail); const a = s.slice(0, from > 0 ? from : head); const b = to >= 0 ? s.slice(to + 1) : s.slice(-tail);
+  const s = clean(
+    all
+      .replace(ANSI, '')
+      .split('\n')
+      .map((l) => {
+        let end = l.length;
+        while (l[end - 1] === '\r') end--;
+        const x = l.slice(0, end);
+        return x.slice(x.lastIndexOf('\r') + 1);
+      })
+      .join('\n'),
+    Infinity,
+  ).trimEnd();
+  if (s.length <= head + tail) return s;
+  const from = s.lastIndexOf('\n', head);
+  const to = s.indexOf('\n', s.length - tail);
+  const a = s.slice(0, from > 0 ? from : head);
+  const b = to >= 0 ? s.slice(to + 1) : s.slice(-tail);
   return `${a}\n\n[ the middle is left out: ${Math.max(1, Math.round((text.length - a.length - b.length) / 1000))}k characters ]\n\n${b}`;
 }
 /** The changed lines of a patch, without the lines about file names. */
-export const hunks = (patch: string): string => { const at = patch.search(/^@@ /m); return at < 0 ? '' : clean(patch.slice(at), 60_000).trimEnd(); };
+export const hunks = (patch: string): string => {
+  const at = patch.search(/^@@ /m);
+  return at < 0 ? '' : clean(patch.slice(at), 60_000).trimEnd();
+};
 
 type Listener = (event: 'state' | 'line' | 'lines' | 'cards', data: string) => void;
 /** The most text shown of something to approve, and of what changes in files. */
-export const MOST_ASKED = 20_000; export const MOST_CHANGED = 100_000;
+export const MOST_ASKED = 20_000;
+export const MOST_CHANGED = 100_000;
 /** Answers and prompts can hold whole files, so they may be long. */
-export const LONG = 16_000; /** The longest prompt. A whole answer fits in it, so a plan can be handed on. */ export const PROMPT = 20_000; const MOST_TEXT = 400_000;
+export const LONG = 16_000;
+/** The longest prompt. A whole answer fits in it, so a plan can be handed on. */ export const PROMPT = 20_000;
+const MOST_TEXT = 400_000;
 
 export class Store {
-  state: Snapshot; cards = '{"saved":true,"cards":[]}'; #lines = new Map<string, Line[]>(); #listeners = new Set<Listener>(); #timer: NodeJS.Timeout | null = null; #last = '';
+  state: Snapshot;
+  cards = '{"saved":true,"cards":[]}';
+  #lines = new Map<string, Line[]>();
+  #listeners = new Set<Listener>();
+  #timer: NodeJS.Timeout | null = null;
+  #last = '';
   constructor(name: string, demo: boolean, gauge = 1_000_000) {
-    this.state = { name, demo, pages: { opencode: '', hermes: '' }, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [], projects: [], git: [], plans: [], places: { street: null, room: null, alley: null }, canMeter: false, claude: '' };
+    this.state = {
+      name,
+      demo,
+      pages: { opencode: '', hermes: '' },
+      gauge,
+      canPause: false,
+      links: { opencode: 'off', hermes: 'off' },
+      hermes: { status: 'idle', now: '', tokens: 0, ask: null },
+      jobs: [],
+      repos: [],
+      projects: [],
+      git: [],
+      plans: [],
+      places: { street: null, room: null, alley: null },
+      canMeter: false,
+      claude: '',
+    };
   }
   /** Call after any edit. Bursts are sent as one update, and identical states are not sent. */
   changed(): void {
     this.#timer ??= setTimeout(() => {
-      this.#timer = null; const s = JSON.stringify(this.state); if (s === this.#last) return;
-      this.#last = s; for (const fn of this.#listeners) fn('state', s);
+      this.#timer = null;
+      const s = JSON.stringify(this.state);
+      if (s === this.#last) return;
+      this.#last = s;
+      for (const fn of this.#listeners) fn('state', s);
     }, 120);
   }
-  setCards(json: string): void { this.cards = json; for (const fn of this.#listeners) fn('cards', json); }
+  setCards(json: string): void {
+    this.cards = json;
+    for (const fn of this.#listeners) fn('cards', json);
+  }
   /** News about one request to Hermes, for the board. "next" is set when it goes on as another request. */
   onRun: (ref: string, status: CardStatus, next: string) => void = () => {};
   line(id: string, kind: Line['kind'], text: string, t = Date.now(), ref = ''): void {
-    const body = clean(text, kind === 'agent' || kind === 'you' ? LONG : 2000).trim(); if (!body) return;
-    const list = this.#lines.get(id) ?? []; const line: Line = { t, kind, text: body, ...(ref ? { ref } : {}) }; list.push(line); while (list.length > 80 || (list.length > 1 && list.reduce((n, l) => n + l.text.length, 0) > MOST_TEXT)) list.shift();
-    this.#lines.set(id, list); const data = JSON.stringify({ id, line }); for (const fn of this.#listeners) fn('line', data);
+    const body = clean(text, kind === 'agent' || kind === 'you' ? LONG : 2000).trim();
+    if (!body) return;
+    const list = this.#lines.get(id) ?? [];
+    const line: Line = { t, kind, text: body, ...(ref ? { ref } : {}) };
+    list.push(line);
+    while (list.length > 80 || (list.length > 1 && list.reduce((n, l) => n + l.text.length, 0) > MOST_TEXT))
+      list.shift();
+    this.#lines.set(id, list);
+    const data = JSON.stringify({ id, line });
+    for (const fn of this.#listeners) fn('line', data);
   }
-  lines(id: string): Line[] { return this.#lines.get(id) ?? []; }
+  lines(id: string): Line[] {
+    return this.#lines.get(id) ?? [];
+  }
   /** Shows something else from now on and says why, on every open page. */
-  restart(id: string, why: string, before: Line[] = []): void { const lines: Line[] = [...before.slice(-79), { t: Date.now(), kind: 'note', text: why }]; this.#lines.set(id, lines); const data = JSON.stringify({ id, lines }); for (const l of this.#listeners) l('lines', data); }
-  setLines(id: string, lines: Line[]): void { this.#lines.set(id, lines.filter((l) => l.text.trim()).slice(-80)); }
-  forget(id: string): void { this.#lines.delete(id); }
-  subscribe(fn: Listener): () => void { this.#listeners.add(fn); return () => { this.#listeners.delete(fn); }; }
+  restart(id: string, why: string, before: Line[] = []): void {
+    const lines: Line[] = [...before.slice(-79), { t: Date.now(), kind: 'note', text: why }];
+    this.#lines.set(id, lines);
+    const data = JSON.stringify({ id, lines });
+    for (const l of this.#listeners) l('lines', data);
+  }
+  setLines(id: string, lines: Line[]): void {
+    this.#lines.set(id, lines.filter((l) => l.text.trim()).slice(-80));
+  }
+  forget(id: string): void {
+    this.#lines.delete(id);
+  }
+  subscribe(fn: Listener): () => void {
+    this.#listeners.add(fn);
+    return () => {
+      this.#listeners.delete(fn);
+    };
+  }
 }
 
 /** Something the person asked for that cannot be done. The message is shown to them. */
@@ -148,7 +344,11 @@ export type Action =
   | { type: 'reply'; id: string; ask: string; answer: Record<string, string | number | boolean | string[]> }
   | { type: 'say'; id: string; text: string; when: 'now' | 'next' }
   | { type: 'start'; repo: string; text: string; place: Place };
-export type PlaceAction = { type: 'place'; place: Place; model: { provider: string; id: string; variant: string } | null };
+export type PlaceAction = {
+  type: 'place';
+  place: Place;
+  model: { provider: string; id: string; variant: string } | null;
+};
 
 export type Agent = 'hermes' | 'opencode';
 export type Lane = 'todo' | Agent | 'done';
@@ -156,12 +356,23 @@ export type CardStatus = '' | 'queued' | 'working' | 'needs' | 'paused' | 'error
 export type BoardAction =
   | { type: 'card-add'; text: string; repo: string; to: Lane; place: Place | '' }
   | { type: 'card-edit'; card: string; text: string; repo: string; place: Place | '' }
-  | { type: 'card-move'; card: string; to: Lane; before: string; repo: string; place: Place | ''; stop: boolean; again: boolean }
+  | {
+      type: 'card-move';
+      card: string;
+      to: Lane;
+      before: string;
+      repo: string;
+      place: Place | '';
+      stop: boolean;
+      again: boolean;
+    }
   | { type: 'card-remove'; card: string }
   | { type: 'cards-clear' };
 
 export interface Backend {
-  start(): void; stop(): void; history(id: string): Promise<void>;
+  start(): void;
+  stop(): void;
+  history(id: string): Promise<void>;
   /** Returns the ID of the work it started, if any. */
   act(action: Action): Promise<string | void>;
   /** What one step printed or changed. */

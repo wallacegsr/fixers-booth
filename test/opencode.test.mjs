@@ -10,157 +10,659 @@ import { sleep, startBridge, until } from './bridge.mjs';
 
 const missing = spawnSync('opencode', ['--version']).status !== 0 && 'OpenCode is not installed here';
 describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
-let rig; let booth; const env = () => ({ OPENCODE_URL: rig.url, OPENCODE_PASSWORD: rig.password, BOOTH_WORKSPACE: rig.work });
-before(async () => { rig = await openCodeRig(); booth = await startBridge(env()); await booth.login(); await booth.watch(); await until(() => booth.state.links.opencode === 'up', 'OpenCode'); });
-after(async () => { await booth?.stop(); await rig?.stop(); });
-const start = (text, repo = 'demo-shop') => booth.act({ type: 'start', repo, text }); const calls = (rest) => rig.model.calls.filter((c) => c.rest === rest).length;
+  let rig;
+  let booth;
+  const env = () => ({ OPENCODE_URL: rig.url, OPENCODE_PASSWORD: rig.password, BOOTH_WORKSPACE: rig.work });
+  before(async () => {
+    rig = await openCodeRig();
+    booth = await startBridge(env());
+    await booth.login();
+    await booth.watch();
+    await until(() => booth.state.links.opencode === 'up', 'OpenCode');
+  });
+  after(async () => {
+    await booth?.stop();
+    await rig?.stop();
+  });
+  const start = (text, repo = 'demo-shop') => booth.act({ type: 'start', repo, text });
+  const calls = (rest) => rig.model.calls.filter((c) => c.rest === rest).length;
 
-test('lists the projects and sees the hold plugin', () => { assert.deepEqual(booth.state.repos, ['demo-api', 'demo-shop']); assert.equal(booth.state.canPause, true); assert.match(booth.output(), /OpenCode is connected\./); });
+  test('lists the projects and sees the hold plugin', () => {
+    assert.deepEqual(booth.state.repos, ['demo-api', 'demo-shop']);
+    assert.equal(booth.state.canPause, true);
+    assert.match(booth.output(), /OpenCode is connected\./);
+  });
 
-test('a job runs, finishes and costs exactly one model call', async () => {
-  await start('say hello there'); const j = await booth.is('say hello there', 'done'); assert.equal(j.repo, 'demo-shop'); assert.equal(j.branch, 'main'); assert.ok(j.tokens > 0);
-  assert.deepEqual((await booth.lines(j.id)).map((l) => [l.kind, l.text]), [['you', 'say hello there'], ['agent', 'hello there']]);
-  await sleep(500); assert.equal(rig.model.calls.length, 1, 'watching a job must not call the model, and a titled job must not ask for a title');
-  await booth.act({ type: 'seen', id: j.id }); await booth.is('say hello there', 'idle');
-});
+  test('a job runs, finishes and costs exactly one model call', async () => {
+    await start('say hello there');
+    const j = await booth.is('say hello there', 'done');
+    assert.equal(j.repo, 'demo-shop');
+    assert.equal(j.branch, 'main');
+    assert.ok(j.tokens > 0);
+    assert.deepEqual(
+      (await booth.lines(j.id)).map((l) => [l.kind, l.text]),
+      [
+        ['you', 'say hello there'],
+        ['agent', 'hello there'],
+      ],
+    );
+    await sleep(500);
+    assert.equal(
+      rig.model.calls.length,
+      1,
+      'watching a job must not call the model, and a titled job must not ask for a title',
+    );
+    await booth.act({ type: 'seen', id: j.id });
+    await booth.is('say hello there', 'idle');
+  });
 
-test('pause stops all model calls, resume finishes the job', async () => {
-  await start('loop 5'); const j = await until(() => booth.job('loop 5')?.now.startsWith('Running') && booth.job('loop 5'), 'the first step'); await booth.act({ type: 'pause', id: j.id }); await booth.is('loop 5', 'paused');
-  await until(() => booth.job('loop 5').now === 'On hold before its next step', 'the hold'); const n = rig.model.calls.length; await sleep(1500); assert.equal(rig.model.calls.length, n);
-  await booth.act({ type: 'resume', id: j.id }); await booth.is('loop 5', 'done'); assert.equal(calls('5'), 6);
-});
+  test('pause stops all model calls, resume finishes the job', async () => {
+    await start('loop 5');
+    const j = await until(
+      () => booth.job('loop 5')?.now.startsWith('Running') && booth.job('loop 5'),
+      'the first step',
+    );
+    await booth.act({ type: 'pause', id: j.id });
+    await booth.is('loop 5', 'paused');
+    await until(() => booth.job('loop 5').now === 'On hold before its next step', 'the hold');
+    const n = rig.model.calls.length;
+    await sleep(1500);
+    assert.equal(rig.model.calls.length, n);
+    await booth.act({ type: 'resume', id: j.id });
+    await booth.is('loop 5', 'done');
+    assert.equal(calls('5'), 6);
+  });
 
-test('a paused job survives a restart of the bridge', async () => {
-  await start('loop 4'); const j = await until(() => booth.job('loop 4')?.now.startsWith('Running') && booth.job('loop 4'), 'the first step'); await booth.act({ type: 'pause', id: j.id }); await until(() => booth.job('loop 4').now === 'On hold before its next step', 'the hold');
-  const code = j.code; await booth.stop(); booth = await startBridge(env()); await booth.login(); await booth.watch(); const again = await booth.is('loop 4', 'paused'); assert.equal(again.code, code, 'keeps its name');
-  assert.equal((await booth.lines(j.id))[0].text, 'loop 4', 'history is read back'); await booth.act({ type: 'stop', id: j.id }); await booth.is('loop 4', 'idle'); const n = rig.model.calls.length; await sleep(700); assert.equal(rig.model.calls.length, n, 'stopping a held job must not let it run on');
-});
+  test('a paused job survives a restart of the bridge', async () => {
+    await start('loop 4');
+    const j = await until(
+      () => booth.job('loop 4')?.now.startsWith('Running') && booth.job('loop 4'),
+      'the first step',
+    );
+    await booth.act({ type: 'pause', id: j.id });
+    await until(() => booth.job('loop 4').now === 'On hold before its next step', 'the hold');
+    const code = j.code;
+    await booth.stop();
+    booth = await startBridge(env());
+    await booth.login();
+    await booth.watch();
+    const again = await booth.is('loop 4', 'paused');
+    assert.equal(again.code, code, 'keeps its name');
+    assert.equal((await booth.lines(j.id))[0].text, 'loop 4', 'history is read back');
+    await booth.act({ type: 'stop', id: j.id });
+    await booth.is('loop 4', 'idle');
+    const n = rig.model.calls.length;
+    await sleep(700);
+    assert.equal(rig.model.calls.length, n, 'stopping a held job must not let it run on');
+  });
 
-test('approve and deny', async () => {
-  await start('run npm --version'); let j = await booth.is('run npm --version', 'needs'); assert.equal(j.ask.title, 'Wants to run a command'); assert.match(j.ask.detail.join(), /npm --version/);
-  await booth.act({ type: 'approve', id: j.id, ask: j.ask.id }); await booth.is('run npm --version', 'done'); await assert.rejects(booth.act({ type: 'approve', id: j.id, ask: j.ask.id }), /already been answered/);
-  await start('run npm root'); j = await booth.is('run npm root', 'needs'); await booth.act({ type: 'deny', id: j.id, ask: j.ask.id }); await booth.is('run npm root', 'idle'); assert.equal(calls('npm root'), 1);
-  await start('run npm prefix'); j = await booth.is('run npm prefix', 'needs'); await booth.act({ type: 'deny', id: j.id, ask: j.ask.id, why: 'Use pnpm here' }); await booth.is('run npm prefix', 'done'); assert.equal(calls('npm prefix'), 2, 'a reason lets it carry on');
-});
+  test('approve and deny', async () => {
+    await start('run npm --version');
+    let j = await booth.is('run npm --version', 'needs');
+    assert.equal(j.ask.title, 'Wants to run a command');
+    assert.match(j.ask.detail.join(), /npm --version/);
+    await booth.act({ type: 'approve', id: j.id, ask: j.ask.id });
+    await booth.is('run npm --version', 'done');
+    await assert.rejects(booth.act({ type: 'approve', id: j.id, ask: j.ask.id }), /already been answered/);
+    await start('run npm root');
+    j = await booth.is('run npm root', 'needs');
+    await booth.act({ type: 'deny', id: j.id, ask: j.ask.id });
+    await booth.is('run npm root', 'idle');
+    assert.equal(calls('npm root'), 1);
+    await start('run npm prefix');
+    j = await booth.is('run npm prefix', 'needs');
+    await booth.act({ type: 'deny', id: j.id, ask: j.ask.id, why: 'Use pnpm here' });
+    await booth.is('run npm prefix', 'done');
+    assert.equal(calls('npm prefix'), 2, 'a reason lets it carry on');
+  });
 
-test('you see all of what you approve, also after a restart of the bridge', async () => {
-  const text = `run npm --version && echo ${'harmless '.repeat(200)}; echo hidden-end | cat`; const mine = () => booth.state.jobs.find((x) => x.title.startsWith('run npm --version && echo')); await start(text); let j = await until(() => mine()?.status === 'needs' && mine(), 'the question');
-  assert.equal(j.ask.detail[0], text.slice(4), 'the whole line, not only the parts OpenCode asks about'); assert.equal(j.ask.locked, ''); await booth.stop(); booth = await startBridge(env()); await booth.login(); await booth.watch(); j = await until(() => mine()?.status === 'needs' && mine(), 'the question again'); assert.equal(j.ask.detail[0], text.slice(4));
-  await booth.act({ type: 'deny', id: j.id, ask: j.ask.id }); await until(() => mine().status === 'idle', 'the end');
-  const long = `run npm --version; echo ${'x'.repeat(19_800)}`; await start(long); const big = () => booth.state.jobs.find((x) => x.title.startsWith('run npm --version; echo x')); j = await until(() => big()?.status === 'needs' && big(), 'the long one'); assert.match(j.ask.detail[0], /x{200}/);
-  await booth.act({ type: 'deny', id: j.id, ask: j.ask.id }); await until(() => big().status === 'idle', 'the end');
-});
+  test('you see all of what you approve, also after a restart of the bridge', async () => {
+    const text = `run npm --version && echo ${'harmless '.repeat(200)}; echo hidden-end | cat`;
+    const mine = () => booth.state.jobs.find((x) => x.title.startsWith('run npm --version && echo'));
+    await start(text);
+    let j = await until(() => mine()?.status === 'needs' && mine(), 'the question');
+    assert.equal(j.ask.detail[0], text.slice(4), 'the whole line, not only the parts OpenCode asks about');
+    assert.equal(j.ask.locked, '');
+    await booth.stop();
+    booth = await startBridge(env());
+    await booth.login();
+    await booth.watch();
+    j = await until(() => mine()?.status === 'needs' && mine(), 'the question again');
+    assert.equal(j.ask.detail[0], text.slice(4));
+    await booth.act({ type: 'deny', id: j.id, ask: j.ask.id });
+    await until(() => mine().status === 'idle', 'the end');
+    const long = `run npm --version; echo ${'x'.repeat(19_800)}`;
+    await start(long);
+    const big = () => booth.state.jobs.find((x) => x.title.startsWith('run npm --version; echo x'));
+    j = await until(() => big()?.status === 'needs' && big(), 'the long one');
+    assert.match(j.ask.detail[0], /x{200}/);
+    await booth.act({ type: 'deny', id: j.id, ask: j.ask.id });
+    await until(() => big().status === 'idle', 'the end');
+  });
 
-test('a change to a file is shown before you approve it', async () => {
-  const other = await openCodeRig({ permissions: [{ action: '*', resource: '*', effect: 'allow' }, { action: 'edit', resource: '*', effect: 'ask' }] }); const b = await startBridge({ OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work });
-  try {
-    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); await b.act({ type: 'start', repo: 'demo-shop', text: 'swap demo-shop other-name' }); const j = await b.is('swap demo-shop other-name', 'needs');
-    assert.equal(j.ask.title, 'Wants to change files'); assert.deepEqual(j.ask.detail, []); assert.equal(j.now, 'Wants to change files: README.md'); assert.deepEqual(j.ask.changes, [{ file: 'README.md', patch: '@@ -1,1 +1,1 @@\n-# demo-shop\n+# other-name' }]); await b.act({ type: 'approve', id: j.id, ask: j.ask.id }); await b.is('swap demo-shop other-name', 'done');
-    const file = join(other.work, 'demo-shop/long.txt'); const asked = async (title) => until(() => b.state.jobs.find((x) => x.title.startsWith(title) && x.ask), title); for (const [size, locked] of [[30_000, false], [120_000, true]]) {
-      writeFileSync(file, `${'a'.repeat(size)}\nhook${size}\n`); await b.act({ type: 'start', repo: 'demo-shop', text: `swap hook${size} HIDDEN long.txt` }); const k = await asked(`swap hook${size}`); assert.equal(!!k.ask.locked, locked); assert.equal(k.ask.changes[0].patch.includes('+HIDDEN'), !locked); if (locked) await assert.rejects(b.act({ type: 'approve', id: k.id, ask: k.ask.id }), /409 This is too long to show here in full/); await b.act({ type: 'deny', id: k.id, ask: k.ask.id });
+  test('a change to a file is shown before you approve it', async () => {
+    const other = await openCodeRig({
+      permissions: [
+        { action: '*', resource: '*', effect: 'allow' },
+        { action: 'edit', resource: '*', effect: 'ask' },
+      ],
+    });
+    const b = await startBridge({
+      OPENCODE_URL: other.url,
+      OPENCODE_PASSWORD: other.password,
+      BOOTH_WORKSPACE: other.work,
+    });
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      await b.act({ type: 'start', repo: 'demo-shop', text: 'swap demo-shop other-name' });
+      const j = await b.is('swap demo-shop other-name', 'needs');
+      assert.equal(j.ask.title, 'Wants to change files');
+      assert.deepEqual(j.ask.detail, []);
+      assert.equal(j.now, 'Wants to change files: README.md');
+      assert.deepEqual(j.ask.changes, [{ file: 'README.md', patch: '@@ -1,1 +1,1 @@\n-# demo-shop\n+# other-name' }]);
+      await b.act({ type: 'approve', id: j.id, ask: j.ask.id });
+      await b.is('swap demo-shop other-name', 'done');
+      const file = join(other.work, 'demo-shop/long.txt');
+      const asked = async (title) => until(() => b.state.jobs.find((x) => x.title.startsWith(title) && x.ask), title);
+      for (const [size, locked] of [
+        [30_000, false],
+        [120_000, true],
+      ]) {
+        writeFileSync(file, `${'a'.repeat(size)}\nhook${size}\n`);
+        await b.act({ type: 'start', repo: 'demo-shop', text: `swap hook${size} HIDDEN long.txt` });
+        const k = await asked(`swap hook${size}`);
+        assert.equal(!!k.ask.locked, locked);
+        assert.equal(k.ask.changes[0].patch.includes('+HIDDEN'), !locked);
+        if (locked)
+          await assert.rejects(
+            b.act({ type: 'approve', id: k.id, ask: k.ask.id }),
+            /409 This is too long to show here in full/,
+          );
+        await b.act({ type: 'deny', id: k.id, ask: k.ask.id });
+      }
+      await b.act({ type: 'start', repo: 'demo-shop', text: 'swap missing x long.txt' });
+      assert.match((await asked('swap missing')).ask.detail[1], /does not say what would change/);
+    } finally {
+      await b.stop();
+      await other.stop();
     }
-    await b.act({ type: 'start', repo: 'demo-shop', text: 'swap missing x long.txt' }); assert.match((await asked('swap missing')).ask.detail[1], /does not say what would change/);
-  } finally { await b.stop(); await other.stop(); }
-});
+  });
 
-test('a tool shows what it was given, and a part of a program cannot be approved', async () => {
-  const other = await openCodeRig({ permissions: [{ action: '*', resource: '*', effect: 'allow' }, { action: 'shell', resource: 'npm *', effect: 'ask' }, { action: 'x_delete_repo', resource: '*', effect: 'ask' }], settings: { experimental: { full_codemode: true }, mcp: { servers: { x: { type: 'local', command: [process.execPath, join(import.meta.dirname, 'fake-mcp.mjs')], codemode: false } } } } }); const b = await startBridge({ OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work });
-  try {
-    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); const asked = async (title) => until(() => b.state.jobs.find((x) => x.title.startsWith(title) && x.ask), title);
-    await b.act({ type: 'start', repo: 'demo-shop', text: 'tool x_delete_repo {"name":"production"}' }); let j = await asked('tool x_delete_repo'); assert.equal(j.ask.title, 'Wants to use x delete repo'); assert.deepEqual(j.ask.detail, ['{\n  "name": "production"\n}']); assert.equal(j.ask.locked, ''); await b.act({ type: 'stop', id: j.id });
-    await b.act({ type: 'start', repo: 'demo-shop', text: 'tool execute ' + JSON.stringify({ code: "return await tools.shell({ command: 'export PATH=./tools:$PATH; npm --version' })" }) }); j = await asked('tool execute'); assert.match(j.ask.locked, /only a part of what will run/); await assert.rejects(b.act({ type: 'approve', id: j.id, ask: j.ask.id }), /409/); await b.act({ type: 'stop', id: j.id });
-    await b.act({ type: 'start', repo: 'demo-shop', text: 'tool shell {"command":"npm --version","workdir":".git"}' }); j = await asked('tool shell'); assert.deepEqual([j.ask.detail, j.ask.locked], [['npm --version', 'In the folder .git'], '']);
-  } finally { await b.stop(); await other.stop(); }
-});
+  test('a tool shows what it was given, and a part of a program cannot be approved', async () => {
+    const other = await openCodeRig({
+      permissions: [
+        { action: '*', resource: '*', effect: 'allow' },
+        { action: 'shell', resource: 'npm *', effect: 'ask' },
+        { action: 'x_delete_repo', resource: '*', effect: 'ask' },
+      ],
+      settings: {
+        experimental: { full_codemode: true },
+        mcp: {
+          servers: {
+            x: {
+              type: 'local',
+              command: [process.execPath, join(import.meta.dirname, 'fake-mcp.mjs')],
+              codemode: false,
+            },
+          },
+        },
+      },
+    });
+    const b = await startBridge({
+      OPENCODE_URL: other.url,
+      OPENCODE_PASSWORD: other.password,
+      BOOTH_WORKSPACE: other.work,
+    });
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      const asked = async (title) => until(() => b.state.jobs.find((x) => x.title.startsWith(title) && x.ask), title);
+      await b.act({ type: 'start', repo: 'demo-shop', text: 'tool x_delete_repo {"name":"production"}' });
+      let j = await asked('tool x_delete_repo');
+      assert.equal(j.ask.title, 'Wants to use x delete repo');
+      assert.deepEqual(j.ask.detail, ['{\n  "name": "production"\n}']);
+      assert.equal(j.ask.locked, '');
+      await b.act({ type: 'stop', id: j.id });
+      await b.act({
+        type: 'start',
+        repo: 'demo-shop',
+        text:
+          'tool execute ' +
+          JSON.stringify({ code: "return await tools.shell({ command: 'export PATH=./tools:$PATH; npm --version' })" }),
+      });
+      j = await asked('tool execute');
+      assert.match(j.ask.locked, /only a part of what will run/);
+      await assert.rejects(b.act({ type: 'approve', id: j.id, ask: j.ask.id }), /409/);
+      await b.act({ type: 'stop', id: j.id });
+      await b.act({
+        type: 'start',
+        repo: 'demo-shop',
+        text: 'tool shell {"command":"npm --version","workdir":".git"}',
+      });
+      j = await asked('tool shell');
+      assert.deepEqual([j.ask.detail, j.ask.locked], [['npm --version', 'In the folder .git'], '']);
+    } finally {
+      await b.stop();
+      await other.stop();
+    }
+  });
 
-test('the command you see is the one that waits, also when a provider reuses the names of its steps', async () => {
-  const other = await openCodeRig({ same: 'functions.shell:0' }); const about = { OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work }; let b = await startBridge(about);
-  try {
-    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); await b.act({ type: 'start', repo: 'demo-shop', text: 'run ls README.md' }); const { id } = await b.is('run ls README.md', 'done'); await b.act({ type: 'say', id, text: 'run npm --version && touch OTHER', when: 'next' });
-    const shown = async () => { const j = await until(() => b.state.jobs.find((x) => x.id === id && x.ask), 'the question'); assert.deepEqual([j.ask.detail, j.ask.locked], [['npm --version && touch OTHER'], '']); }; await shown(); await b.stop(); b = await startBridge(about); await b.login(); await b.watch(); await shown(); await b.act({ type: 'stop', id });
-  } finally { await b.stop(); await other.stop(); }
-});
+  test('the command you see is the one that waits, also when a provider reuses the names of its steps', async () => {
+    const other = await openCodeRig({ same: 'functions.shell:0' });
+    const about = { OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work };
+    let b = await startBridge(about);
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      await b.act({ type: 'start', repo: 'demo-shop', text: 'run ls README.md' });
+      const { id } = await b.is('run ls README.md', 'done');
+      await b.act({ type: 'say', id, text: 'run npm --version && touch OTHER', when: 'next' });
+      const shown = async () => {
+        const j = await until(() => b.state.jobs.find((x) => x.id === id && x.ask), 'the question');
+        assert.deepEqual([j.ask.detail, j.ask.locked], [['npm --version && touch OTHER'], '']);
+      };
+      await shown();
+      await b.stop();
+      b = await startBridge(about);
+      await b.login();
+      await b.watch();
+      await shown();
+      await b.act({ type: 'stop', id });
+    } finally {
+      await b.stop();
+      await other.stop();
+    }
+  });
 
-test('a patch says which files it moves or replaces', async () => {
-  const other = await openCodeRig({ main: 'gpt-5-rig', permissions: [{ action: '*', resource: '*', effect: 'allow' }, { action: 'edit', resource: '*', effect: 'ask' }] }); const b = await startBridge({ OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work });
-  try {
-    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); for (const f of ['notes.txt', 'config.txt']) writeFileSync(join(other.work, 'demo-shop', f), 'one\ntwo\n');
-    const asked = async (...lines) => { await b.act({ type: 'start', repo: 'demo-shop', text: 'tool patch ' + JSON.stringify({ patchText: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') }) }); const j = await until(() => b.state.jobs.find((x) => x.ask), 'the question'); await b.act({ type: 'stop', id: j.id }); await until(() => !b.state.jobs.some((x) => x.ask), 'the stop'); return j.ask; };
-    let ask = await asked('*** Update File: notes.txt', '*** Move to: config.txt', '@@', '-one', '+ONE'); assert.deepEqual(ask.detail, ['notes.txt is moved away. A file that already has the new name is replaced.']); assert.equal(ask.changes[0].file, 'config.txt'); assert.match(ask.changes[0].patch, /-one\n\+ONE/);
-    ask = await asked('*** Add File: notes.txt', '+new'); assert.deepEqual([ask.detail, ask.changes[0].file], [[], 'notes.txt (new, or replaced as a whole)']);
-  } finally { await b.stop(); await other.stop(); }
-});
+  test('a patch says which files it moves or replaces', async () => {
+    const other = await openCodeRig({
+      main: 'gpt-5-rig',
+      permissions: [
+        { action: '*', resource: '*', effect: 'allow' },
+        { action: 'edit', resource: '*', effect: 'ask' },
+      ],
+    });
+    const b = await startBridge({
+      OPENCODE_URL: other.url,
+      OPENCODE_PASSWORD: other.password,
+      BOOTH_WORKSPACE: other.work,
+    });
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      for (const f of ['notes.txt', 'config.txt']) writeFileSync(join(other.work, 'demo-shop', f), 'one\ntwo\n');
+      const asked = async (...lines) => {
+        await b.act({
+          type: 'start',
+          repo: 'demo-shop',
+          text:
+            'tool patch ' + JSON.stringify({ patchText: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') }),
+        });
+        const j = await until(() => b.state.jobs.find((x) => x.ask), 'the question');
+        await b.act({ type: 'stop', id: j.id });
+        await until(() => !b.state.jobs.some((x) => x.ask), 'the stop');
+        return j.ask;
+      };
+      let ask = await asked('*** Update File: notes.txt', '*** Move to: config.txt', '@@', '-one', '+ONE');
+      assert.deepEqual(ask.detail, ['notes.txt is moved away. A file that already has the new name is replaced.']);
+      assert.equal(ask.changes[0].file, 'config.txt');
+      assert.match(ask.changes[0].patch, /-one\n\+ONE/);
+      ask = await asked('*** Add File: notes.txt', '+new');
+      assert.deepEqual([ask.detail, ask.changes[0].file], [[], 'notes.txt (new, or replaced as a whole)']);
+    } finally {
+      await b.stop();
+      await other.stop();
+    }
+  });
 
-test('a question is found even when the live updates have gone silent', async () => {
-  const live = new Set(); let silent = false; const to = new URL(rig.url); const relay = createServer((q, s) => { const r = request({ host: to.hostname, port: to.port, path: q.url, method: q.method, headers: q.headers }, (a) => { s.writeHead(a.statusCode, a.headers); if (!q.url.startsWith('/api/event')) return a.pipe(s); live.add(s); s.flushHeaders(); a.on('data', (d) => { if (!silent) s.write(d); }); return a.on('end', () => s.end()); }); r.on('error', () => s.destroy()); s.on('close', () => { live.delete(s); r.destroy(); }); q.pipe(r); });
-  const b = await startBridge({ ...env(), OPENCODE_URL: `http://127.0.0.1:${await new Promise((r) => relay.listen(0, '127.0.0.1', () => r(relay.address().port)))}`, BOOTH_CHECK_SECONDS: '1' });
-  try {
-    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); await b.act({ type: 'start', repo: 'demo-shop', text: 'loop 6' }); const j = await until(() => b.job('loop 6')?.now.includes('step 1') && b.job('loop 6'), 'the first step');
-    silent = true; await rig.api('POST', `/api/session/${j.id}/prompt`, { text: 'run npm --version', delivery: 'steer' }); assert.deepEqual((await b.is('loop 6', 'needs')).ask.detail, ['npm --version']); await b.act({ type: 'stop', id: j.id });
-  } finally { await b.stop(); relay.closeAllConnections(); relay.close(); }
-});
+  test('a question is found even when the live updates have gone silent', async () => {
+    const live = new Set();
+    let silent = false;
+    const to = new URL(rig.url);
+    const relay = createServer((q, s) => {
+      const r = request(
+        { host: to.hostname, port: to.port, path: q.url, method: q.method, headers: q.headers },
+        (a) => {
+          s.writeHead(a.statusCode, a.headers);
+          if (!q.url.startsWith('/api/event')) return a.pipe(s);
+          live.add(s);
+          s.flushHeaders();
+          a.on('data', (d) => {
+            if (!silent) s.write(d);
+          });
+          return a.on('end', () => s.end());
+        },
+      );
+      r.on('error', () => s.destroy());
+      s.on('close', () => {
+        live.delete(s);
+        r.destroy();
+      });
+      q.pipe(r);
+    });
+    const b = await startBridge({
+      ...env(),
+      OPENCODE_URL: `http://127.0.0.1:${await new Promise((r) => relay.listen(0, '127.0.0.1', () => r(relay.address().port)))}`,
+      BOOTH_CHECK_SECONDS: '1',
+    });
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      await b.act({ type: 'start', repo: 'demo-shop', text: 'loop 6' });
+      const j = await until(() => b.job('loop 6')?.now.includes('step 1') && b.job('loop 6'), 'the first step');
+      silent = true;
+      await rig.api('POST', `/api/session/${j.id}/prompt`, { text: 'run npm --version', delivery: 'steer' });
+      assert.deepEqual((await b.is('loop 6', 'needs')).ask.detail, ['npm --version']);
+      await b.act({ type: 'stop', id: j.id });
+    } finally {
+      await b.stop();
+      relay.closeAllConnections();
+      relay.close();
+    }
+  });
 
-test('answers a question', async () => {
-  await start('ask Which way?'); const j = await booth.is('ask Which way?', 'needs'); assert.equal(j.ask.kind, 'question'); assert.equal(j.ask.title, 'Which way?'); const f = j.ask.fields[0]; assert.deepEqual(f.options.map((o) => o.label), ['Left', 'Right']);
-  await booth.act({ type: 'reply', id: j.id, ask: j.ask.id, answer: { [f.key]: f.type === 'many' ? [f.options[1].value] : f.options[1].value } }); await booth.is('ask Which way?', 'done');
-});
+  test('answers a question', async () => {
+    await start('ask Which way?');
+    const j = await booth.is('ask Which way?', 'needs');
+    assert.equal(j.ask.kind, 'question');
+    assert.equal(j.ask.title, 'Which way?');
+    const f = j.ask.fields[0];
+    assert.deepEqual(
+      f.options.map((o) => o.label),
+      ['Left', 'Right'],
+    );
+    await booth.act({
+      type: 'reply',
+      id: j.id,
+      ask: j.ask.id,
+      answer: { [f.key]: f.type === 'many' ? [f.options[1].value] : f.options[1].value },
+    });
+    await booth.is('ask Which way?', 'done');
+  });
 
-test('extra instructions go in now or afterwards', async () => {
-  await start('loop 3'); const j = await until(() => booth.job('loop 3')?.now.startsWith('Running') && booth.job('loop 3'), 'the first step'); await booth.act({ type: 'say', id: j.id, text: 'say after that', when: 'next' }); await until(() => booth.job('loop 3').queued === 1, 'the waiting message');
-  await booth.is('loop 3', 'done'); const lines = await until(async () => { const l = await booth.lines(j.id); return l.some((x) => x.text === 'after that') && l; }, 'the second answer'); assert.ok(lines.findIndex((l) => l.text === 'Finished.') < lines.findIndex((l) => l.text === 'say after that')); assert.equal(booth.job('loop 3').queued, 0);
-});
+  test('extra instructions go in now or afterwards', async () => {
+    await start('loop 3');
+    const j = await until(
+      () => booth.job('loop 3')?.now.startsWith('Running') && booth.job('loop 3'),
+      'the first step',
+    );
+    await booth.act({ type: 'say', id: j.id, text: 'say after that', when: 'next' });
+    await until(() => booth.job('loop 3').queued === 1, 'the waiting message');
+    await booth.is('loop 3', 'done');
+    const lines = await until(async () => {
+      const l = await booth.lines(j.id);
+      return l.some((x) => x.text === 'after that') && l;
+    }, 'the second answer');
+    assert.ok(lines.findIndex((l) => l.text === 'Finished.') < lines.findIndex((l) => l.text === 'say after that'));
+    assert.equal(booth.job('loop 3').queued, 0);
+  });
 
-test('a helper counts towards its job and is paused with it', async () => {
-  await start('delegate loop 6'); const j = await until(() => booth.job('delegate loop 6')?.helpers === 1 && booth.job('delegate loop 6'), 'the helper'); assert.equal(booth.state.jobs.filter((x) => /Helper job/.test(x.title)).length, 0);
-  await booth.act({ type: 'pause', id: j.id }); await sleep(1200); const n = rig.model.calls.length; await sleep(1200); assert.equal(rig.model.calls.length, n); await booth.act({ type: 'stop', id: j.id }); await booth.is('delegate loop 6', 'idle'); await sleep(500); assert.equal(rig.model.calls.length, n);
-});
+  test('a helper counts towards its job and is paused with it', async () => {
+    await start('delegate loop 6');
+    const j = await until(
+      () => booth.job('delegate loop 6')?.helpers === 1 && booth.job('delegate loop 6'),
+      'the helper',
+    );
+    assert.equal(booth.state.jobs.filter((x) => /Helper job/.test(x.title)).length, 0);
+    await booth.act({ type: 'pause', id: j.id });
+    await sleep(1200);
+    const n = rig.model.calls.length;
+    await sleep(1200);
+    assert.equal(rig.model.calls.length, n);
+    await booth.act({ type: 'stop', id: j.id });
+    await booth.is('delegate loop 6', 'idle');
+    await sleep(500);
+    assert.equal(rig.model.calls.length, n);
+  });
 
-test('errors show up and credentials do not', async () => {
-  await start('fail'); await booth.is('fail', 'error'); await start('say the key is ghp_abcdefghijklmnopqrstuvwxyz0123456789 ok'); const j = await until(() => booth.state.jobs.find((x) => x.title.startsWith('say the key')), 'the job'); await until(async () => (await booth.lines(j.id)).length === 2, 'the answer');
-  assert.ok(!JSON.stringify([booth.seen, await booth.lines(j.id)]).includes('ghp_abc')); assert.ok(!booth.output().includes('hello there'), 'what agents write is not logged');
-});
+  test('errors show up and credentials do not', async () => {
+    await start('fail');
+    await booth.is('fail', 'error');
+    await start('say the key is ghp_abcdefghijklmnopqrstuvwxyz0123456789 ok');
+    const j = await until(() => booth.state.jobs.find((x) => x.title.startsWith('say the key')), 'the job');
+    await until(async () => (await booth.lines(j.id)).length === 2, 'the answer');
+    assert.ok(!JSON.stringify([booth.seen, await booth.lines(j.id)]).includes('ghp_abc'));
+    assert.ok(!booth.output().includes('hello there'), 'what agents write is not logged');
+  });
 
-test('shows what a step printed and what the job changed', async () => {
-  const get = async (path) => { const r = await booth.get(path); return [r.status, await r.json()]; }; const files = async (id) => (await get(`/api/changes?id=${id}`))[1]; const text = 'run printf "\\033[31mhello\\033[0m\\nTOKEN=abcdef123456\\n"; echo one > one.txt; exit 3';
-  await start(text, 'demo-api'); const mine = () => booth.state.jobs.find((x) => x.title.startsWith('run printf')); let j = await until(() => mine()?.status === 'done' && mine(), 'the job'); assert.ok(j.edited > 0); const step = (await booth.lines(j.id)).find((l) => l.kind === 'tool'); const out = (await get(`/api/output?id=${j.id}&ref=${encodeURIComponent(step.ref)}`))[1].text; assert.equal(out, 'hello\nTOKEN=[hidden]\nExit code: 3');
-  assert.deepEqual(await files(j.id), { files: [{ file: 'one.txt', status: 'added', added: 1, removed: 0 }], total: 1, added: 1, removed: 0 });
-  await booth.act({ type: 'say', id: j.id, text: 'swap demo-api changed-name', when: 'next' }); await until(() => mine().status === 'done' && mine().edited > j.edited, 'the second change'); assert.deepEqual((await files(j.id)).files.map((f) => f.file).sort(), ['README.md', 'one.txt'], 'all requests of the job count, not just the last');
-  const patch = '@@ -1 +1 @@\n-# demo-api\n+# changed-name'; assert.equal((await get(`/api/changes?id=${j.id}&file=README.md`))[1].patch, patch); const swap = (await booth.lines(j.id)).findLast((l) => l.kind === 'tool'); assert.equal(swap.text, 'Editing README.md'); assert.match((await get(`/api/output?id=${j.id}&ref=${encodeURIComponent(swap.ref)}`))[1].text, /^@@ .*\n-# demo-api\n\+# changed-name$/);
-  await start('say no changes'); const other = await booth.is('say no changes', 'done'); assert.equal((await files(other.id)).total, 0); assert.equal(other.edited, 0);
-  for (const path of [`/api/output?id=${other.id}&ref=${encodeURIComponent(step.ref)}`, `/api/output?id=${j.id}&ref=../../x`, `/api/output?id=${j.id}&ref=msg_abcdefghijkl/x`, `/api/changes?id=${j.id}&file=../../etc/passwd`]) { const [status] = await get(path); assert.equal(status, 409, path); } assert.equal((await get(`/api/output?id=${j.id}`))[0], 400);
-  await start('run sleep 2; echo slept'); await until(async () => { const x = booth.job('run sleep 2; echo slept'); return x && (await booth.lines(x.id)).some((l) => l.ref); }, 'the step'); j = booth.job('run sleep 2; echo slept'); const slow = (await booth.lines(j.id)).find((l) => l.ref); assert.match((await get(`/api/output?id=${j.id}&ref=${encodeURIComponent(slow.ref)}`))[1].error, /Still running/); await booth.is('run sleep 2; echo slept', 'done');
-  const again = await startBridge({ ...env(), OPENCODE_PAGE: 'https://code.example/x' }); try { await again.login(); await again.watch(); await until(() => again.state.links.opencode === 'up', 'OpenCode'); assert.equal(again.state.pages.opencode, 'https://code.example/?session='); assert.equal((await again.lines(j.id)).find((l) => l.kind === 'tool').ref, slow.ref, 'also after a restart'); } finally { await again.stop(); }
-});
+  test('shows what a step printed and what the job changed', async () => {
+    const get = async (path) => {
+      const r = await booth.get(path);
+      return [r.status, await r.json()];
+    };
+    const files = async (id) => (await get(`/api/changes?id=${id}`))[1];
+    const text = 'run printf "\\033[31mhello\\033[0m\\nTOKEN=abcdef123456\\n"; echo one > one.txt; exit 3';
+    await start(text, 'demo-api');
+    const mine = () => booth.state.jobs.find((x) => x.title.startsWith('run printf'));
+    let j = await until(() => mine()?.status === 'done' && mine(), 'the job');
+    assert.ok(j.edited > 0);
+    const step = (await booth.lines(j.id)).find((l) => l.kind === 'tool');
+    const out = (await get(`/api/output?id=${j.id}&ref=${encodeURIComponent(step.ref)}`))[1].text;
+    assert.equal(out, 'hello\nTOKEN=[hidden]\nExit code: 3');
+    assert.deepEqual(await files(j.id), {
+      files: [{ file: 'one.txt', status: 'added', added: 1, removed: 0 }],
+      total: 1,
+      added: 1,
+      removed: 0,
+    });
+    await booth.act({ type: 'say', id: j.id, text: 'swap demo-api changed-name', when: 'next' });
+    await until(() => mine().status === 'done' && mine().edited > j.edited, 'the second change');
+    assert.deepEqual(
+      (await files(j.id)).files.map((f) => f.file).sort(),
+      ['README.md', 'one.txt'],
+      'all requests of the job count, not just the last',
+    );
+    const patch = '@@ -1 +1 @@\n-# demo-api\n+# changed-name';
+    assert.equal((await get(`/api/changes?id=${j.id}&file=README.md`))[1].patch, patch);
+    const swap = (await booth.lines(j.id)).findLast((l) => l.kind === 'tool');
+    assert.equal(swap.text, 'Editing README.md');
+    assert.match(
+      (await get(`/api/output?id=${j.id}&ref=${encodeURIComponent(swap.ref)}`))[1].text,
+      /^@@ .*\n-# demo-api\n\+# changed-name$/,
+    );
+    await start('say no changes');
+    const other = await booth.is('say no changes', 'done');
+    assert.equal((await files(other.id)).total, 0);
+    assert.equal(other.edited, 0);
+    for (const path of [
+      `/api/output?id=${other.id}&ref=${encodeURIComponent(step.ref)}`,
+      `/api/output?id=${j.id}&ref=../../x`,
+      `/api/output?id=${j.id}&ref=msg_abcdefghijkl/x`,
+      `/api/changes?id=${j.id}&file=../../etc/passwd`,
+    ]) {
+      const [status] = await get(path);
+      assert.equal(status, 409, path);
+    }
+    assert.equal((await get(`/api/output?id=${j.id}`))[0], 400);
+    await start('run sleep 2; echo slept');
+    await until(async () => {
+      const x = booth.job('run sleep 2; echo slept');
+      return x && (await booth.lines(x.id)).some((l) => l.ref);
+    }, 'the step');
+    j = booth.job('run sleep 2; echo slept');
+    const slow = (await booth.lines(j.id)).find((l) => l.ref);
+    assert.match((await get(`/api/output?id=${j.id}&ref=${encodeURIComponent(slow.ref)}`))[1].error, /Still running/);
+    await booth.is('run sleep 2; echo slept', 'done');
+    const again = await startBridge({ ...env(), OPENCODE_PAGE: 'https://code.example/x' });
+    try {
+      await again.login();
+      await again.watch();
+      await until(() => again.state.links.opencode === 'up', 'OpenCode');
+      assert.equal(again.state.pages.opencode, 'https://code.example/?session=');
+      assert.equal((await again.lines(j.id)).find((l) => l.kind === 'tool').ref, slow.ref, 'also after a restart');
+    } finally {
+      await again.stop();
+    }
+  });
 
-test('works with Git in the OpenCode container, without the model', async () => {
-  const calls = rig.model.calls.length; const get = async (path) => { const r = await booth.get(path); return [r.status, await r.json()]; }; assert.equal((await get('/api/projects'))[0], 200); const shop = () => booth.state.projects.find((p) => p.name === 'demo-shop'); await until(() => shop()?.branch === 'main', 'the projects'); assert.equal(shop().git, true);
-  await booth.act({ type: 'git-new', repo: 'made-here' }); await until(() => booth.state.repos.includes('made-here') && booth.state.git.find((w) => w.repo === 'made-here')?.status === 'done', 'the new project'); await start('run echo hi > hi.txt', 'made-here'); await booth.is('run echo hi > hi.txt', 'done'); assert.deepEqual((await get('/api/project?repo=made-here'))[1].files, [{ file: 'hi.txt', status: 'added', added: 0, removed: 0 }]); assert.match((await get('/api/project?repo=made-here&file=hi.txt'))[1].patch, /\+hi$/);
-  await booth.act({ type: 'git-commit', repo: 'made-here', message: "it's $(touch /tmp/no) 'quoted'" }); const w = await until(() => { const x = booth.state.git.find((y) => y.repo === 'made-here'); return x?.status !== 'running' && /ommit/.test(x?.text) && x; }, 'the commit'); assert.match(w.text, w.status === 'done' ? /^Committed$/ : /name and an email address/);
-  for (const bad of [{ type: 'git-pull', repo: '../x' }, { type: 'git-switch', repo: 'demo-shop', branch: '--force' }, { type: 'git-new', repo: '.ssh' }, { type: 'git-commit', repo: 'demo-shop', message: ' ' }]) assert.equal((await booth.post('/api/act', bad)).status, 400, JSON.stringify(bad)); assert.equal((await booth.post('/api/act', { type: 'git-clone', url: 'ext::sh -c id' })).status, 409); assert.equal((await get('/api/project?repo=..'))[0], 400); assert.equal(rig.model.calls.length, calls + 2, 'only the job itself used the model');
-  const [, { models }] = await get('/api/spent?days=7'); assert.equal(models[0].model, 'scripted'); assert.ok(models[0].tokens > 0 && models[0].steps > 0); assert.equal((await get('/api/spent?days=9999'))[0], 400); assert.equal(booth.state.canMeter, true); assert.deepEqual(booth.state.plans, []);
-});
+  test('works with Git in the OpenCode container, without the model', async () => {
+    const calls = rig.model.calls.length;
+    const get = async (path) => {
+      const r = await booth.get(path);
+      return [r.status, await r.json()];
+    };
+    assert.equal((await get('/api/projects'))[0], 200);
+    const shop = () => booth.state.projects.find((p) => p.name === 'demo-shop');
+    await until(() => shop()?.branch === 'main', 'the projects');
+    assert.equal(shop().git, true);
+    await booth.act({ type: 'git-new', repo: 'made-here' });
+    await until(
+      () =>
+        booth.state.repos.includes('made-here') &&
+        booth.state.git.find((w) => w.repo === 'made-here')?.status === 'done',
+      'the new project',
+    );
+    await start('run echo hi > hi.txt', 'made-here');
+    await booth.is('run echo hi > hi.txt', 'done');
+    assert.deepEqual((await get('/api/project?repo=made-here'))[1].files, [
+      { file: 'hi.txt', status: 'added', added: 0, removed: 0 },
+    ]);
+    assert.match((await get('/api/project?repo=made-here&file=hi.txt'))[1].patch, /\+hi$/);
+    await booth.act({ type: 'git-commit', repo: 'made-here', message: "it's $(touch /tmp/no) 'quoted'" });
+    const w = await until(() => {
+      const x = booth.state.git.find((y) => y.repo === 'made-here');
+      return x?.status !== 'running' && /ommit/.test(x?.text) && x;
+    }, 'the commit');
+    assert.match(w.text, w.status === 'done' ? /^Committed$/ : /name and an email address/);
+    for (const bad of [
+      { type: 'git-pull', repo: '../x' },
+      { type: 'git-switch', repo: 'demo-shop', branch: '--force' },
+      { type: 'git-new', repo: '.ssh' },
+      { type: 'git-commit', repo: 'demo-shop', message: ' ' },
+    ])
+      assert.equal((await booth.post('/api/act', bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await booth.post('/api/act', { type: 'git-clone', url: 'ext::sh -c id' })).status, 409);
+    assert.equal((await get('/api/project?repo=..'))[0], 400);
+    assert.equal(rig.model.calls.length, calls + 2, 'only the job itself used the model');
+    const [, { models }] = await get('/api/spent?days=7');
+    assert.equal(models[0].model, 'scripted');
+    assert.ok(models[0].tokens > 0 && models[0].steps > 0);
+    assert.equal((await get('/api/spent?days=9999'))[0], 400);
+    assert.equal(booth.state.canMeter, true);
+    assert.deepEqual(booth.state.plans, []);
+  });
 
-test('jobs started elsewhere appear, and only listed projects can be used', async () => {
-  const { data } = await rig.api('POST', '/api/session', { location: { directory: rig.work + '/demo-api' }, title: 'From the terminal' }); await rig.api('POST', `/api/session/${data.id}/prompt`, { text: 'say hi' }); const j = await booth.is('From the terminal', 'done'); assert.equal(j.repo, 'demo-api');
-  for (const repo of ['..', '../demo-api', '/etc', 'nope']) await assert.rejects(start('say no', repo), /Pick a project/);
-});
+  test('jobs started elsewhere appear, and only listed projects can be used', async () => {
+    const { data } = await rig.api('POST', '/api/session', {
+      location: { directory: rig.work + '/demo-api' },
+      title: 'From the terminal',
+    });
+    await rig.api('POST', `/api/session/${data.id}/prompt`, { text: 'say hi' });
+    const j = await booth.is('From the terminal', 'done');
+    assert.equal(j.repo, 'demo-api');
+    for (const repo of ['..', '../demo-api', '/etc', 'nope'])
+      await assert.rejects(start('say no', repo), /Pick a project/);
+  });
 
-test('catches up after a dropped connection, even a silent one', async () => {
-  const pairs = new Set(); let mode = 'open'; const port = Number(new URL(rig.url).port);
-  const proxy = listen((a) => { if (mode === 'cut') return a.destroy(); const b = connect(port, '127.0.0.1'); const pair = [a, b]; pairs.add(pair); for (const [x, y] of [[a, b], [b, a]]) { x.on('data', (d) => { if (mode !== 'silent') y.write(d); }); x.on('error', () => {}); x.on('close', () => { y.destroy(); pairs.delete(pair); }); } });
-  await new Promise((r) => proxy.listen(0, '127.0.0.1', r)); const other = await startBridge({ ...env(), OPENCODE_URL: `http://127.0.0.1:${proxy.address().port}`, BOOTH_CHECK_SECONDS: '1' }); const quietly = async (title) => { const { data } = await rig.api('POST', '/api/session', { location: { directory: rig.work + '/demo-api' }, title }); await rig.api('POST', `/api/session/${data.id}/prompt`, { text: 'say missed' }); };
-  try {
-    await other.login(); await other.watch(); await until(() => other.state.links.opencode === 'up', 'the first connection');
-    mode = 'cut'; for (const p of pairs) p[0].destroy(); await until(() => other.state.links.opencode === 'down', 'the drop'); await assert.rejects(other.act({ type: 'start', repo: 'demo-api', text: 'say x' }), /not connected/); await quietly('While cut'); mode = 'open'; await other.is('While cut', 'done');
-    await until(() => other.state.links.opencode === 'up', 'the second connection'); mode = 'silent'; await quietly('While silent'); await until(() => other.state.links.opencode === 'down', 'noticing the silence', 40_000); mode = 'open'; for (const p of pairs) p[0].destroy(); await other.is('While silent', 'done');
-  } finally { await other.stop(); proxy.close(); for (const p of pairs) p[0].destroy(); }
-});
+  test('catches up after a dropped connection, even a silent one', async () => {
+    const pairs = new Set();
+    let mode = 'open';
+    const port = Number(new URL(rig.url).port);
+    const proxy = listen((a) => {
+      if (mode === 'cut') return a.destroy();
+      const b = connect(port, '127.0.0.1');
+      const pair = [a, b];
+      pairs.add(pair);
+      for (const [x, y] of [
+        [a, b],
+        [b, a],
+      ]) {
+        x.on('data', (d) => {
+          if (mode !== 'silent') y.write(d);
+        });
+        x.on('error', () => {});
+        x.on('close', () => {
+          y.destroy();
+          pairs.delete(pair);
+        });
+      }
+    });
+    await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+    const other = await startBridge({
+      ...env(),
+      OPENCODE_URL: `http://127.0.0.1:${proxy.address().port}`,
+      BOOTH_CHECK_SECONDS: '1',
+    });
+    const quietly = async (title) => {
+      const { data } = await rig.api('POST', '/api/session', {
+        location: { directory: rig.work + '/demo-api' },
+        title,
+      });
+      await rig.api('POST', `/api/session/${data.id}/prompt`, { text: 'say missed' });
+    };
+    try {
+      await other.login();
+      await other.watch();
+      await until(() => other.state.links.opencode === 'up', 'the first connection');
+      mode = 'cut';
+      for (const p of pairs) p[0].destroy();
+      await until(() => other.state.links.opencode === 'down', 'the drop');
+      await assert.rejects(other.act({ type: 'start', repo: 'demo-api', text: 'say x' }), /not connected/);
+      await quietly('While cut');
+      mode = 'open';
+      await other.is('While cut', 'done');
+      await until(() => other.state.links.opencode === 'up', 'the second connection');
+      mode = 'silent';
+      await quietly('While silent');
+      await until(() => other.state.links.opencode === 'down', 'noticing the silence', 40_000);
+      mode = 'open';
+      for (const p of pairs) p[0].destroy();
+      await other.is('While silent', 'done');
+    } finally {
+      await other.stop();
+      proxy.close();
+      for (const p of pairs) p[0].destroy();
+    }
+  });
 });
 
 test('shows how much of a plan is used, from the replies themselves', { skip: missing }, async () => {
-  const rig = await openCodeRig({ provider: 'openai', headers: { 'x-codex-primary-used-percent': '37', 'x-codex-primary-window-minutes': '300', 'x-codex-primary-reset-at': '1893456000' } }); const booth = await startBridge({ OPENCODE_URL: rig.url, OPENCODE_PASSWORD: rig.password, BOOTH_WORKSPACE: rig.work });
+  const rig = await openCodeRig({
+    provider: 'openai',
+    headers: {
+      'x-codex-primary-used-percent': '37',
+      'x-codex-primary-window-minutes': '300',
+      'x-codex-primary-reset-at': '1893456000',
+    },
+  });
+  const booth = await startBridge({
+    OPENCODE_URL: rig.url,
+    OPENCODE_PASSWORD: rig.password,
+    BOOTH_WORKSPACE: rig.work,
+  });
   try {
-    await booth.login(); await booth.watch(); await until(() => booth.state.canMeter, 'the plugin'); assert.deepEqual(booth.state.plans, []); await booth.act({ type: 'start', repo: 'demo-shop', text: 'say hi' }); await until(() => booth.state.plans.length, 'the meter'); assert.deepEqual([booth.state.plans[0].name, booth.state.plans[0].meters], ['ChatGPT', [{ label: '5 hours', percent: 37, resets: 1893456000000 }]]); await booth.is('say hi', 'done'); assert.equal(rig.model.calls.length, 1);
-    const again = await startBridge({ OPENCODE_URL: rig.url, OPENCODE_PASSWORD: rig.password, BOOTH_WORKSPACE: rig.work }); try { await again.login(); await again.watch(); await until(() => again.state.plans.length, 'the meter after a restart'); } finally { await again.stop(); }
-  } finally { await booth.stop(); await rig.stop(); }
+    await booth.login();
+    await booth.watch();
+    await until(() => booth.state.canMeter, 'the plugin');
+    assert.deepEqual(booth.state.plans, []);
+    await booth.act({ type: 'start', repo: 'demo-shop', text: 'say hi' });
+    await until(() => booth.state.plans.length, 'the meter');
+    assert.deepEqual(
+      [booth.state.plans[0].name, booth.state.plans[0].meters],
+      ['ChatGPT', [{ label: '5 hours', percent: 37, resets: 1893456000000 }]],
+    );
+    await booth.is('say hi', 'done');
+    assert.equal(rig.model.calls.length, 1);
+    const again = await startBridge({
+      OPENCODE_URL: rig.url,
+      OPENCODE_PASSWORD: rig.password,
+      BOOTH_WORKSPACE: rig.work,
+    });
+    try {
+      await again.login();
+      await again.watch();
+      await until(() => again.state.plans.length, 'the meter after a restart');
+    } finally {
+      await again.stop();
+    }
+  } finally {
+    await booth.stop();
+    await rig.stop();
+  }
 });
