@@ -1,4 +1,5 @@
-// Inside Chrome & Tonic: five desks and a bar with Hermes behind it.
+// Chrome & Tonic, the bar inside: five desks, and Hermes mixing drinks.
+import * as THREE from 'three';
 import { Builder, DESKS, G, ICON, ink } from './kit.js';
 import { Panel, hologram, materials, shaft, steam } from './engine.js';
 import { AMB, BLU, CY, MAG, P, PALETTE, TOP, YEL, floorCable, slab } from './props.js';
@@ -6,7 +7,7 @@ import { names } from './place.js';
 
 // Chair position, and whether the desk is on the chair's left (facing the window) or behind it (facing the bar).
 const SEATS = [[4.3, 1.7, false], [-3.9, 0.2, true], [-3.9, 3.6, true], [0.3, 5.3, false], [4.3, 5.0, false]];
-const STOOLS = [-3.0, -1.4, 0.2, 1.8];
+const STOOLS = [-3.0, -1.4, 0.2, 1.8]; const BALL = [-1.75, 4.8, -0.45, 0.5]; // the mirror ball: x, y, z and its radius
 
 export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world, screen }) {
   // ---- shell
@@ -18,17 +19,21 @@ export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world,
   b.box(0, 5.0, -6.42, 15, 0.07, 0.06, { tint: MAG, emit: 1.5, group: G.SIGN }); b.box(-7.42, 5.0, 0, 0.06, 0.07, 13, { tint: CY, emit: 1.4, group: G.SIGN2 });
 
   // ---- bar
-  b.box(-1, 0, -3.3, 8.4, 1.02, 0.7, { tint: '#8a4b2c', tex: 'plank' }); b.box(-1, 1.02, -3.25, 8.7, 0.1, 1.0, { tint: '#d8935a', tex: 'plank' });
+  const chrome = { tint: '#b9c4dc', tex: 'panel' }; const top = { tint: '#4a3a74', tex: 'glass' }; b.box(-1, 0, -3.3, 8.4, 1.02, 0.7, chrome); b.box(-1, 1.02, -3.25, 8.7, 0.1, 1.0, top);
   b.box(-1, 0.86, -2.93, 8.4, 0.05, 0.03, { tint: MAG, emit: 1.8, group: G.SIGN }); b.box(-1, 0, -2.93, 8.4, 0.09, 0.04, { tint: CY, emit: 0.9, group: G.SIGN2 });
-  b.box(3, 0, -4.7, 0.7, 1.02, 2.2, { tint: '#8a4b2c', tex: 'plank' }); b.box(3, 1.02, -4.7, 0.9, 0.1, 2.3, { tint: '#d8935a', tex: 'plank' });
+  b.box(3, 0, -4.7, 0.7, 1.02, 2.2, chrome); b.box(3, 1.02, -4.7, 0.9, 0.1, 2.3, top);
   b.box(-1.6, 1.4, -6.42, 6.6, 2.3, 0.06, { tint: '#b56a3a', tex: 'plank' });
   for (const y of [1.6, 2.3, 3.0]) { b.box(-1.6, y, -6.22, 6.6, 0.08, 0.45, { tint: '#6b3f28', tex: 'plank' }); P.bottles(b, -4.7, 1.6, y + 0.08, -6.22, r); b.box(-1.6, y - 0.05, -6.0, 6.6, 0.04, 0.03, { tint: AMB, emit: 1.6, group: G.WARM }); }
-  b.box(-4, 1.12, -3.45, 1.15, 0.72, 0.6, { tint: '#aeb9d0', tex: 'panel' }); b.box(-4, 1.84, -3.45, 0.95, 0.14, 0.5, { tint: '#b3122f', tex: 'panel' }); b.box(-4, 1.3, -3.13, 0.8, 0.07, 0.03, { tint: CY, emit: 1.6 });
-  for (const [x, z] of [[2.3, -3.2], [2.6, -3.35], [2.9, -3.15]]) b.box(x, 1.12, z, 0.2, 0.2, 0.2, { tint: '#f3efe6' });
+  // tonic on tap, an ice bucket and drinks that glow
+  for (const x of [-4.4, -3.6]) b.cyl(x, 1.12, -3.4, 0.08, 0.62, 6, chrome); b.box(-4, 1.7, -3.4, 1.15, 0.18, 0.2, chrome); b.box(-4, 1.12, -3.12, 1.1, 0.04, 0.36, { tint: '#3a3558', tex: 'grate' }); [CY, MAG, AMB].forEach((tint, i) => { const x = -4.35 + i * 0.35; b.box(x, 1.5, -3.27, 0.07, 0.2, 0.07, chrome); b.box(x, 1.88, -3.4, 0.09, 0.3, 0.09, { tint, emit: 0.9, lit: true, group: G.SIGN2 }); });
+  b.cyl(2.75, 1.12, -4.0, 0.2, 0.26, 8, chrome); for (const [x, z] of [[2.68, -4.05], [2.82, -3.95], [2.76, -4.08]]) b.box(x, 1.36, z, 0.1, 0.09, 0.1, { tint: '#bfefff', emit: 0.6, rot: [0.3, 0.5, 0.2] }); b.box(2.88, 1.3, -4.02, 0.1, 0.34, 0.1, { tint: '#1f8f6a', rot: [0, 0, -0.3] });
+  [[2.35, -3.1, CY], [2.72, -3.3, MAG], [3.0, -3.02, AMB], [-2.3, -3.0, MAG], [-1.7, -2.95, CY], [1.5, -3.0, '#5ef08a']].forEach(([x, z, tint]) => P.cocktail(b, x, 1.12, z, tint, 1.15));
   STOOLS.forEach((x, i) => P.stool(b, x, -2.3, 0.68, i === 2 ? '#22a89c' : '#b3122f'));
   for (const x of [-3.2, -1.0, 1.2]) { b.box(x, 3.5, -3.2, 0.04, 1.9, 0.04, { tint: '#1a1626' }); b.cyl(x, 3.2, -3.2, 0.34, 0.3, 8, { tint: '#d8785a' }); b.box(x, 3.13, -3.2, 0.34, 0.07, 0.34, { tint: '#ffe2ae', emit: 2.2, group: G.WARM }); }
 
-  // ---- walls: skyline, neon, call sign, order board
+  // ---- walls: the name in neon, skyline, call sign, order board
+  s.add(-2.85, 4.4, -6.39, 6.3, 0.78, 163, 20, (c, w) => ink.words(c, 'CHROME & TONIC', w / 2, 3, 2, ['#ff5f90', '#ffb45e', CY]), { group: G.SIGN, power: 2.3 });
+  b.box(-7.46, 4.38, 1.1, 0.06, 0.6, 4.7, { tint: '#1a1430' }); s.add(-7.42, 4.68, 1.1, 4.6, 0.56, 78, 11, (c, w) => ink.words(c, "FIXER'S BOOTH", w / 2, 2, 1, ['#ff4a7d', CY]), { ry: Math.PI / 2, group: G.SIGN, power: 2.1 });
   b.box(3.55, 2.15, -6.4, 2.7, 2.35, 0.1, { tint: '#1a1430' }); const board = new Panel(80, 68, { power: 1.25 }); const bp = board.plane(2.55, 2.17); bp.position.set(3.55, 3.32, -6.33); root.add(bp);
   b.box(-7.5, 1.35, 1.1, 0.14, 3, 5.2, { tint: '#2b2547' }); s.add(-7.41, 2.85, 1.1, 4.9, 2.7, 98, 54, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#160a3a'); g.addColorStop(0.7, '#6a1a7a'); g.addColorStop(1, '#ff3f7a'); c.fillStyle = g; c.fillRect(0, 0, w, h);
@@ -36,8 +41,8 @@ export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world,
     c.fillStyle = 'rgba(190,220,255,.75)'; for (let i = 0; i < 46; i++) c.fillRect(r() * w | 0, r() * h | 0, 1, 2 + r() * 3 | 0);
   }, { ry: Math.PI / 2, group: G.ON, power: 0.85 });
   for (const z of [-0.6, 1.1, 2.8]) b.box(-7.36, 1.4, z, 0.08, 2.9, 0.08, { tint: '#2b2547' }); b.box(-7.36, 2.8, 1.1, 0.08, 0.08, 5, { tint: '#2b2547' }); b.box(-7.25, 1.25, 1.1, 0.5, 0.12, 5.4, { tint: '#8d87ad', tex: 'concrete' });
-  s.add(-7.4, 3.3, -4.2, 1.9, 1.9, 30, 30, (c, w, h) => { ink.text(c, '夜', w / 2, h / 2 + 1, 27, '#ff4a7d', 800); }, { ry: Math.PI / 2, group: G.SIGN, power: 2.4 });
-  b.box(0.2, 4.15, -6.38, 1.5, 0.85, 0.1, { tint: '#1a1430' }); s.add(0.2, 4.57, -6.31, 1.4, 0.76, 28, 15, (c, w, h) => { c.fillStyle = YEL; c.fillRect(0, 0, w, h); ink.text(c, '呼出', 10, 8, 11, '#17110a', 800); ink.bits(c, ICON.bang, 19, 4, 1, '#17110a'); }, { group: G.ALERT, power: 1.9 });
+  s.add(-7.4, 3.3, -4.2, 1.9, 1.9, 30, 30, (c, w, h) => { ink.text(c, '酒', w / 2, h / 2 + 1, 27, '#ff4a7d', 800); }, { ry: Math.PI / 2, group: G.SIGN, power: 2.4 });
+  b.box(1.35, 4.02, -6.38, 1.5, 0.85, 0.1, { tint: '#1a1430' }); s.add(1.35, 4.44, -6.31, 1.4, 0.76, 28, 15, (c, w, h) => { c.fillStyle = YEL; c.fillRect(0, 0, w, h); ink.text(c, '呼出', 10, 8, 11, '#17110a', 800); ink.bits(c, ICON.bang, 19, 4, 1, '#17110a'); }, { group: G.ALERT, power: 1.9 });
 
   // ---- desks
   const desks = SEATS.map(([x, z, side], i) => {
@@ -73,7 +78,7 @@ export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world,
 
   return {
     view: { w: 21.6, h: 17, target: [0.1, 2.15, 0.1], focus: [0.1, 1.6, 0.6], yaw: 45, pitch: 31, yawRange: 38 }, env: { wet: 0, gloss: 0.2, rain: 0, clip: 99 },
-    desks, rest: STOOLS.map((x) => ({ x, z: -2.3, ry: Math.PI, seat: 0.09, drone: [x, 2.7, -2.3] })), hermes: [-1.0, -4.35, 0],
+    desks, rest: STOOLS.map((x) => ({ x, z: -2.3, ry: Math.PI, seat: 0.09, drone: [x, 2.7, -2.3] })), hermes: { x: -1.0, z: -4.25, ry: 0.45, job: 'bar' },
     board: { panel: board, draw(c, w, h, rows) { c.fillStyle = '#081414'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, CY); ink.text(c, '注文', w / 2, 10, 13, '#ffb45e', 800); c.fillStyle = '#1f5a5c'; c.fillRect(4, 18, w - 8, 1); names(c, rows, 5, 22, 9, 5); } },
     /** The table shows one tower per project, taller with more jobs. */
     projects(list) {
@@ -82,15 +87,22 @@ export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world,
       const city = hologram(v, { power: 0.5, group: G.SCREEN }); city.position.set(0.2, 0.98, 1.4); return city;
     },
     finish() {
-      root.add(steam([[-4.0, 1.95, -3.45, '#ffcf9a', 1.5], [2.6, 1.35, -3.2, '#ffcf9a', 0.8]]), ...[-3.2, -1.0, 1.2].map((x) => shaft(x, 3.15, -3.2, 0.95, 2.1, '#ffb45e', 0.13, G.WARM)));
+      root.add(steam([[-4.0, 1.2, -3.1, '#4fb8ff', 0.7], [2.7, 1.45, -3.6, '#6fd8ff', 0.7]]), ...[-3.2, -1.0, 1.2].map((x) => shaft(x, 3.15, -3.2, 0.95, 2.1, '#ffb45e', 0.13, G.WARM)));
 
-      // Ticket rail: tickets move while jobs are running.
-      const rails = [[[-0.4, 3.85, -3.6], [-0.4, 3.85, 0.2], [-2.9, 3.85, 0.2], [-2.9, 3.85, 3.0]], [[-0.4, 3.85, -1.2], [3.2, 3.85, -1.2], [3.2, 3.85, 0.6]]]; const rb = new Builder({ cell: 9 });
+      // Drinks go round on the rail, one for each job that is running.
+      const rails = [[[-4.1, 3.85, -3.5], [-4.1, 3.85, 3.4]], [[2.7, 3.85, -3.0], [2.7, 3.85, 0.9], [4.3, 3.85, 0.9]]]; const rb = new Builder({ cell: 9 });
       for (const p of rails) for (let i = 1; i < p.length; i++) rb.beam(p[i - 1], p[i], 0.07, { tint: '#8d93ad' }); root.add(rb.mesh(materials().base, world));
-      const paper = new Panel(12, 15, { power: 1 }); paper.draw((c, w, h) => { c.fillStyle = '#f3efe6'; c.fillRect(0, 0, w, h); c.fillStyle = MAG; c.fillRect(1, 1, w - 2, 2); c.fillStyle = '#3a3354'; for (let i = 0; i < 4; i++) c.fillRect(2, 5 + i * 2, 4 + ((i * 5) % 5), 1); c.fillStyle = CY; c.fillRect(8, 12, 3, 2); });
+      const drink = (tint) => { const p = new Panel(16, 20, { power: 1.2 }); p.draw((c, w, h) => { c.fillStyle = '#4b4a66'; c.fillRect(0, 0, 1, h - 2); c.fillRect(w - 1, 0, 1, h - 2); c.fillRect(0, 0, w, 1); c.fillStyle = '#8d93ad'; c.fillRect(0, h - 3, w, 2); ink.bits(c, ICON.cocktail, 3, 8, 1, '#aeb9d0'); c.fillStyle = tint; c.fillRect(5, 9, 6, 1); c.fillRect(6, 10, 4, 1); c.fillRect(7, 11, 2, 1); c.fillStyle = YEL; c.fillRect(11, 5, 2, 3); }); return p; };
       const along = (p, d) => { for (let i = 1; i < p.length; i++) { const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][2] - p[i - 1][2]); if (d <= l) return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * d / l, p[i - 1][2] + (p[i][2] - p[i - 1][2]) * d / l]; d -= l; } return [p.at(-1)[0], p.at(-1)[2]]; };
-      const tickets = [[0, 0], [1, 1.5], [0, 4.6]].map(([k, o]) => { const t = paper.plane(0.5, 0.62); t.rotation.y = Math.PI / 4; root.add(t); return { t, p: rails[k], o, L: k ? 5.4 : 9.1 }; }); let run = 0;
-      return { tick(t, dt, { working }) { run += dt * (working ? 0.9 : 0); tickets.forEach((x, i) => { x.t.visible = i < working; const [px, pz] = along(x.p, (run + x.o) % x.L); x.t.position.set(px, 3.48, pz); x.t.rotation.z = Math.sin(t * 2 + x.o) * 0.08; }); } };
+      const drinks = [[0, 0, MAG], [1, 1.5, CY], [0, 3.4, AMB]].map(([k, o, tint]) => { const t = drink(tint).plane(0.62, 0.78); t.rotation.y = Math.PI / 4; root.add(t); return { t, p: rails[k], o, L: k ? 5.5 : 6.9 }; });
+      // The mirror ball, and the specks of light it throws on the floor.
+      const mb = new Builder({ cell: 1 }); const shine = [CY, MAG, '#ffffff', AMB, '#8f7bff']; for (let i = -3; i <= 3; i++) { const a = i * Math.PI / 7.6; const k = Math.cos(a) * BALL[3]; const n = Math.max(5, Math.round(12 * Math.cos(a))); for (let j = 0; j < n; j++) { const q = (j + (i & 1) / 2) / n * Math.PI * 2; const lit = (i * 5 + j * 3 + 21) % 7 < 2; mb.box(Math.cos(q) * k, Math.sin(a) * BALL[3] - 0.09, -Math.sin(q) * k, 0.07, 0.18, 2 * k * Math.tan(Math.PI / n) * 0.9, { tint: lit ? shine[(i + j + 5) % 5] : '#cfd8ee', tex: 'panel', rot: [0, q, a], bottom: true, ...(lit ? { emit: 1.5, group: G.SIGN } : { emit: 0.1, lit: true }) }); } }
+      mb.box(0, BALL[3] - 0.04, 0, 0.2, 0.1, 0.2, { tint: '#3a3558' }); mb.box(0, BALL[3], 0, 0.04, 5.45 - BALL[1] - BALL[3], 0.04, { tint: '#1a1626' }); const ball = new THREE.Group(); ball.position.set(...BALL.slice(0, 3)); ball.updateMatrixWorld(true); ball.add(mb.mesh(materials().base, { ...world, matrix: ball.matrixWorld })); root.add(ball);
+      const specks = hologram(Array.from({ length: 34 }, (_, i) => { const q = i * 2.4; const d = 1.2 + 4.4 * Math.sqrt(i / 34); return [Math.cos(q) * d, 0, Math.sin(q) * d, 0.24 + (i % 3) * 0.07, shine[i % 5]]; }), { power: 2, group: G.SIGN }); specks.position.set(BALL[0], 0.03, BALL[2]); specks.scale.y = 0.05; root.add(specks); let run = 0; let before = 0; let spin = 0;
+      return { tick(t, dt, { working, busy }) {
+        run += dt * (working ? 0.9 : 0); drinks.forEach((x, i) => { x.t.visible = i < working; const [px, pz] = along(x.p, (run + x.o) % x.L); x.t.position.set(px, 3.42, pz); x.t.rotation.z = Math.sin(t * 2 + x.o) * 0.06; });
+        spin += Math.max(0, Math.min(0.2, t - before)) * (busy ? 0.5 : 0.08); before = t; ball.rotation.y = spin; specks.rotation.y = -spin * 0.6;
+      } };
     },
   };
 } };

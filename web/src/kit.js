@@ -379,16 +379,22 @@ export class Signs {
 }
 
 // Drawn by hand, so the name on the sign looks the same on every machine.
-const LETTERS = { C: '.###.#...##....#....#....#...#.###.', H: '#...##...##...#######...##...##...#', R: '####.#...##...#####.#.#..#..#.#...#', O: '.###.#...##...##...##...##...#.###.', M: '#...###.###.#.##.#.##...##...##...#', E: '######....#....####.#....#....#####', '&': '.##..#..#.#.#...#...#.#.##..#..##.#', T: '#####..#....#....#....#....#....#..', N: '#...###..##.#.##..###...##...##...#', I: '.###...#....#....#....#....#...###.', F: '######....#....####.#....#....#....', X: '#...##...#.#.#...#...#.#.#...##...#', S: '.#####....#.....###.....#....#####.', B: '####.#...##...#####.#...##...#####.' };
+const LETTERS = { C: '.###.#...##....#....#....#...#.###.', H: '#...##...##...#######...##...##...#', R: '####.#...##...#####.#.#..#..#.#...#', O: '.###.#...##...##...##...##...#.###.', M: '#...###.###.#.##.#.##...##...##...#', E: '######....#....####.#....#....#####', '&': '.##..#..#.#.#...#...#.#.##..#..##.#', T: '#####..#....#....#....#....#....#..', N: '#...###..##.#.##..###...##...##...#', I: '.###...#....#....#....#....#...###.', F: '######....#....####.#....#....#....', X: '#...##...#.#.#...#...#.#.#...##...#', S: '.#####....#.....###.....#....#####.', B: '####.#...##...#####.#...##...#####.', P: '####.#...##...#####.#....#....#....', D: '####.#...##...##...##...##...#####.', A: '.###.#...##...#######...##...##...#' };
 const JP = '"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic","Noto Sans CJK JP","Noto Sans JP",sans-serif';
 export const ink = {
   text(c, s, x, y, size, color, weight = 700) {
     c.font = `${weight} ${size}px ${JP}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillStyle = color; c.fillText(s, x, y);
   },
-  vertical(c, s, x, y, size, step, color) { [...s].forEach((ch, i) => ink.text(c, ch, x, y + i * step, size, color, 800)); },
+  /** Top to bottom, where the long-vowel mark is drawn upright. */
+  vertical(c, s, x, y, size, step, color) { [...s].forEach((ch, i) => { if (ch === 'ー') { c.fillStyle = color; c.fillRect(Math.round(x - size * 0.06), Math.round(y + i * step - size * 0.4), Math.max(2, Math.round(size * 0.12)), Math.round(size * 0.8)); } else ink.text(c, ch, x, y + i * step, size, color, 800); }); },
   /** One hand-drawn letter, five by seven dots of size s. */
   letter(c, ch, x, y, s, color) { c.fillStyle = color; [...LETTERS[ch]].forEach((dot, i) => { if (dot === '#') c.fillRect(x + (i % 5) * s, y + Math.floor(i / 5) * s, s, s); }); },
+  /** Words in those letters, centred on x. A list of colours gives each word its own. */
+  words(c, s, x, y, k, color) {
+    const wide = (ch) => (ch === ' ' ? 3 : ch === "'" ? 1 : 5); let at = Math.round(x - (([...s].reduce((n, ch) => n + wide(ch) + 1, -1)) * k) / 2); let word = 0;
+    for (const ch of s) { const col = Array.isArray(color) ? color[word % color.length] : color; if (ch === ' ') word++; else if (ch === "'") { c.fillStyle = col; c.fillRect(at, y, k, k * 2); } else ink.letter(c, ch, at, y, k, col); at += (wide(ch) + 1) * k; }
+  },
   frame(c, w, h, color, t = 1) { c.fillStyle = color; c.fillRect(0, 0, w, t); c.fillRect(0, h - t, w, t); c.fillRect(0, 0, t, h); c.fillRect(w - t, 0, t, h); },
   bits(c, rows, x, y, s, color) {
     c.fillStyle = color;
@@ -397,7 +403,9 @@ export const ink = {
 };
 
 export const ICON = {
-  cup: ['..#..#....', '...#..#...', '..#..#....', '..........', '########..', '########.#', '########.#', '########..', '.######...', '##########'],
+  cocktail: ['##########', '.#......#.', '..######..', '...####...', '....##....', '....##....', '....##....', '....##....', '..######..'],
+  ramen: ['.......#.#', '......#.#.', '.....#.#..', '....#.#...', '##########', '##########', '.########.', '.########.', '..######..', '...####...'],
+  sushi: ['..........', '..######..', '.########.', '.###..###.', '##########', '..........', '.########.', '.########.', '..........', '##########'],
   bang: ['...##...', '...##...', '...##...', '...##...', '...##...', '........', '...##...', '...##...'],
   pause: ['........', '.##..##.', '.##..##.', '.##..##.', '.##..##.', '.##..##.', '.##..##.', '........'],
   cross: ['##....##', '###..###', '.######.', '..####..', '..####..', '.######.', '###..###', '##....##'],

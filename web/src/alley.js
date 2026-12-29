@@ -1,4 +1,4 @@
-// The alley: a noodle stall under the elevated line, capsule rooms, and a shrine full of servers.
+// Neon & Nori, the ramen and sushi place in the alley: a counter under the elevated line, capsule rooms, and a shrine full of servers.
 import * as THREE from 'three';
 import { Builder, G, ICON, ink, rng } from './kit.js';
 import { Panel, U, hologram, materials, rain, steam } from './engine.js';
@@ -7,6 +7,7 @@ import { AMB, BLU, CY, MAG, P, PALETTE, TOP, VIO, YEL, floorCable, slab } from '
 import { names } from './place.js';
 
 const STOOLS = [0.35, null, -1.35, 2.05, -3.05]; // counter seats from the middle outwards; the second desk is the shrine
+const POT = [-0.45, -0.47]; const BELT = [-3.6, 2.65, 1.45, -1.04]; const RAMEN = [2.5, 4.3, -1.0]; // the noodle pot, the sushi belt (from, to, height, depth) and the big bowl
 const SHRINE = [6.05, 1.8]; const BENCH = [2.45, 3.75, 5.05];
 
 export const alley = { seed: 77, skyPower: 0.44, design(kit) {
@@ -28,22 +29,29 @@ export const alley = { seed: 77, skyPower: 0.44, design(kit) {
 
   // ---- stall
   b.box(-0.45, 0, -2.6, 7.1, 3.6, 0.16, { tint: '#b56a3a', tex: 'plank' }); b.box(-4.0, 0, -1.85, 0.16, 3.6, 1.5, { tint: '#8a4b2c', tex: 'plank' });
-  for (const y of [1.35, 1.95, 2.55]) { b.box(-0.45, y, -2.36, 6.5, 0.07, 0.32, { tint: '#6b3f28', tex: 'plank' }); P.bottles(b, -3.6, 2.7, y + 0.07, -2.36, r); b.box(-0.45, y - 0.04, -2.2, 6.5, 0.035, 0.03, { tint: AMB, emit: 1.6, group: G.WARM }); }
+  for (const y of [1.35, 1.95, 2.55]) { b.box(-0.45, y, -2.36, 6.5, 0.07, 0.32, { tint: '#6b3f28', tex: 'plank' }); P.bowls(b, -3.5, 2.7, y + 0.07, -2.36, r); b.box(-0.45, y - 0.04, -2.2, 6.5, 0.035, 0.03, { tint: AMB, emit: 1.6, group: G.WARM }); }
   b.box(-0.45, 0, -0.75, 6.9, 1.0, 0.5, { tint: '#8a4b2c', tex: 'plank' }); b.box(-0.45, 1.0, -0.68, 7.1, 0.09, 0.85, { tint: '#d8935a', tex: 'plank' });
   for (const x of [-3.95, 3.05]) b.box(x, 0, -1.05, 0.16, 3.75, 0.16, { tint: '#6b3f28', tex: 'plank' });
-  b.box(-0.45, 3.85, -1.8, 7.6, 0.14, 2.0, { tint: '#c0445a', tex: 'corr', rot: [0.12, 0, 0] }); b.box(-0.45, 3.46, -0.72, 7.3, 0.86, 0.12, { tint: '#1a1430' });
-  s.add(-0.45, 3.89, -0.65, 7.2, 0.8, 162, 18, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); [...'電脳屋台'].forEach((ch, i) => ink.text(c, ch, 42 + i * 26, 10, 15, '#ff7aa0', 700)); ink.bits(c, ICON.cup, 9, 4, 1, CY); ink.bits(c, ICON.cup, w - 19, 4, 1, CY); }, { group: G.SIGN, power: 1.6 });
-  // the pot, bowls and a lucky cat
-  b.cyl(1.2, 1.09, -0.85, 0.26, 0.42, 8, { tint: '#aeb9d0', tex: 'panel' }); b.box(1.2, 1.51, -0.85, 0.44, 0.05, 0.44, { tint: '#3a3354' });
-  for (const [x, z] of [[-0.45, -0.45], [2.75, -0.5], [-2.2, -0.42]]) { b.box(x, 1.09, z, 0.26, 0.13, 0.26, { tint: '#d9304a' }); b.box(x, 1.22, z, 0.2, 0.02, 0.2, { tint: '#ffd9a0', emit: 0.25, lit: true }); }
-  b.box(-2.2, 1.09, -0.95, 0.28, 0.3, 0.22, { tint: '#f3efe6' }); b.box(-2.2, 1.39, -0.94, 0.26, 0.2, 0.2, { tint: '#f3efe6' }); for (const o of [-0.09, 0.09]) b.box(-2.2 + o, 1.59, -0.95, 0.07, 0.07, 0.07, { tint: MAG }); b.box(-2.06, 1.42, -0.86, 0.07, 0.28, 0.07, { tint: '#f3efe6' }); b.box(-2.2, 1.33, -0.82, 0.2, 0.04, 0.02, { tint: YEL, emit: 0.8 });
+  b.box(-0.45, 3.85, -1.8, 7.6, 0.14, 2.0, { tint: '#c0445a', tex: 'corr', rot: [0.12, 0, 0] }); b.box(-1.25, 4.45, -0.78, 5.95, 0.8, 0.12, { tint: '#1a1430' }); for (const x of [-3.7, -1.25, 1.2]) b.box(x, 3.85, -0.8, 0.1, 0.65, 0.1, { tint: '#8d93ad' }); b.box(-0.45, 3.72, -0.76, 7.5, 0.06, 0.05, { tint: MAG, emit: 1.5, group: G.SIGN });
+  s.add(-1.25, 4.85, -0.71, 5.85, 0.73, 152, 19, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); ink.words(c, 'NEON & NORI', w / 2, 3, 2, ['#ff7aa0', '#ffb45e', '#5ef0c8']); ink.bits(c, ICON.ramen, 2, 5, 1, '#ffb45e'); ink.bits(c, ICON.sushi, w - 12, 5, 1, '#ff8a6a'); }, { group: G.SIGN, power: 1.7 });
+  // the noodle pot on its burner, a bowl and a lucky cat
+  b.cyl(POT[0], 1.09, POT[1], 0.23, 0.06, 8, { tint: '#ff7a2a', emit: 1.2, group: G.WARM }); b.cyl(POT[0], 1.15, POT[1], 0.24, 0.32, 8, { tint: '#aeb9d0', tex: 'panel' }); b.cyl(POT[0], 1.47, POT[1], 0.2, 0.015, 8, { tint: '#ffe2ae', emit: 0.5, lit: true, group: G.WARM });
+  for (const [x, z] of [[-2.2, -0.42]]) { b.box(x, 1.09, z, 0.26, 0.13, 0.26, { tint: '#d9304a' }); b.box(x, 1.22, z, 0.2, 0.02, 0.2, { tint: '#ffd9a0', emit: 0.25, lit: true }); }
+  { const x = 2.8; const z = -0.5; const fur = { tint: '#f3efe6' }; b.box(x, 1.09, z, 0.28, 0.3, 0.22, fur); b.box(x, 1.39, z + 0.01, 0.26, 0.2, 0.2, fur); for (const o of [-0.09, 0.09]) b.box(x + o, 1.59, z, 0.07, 0.07, 0.07, { tint: MAG }); b.box(x + 0.14, 1.42, z + 0.09, 0.07, 0.28, 0.07, fur); b.box(x, 1.33, z + 0.13, 0.2, 0.04, 0.02, { tint: YEL, emit: 0.8 }); }
+  // the sushi belt runs behind the screens, in at one end and out at the other
+  const [B0, B1, BY, BZ] = BELT; b.box((B0 + B1) / 2, BY - 0.09, BZ, B1 - B0 + 0.3, 0.09, 0.34, { tint: '#3a3558', tex: 'grate' }); b.box((B0 + B1) / 2, BY - 0.07, BZ + 0.18, B1 - B0 + 0.3, 0.05, 0.02, { tint: '#5ef0c8', emit: 1.4, group: G.SIGN2 }); for (const x of [B0, -1.6, 0.9, B1]) b.box(x, 1.09, BZ, 0.08, BY - 1.18, 0.2, { tint: '#8d93ad' });
+  for (const x of [B0 - 0.1, B1 + 0.1]) { b.box(x, 1.09, BZ, 0.44, BY - 0.72, 0.46, { tint: '#8a4b2c', tex: 'plank' }); b.box(x, BY + 0.37, BZ, 0.5, 0.06, 0.52, { tint: '#d9304a' }); }
+  // the big bowl on the roof
+  const [RX, RY, RZ] = RAMEN; const lacquer = { tint: '#e0263f', emit: 0.16, lit: true, solid: true, group: G.SIGN }; const pale = (tint, emit = 0.1) => ({ tint, emit, lit: true, group: G.SIGN }); b.box(RX, RY - 0.42, RZ, 0.9, 0.44, 0.7, { tint: '#3a3558', tex: 'panel' }); for (const [k, y, h] of [[0.42, 0, 0.12], [0.58, 0.1, 0.18], [0.72, 0.26, 0.2], [0.82, 0.44, 0.2]]) b.cyl(RX, RY + y, RZ, k, h, 10, lacquer); b.cyl(RX, RY + 0.62, RZ, 0.84, 0.05, 10, { tint: '#ffe08a', emit: 0.4, lit: true, group: G.SIGN }); b.cyl(RX, RY + 0.67, RZ, 0.75, 0.012, 10, { tint: '#e07a2a', emit: 0.22, lit: true, group: G.WARM });
+  for (let i = 0; i < 12; i++) b.box(RX - 0.05 + (r() - 0.5) * 0.7, RY + 0.66, RZ + (r() - 0.5) * 0.7, 0.34, 0.06, 0.07, { ...pale('#ffd070', 0.12), rot: [0, r() * 3, 0] }); for (const [x, a] of [[-0.42, 0.5], [-0.24, 0.85]]) b.box(RX + x, RY + 0.6, RZ - 0.36 + a * 0.05, 0.42, 0.62, 0.035, { tint: '#1f6a4a', tex: 'corr', rot: [-0.18, a, 0.06] });
+  b.cyl(RX - 0.3, RY + 0.69, RZ + 0.32, 0.18, 0.06, 8, pale('#ffffff')); b.box(RX - 0.3, RY + 0.75, RZ + 0.32, 0.18, 0.012, 0.05, { tint: '#ff5a90', emit: 0.9 }); b.box(RX - 0.24, RY + 0.75, RZ + 0.28, 0.05, 0.012, 0.14, { tint: '#ff5a90', emit: 0.9 }); b.box(RX + 0.32, RY + 0.68, RZ + 0.4, 0.26, 0.1, 0.2, pale('#fff6e6')); b.box(RX + 0.32, RY + 0.78, RZ + 0.4, 0.13, 0.02, 0.1, { tint: '#ff9a1a', emit: 0.9 }); for (let i = 0; i < 9; i++) b.box(RX + (r() - 0.5) * 1.0, RY + 0.72, RZ + (r() - 0.5) * 0.9, 0.06, 0.03, 0.06, { tint: '#5ef08a', emit: 0.4 });
 
   // ---- counter seats: the lantern, the counter edge and the floor cable show each seat's status
   const desks = STOOLS.map((x, i) => {
     if (x === null) return { x: SHRINE[0], z: SHRINE[1], ry: -Math.PI / 2, drone: [SHRINE[0] - 0.2, 2.9, SHRINE[1] + 0.2] };
     const own = { group: G.DESK + i }; P.stool(b, x, 0.62, 0.6, i === 2 ? '#22a89c' : '#b3122f'); P.terminal(kit, i, x, 1.09, -0.62, 0.22, 0.88, 0.54);
     b.box(x, 0.84, -0.485, 1.5, 0.06, 0.03, { tint: '#0d0a18', glow: '#ffffff', emit: 1.5, ...own });
-    b.cyl(x, 2.62, -0.78, 0.25, 0.5, 8, { tint: '#2a2434', glow: '#ffffff', emit: 1.05, lit: true, cell: 9, ...own }); for (const y of [2.56, 3.12]) b.box(x, y, -0.78, 0.3, 0.06, 0.3, { tint: '#1a1626' }); b.box(x, 3.18, -0.78, 0.03, 0.3, 0.03, { tint: '#1a1626' });
+    b.cyl(x, 3.08, -0.78, 0.22, 0.44, 8, { tint: '#2a2434', glow: '#ffffff', emit: 1.05, lit: true, cell: 9, ...own }); for (const y of [3.03, 3.51]) b.box(x, y, -0.78, 0.27, 0.06, 0.27, { tint: '#1a1626' }); b.box(x, 3.57, -0.78, 0.03, 0.2, 0.03, { tint: '#1a1626' });
     return { x, z: 0.62, ry: Math.PI - 0.12, drone: [x, 2.7, 1.9] };
   });
   [[0.35, 0], [-1.35, 2], [2.05, 3], [-3.05, 4]].forEach(([x, i]) => { const z = 1.45 + (2.05 - x) * 0.13; floorCable(b, i, [[3.3, z], [x, z], [x, 0.9]]); });
@@ -77,14 +85,14 @@ export const alley = { seed: 77, skyPower: 0.44, design(kit) {
 
   // ---- signs
   const blade = (x, y, z, w, h, txt, col, group, sz) => { b.box(x, y, z, 0.2, h, w, { tint: '#1a1430', tex: 'panel' }); s.add(x + 0.115, y + h / 2, z, w - 0.08, h - 0.08, Math.round(w * 20), Math.round(h * 20), (c, W, H) => { c.fillStyle = '#0b0614'; c.fillRect(0, 0, W, H); ink.frame(c, W, H, col); ink.vertical(c, txt, W / 2, H / 2 - (txt.length - 1) * sz * 0.52, sz, sz * 1.04, col); }, { ry: Math.PI / 2, group, power: 2 }); };
-  blade(3.6, 7.9, -4.15, 1.3, 4.6, '夜間通信', MAG, G.SIGN, 21); blade(-0.2, 8.2, -4.3, 1.0, 2.5, '薬局', '#5ef0c8', G.SIGN2, 17);
-  b.box(5.4, 10.7, -4.72, 2.8, 1.05, 0.2, { tint: '#1a1430', tex: 'panel' }); s.add(5.4, 11.22, -4.61, 2.6, 0.9, 52, 18, (c, w, h) => { c.fillStyle = '#0b0614'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, CY); ink.text(c, 'ネット', w / 2, h / 2 + 1, 14, CY); }, { group: G.SIGN2, power: 1.9 });
+  blade(3.6, 7.9, -4.15, 1.3, 4.6, 'ラーメン', '#ff5a6a', G.SIGN, 21); blade(-0.2, 8.2, -4.3, 1.0, 2.5, '寿司', '#5ef0c8', G.SIGN2, 17);
+  b.box(5.35, 10.8, -4.66, 3.2, 1.5, 0.3, { tint: '#1a1430', tex: 'panel' }); s.add(5.35, 11.55, -4.5, 3.05, 1.36, 47, 21, (c, w, h) => { c.fillStyle = '#0b0614'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, VIO); ink.words(c, "FIXER'S", w / 2, 3, 1, '#ff4a7d'); ink.words(c, 'BOOTH', w / 2, 11, 1, CY); }, { group: G.SIGN2, power: 2 });
   // bell that rings when somebody needs you, hung from the line
   b.box(3.9, 4.55, -1.5, 0.06, 1.0, 0.06, { tint: '#8d93ad' }); b.box(3.9, 3.4, -1.45, 1.25, 1.15, 0.16, { tint: '#1a1430' });
   s.add(3.9, 3.98, -1.35, 1.15, 1.05, 18, 17, (c, w, h) => { c.fillStyle = YEL; c.fillRect(0, 0, w, h); ink.bits(c, ['....##....', '...####...', '..######..', '..######..', '..######..', '..######..', '.########.', '##########', '..........', '....##....'], 4, 3, 1, '#17110a'); }, { group: G.ALERT, power: 1.3 });
 
   // ---- clutter
-  P.bulbs(b, [-4.35, 7.1, 3.9], [6.8, 6.1, -1.65], 0.25, 13); b.cable([-4.35, 6.8, 0.4], [4.1, 5.5, -1.7], 0.6, { n: 10 });
+  P.bulbs(b, [-4.3, 5.5, -1.58], [0.2, 5.5, -1.58], 0.2, 7); P.bulbs(b, [0.2, 5.5, -1.58], [6.8, 5.5, -1.58], 0.25, 9); b.cable([-4.35, 6.8, 0.4], [4.1, 5.5, -1.7], 0.6, { n: 10 });
   P.bike(b, 1.7, 4.4, 0.25, '#e0203a'); P.crate(b, 6.3, -1.2, 1.0, '#5a6fb0'); P.crate(b, 6.25, -1.2, 0.8, '#c77b3a', 0.8, 0.3); P.crate(b, 6.4, -0.1, 0.65, '#c77b3a', 0, 0.2); P.bag(b, 6.5, 3.5, 0.5); P.bag(b, 5.6, -2.3, 0.7);
   b.box(6.75, 0, -4.4, 0.3, 5.5, 0.3, { tint: '#b06a44' });
 
@@ -95,7 +103,7 @@ export const alley = { seed: 77, skyPower: 0.44, design(kit) {
 
   return {
     view: { w: 19.4, h: 18.4, target: [0, 3.75, 0], focus: [0.4, 1.5, 0.8], yaw: 45, pitch: 29, yawRange: 40 }, env: { wet: 0.55, gloss: 0, rain: 1, clip: 7.02 },
-    desks, rest: BENCH.map((z) => ({ x: -2.8, z, ry: Math.PI / 2, drone: [-1.9, 2.7, z] })), hermes: [-1.1, -1.42, 0.35],
+    desks, rest: BENCH.map((z) => ({ x: -2.8, z, ry: Math.PI / 2, drone: [-1.9, 2.7, z] })), hermes: { x: -1.1, z: -1.52, ry: 0.15, y: 0.17, job: 'ramen' },
     /** The roof screen: what matters most right now, and who it is about. */
     board: { panel: board, draw(c, w, h, rows, mood) {
       const shown = STATUS_COLOR[mood] ? mood : 'idle'; const col = STATUS_COLOR[shown]; const n = rows.filter((j) => j.status === shown).length;
@@ -110,15 +118,28 @@ export const alley = { seed: 77, skyPower: 0.44, design(kit) {
       const tree = hologram(v, { power: 0.2, group: G.SCREEN }); tree.position.set(5.5, 0.1, 4.85); tree.scale.setScalar(1.1); return tree;
     },
     finish() {
-      root.add(rain(300, [14, 15, 12], 4), steam([[2.8, 0, 5.6, '#8f7bff', 2.6], [-0.9, 0, 5.6, '#6fa8ff', 1.9], [1.2, 1.6, -0.85, '#ffcf9a', 1.4]]));
+      root.add(rain(300, [14, 15, 12], 4), steam([[2.8, 0, 5.6, '#8f7bff', 2.6], [-0.9, 0, 5.6, '#6fa8ff', 1.9], [POT[0], 1.5, POT[1], '#7a5a40', 0.7], [RAMEN[0] + 0.3, RAMEN[1] + 0.75, RAMEN[2], '#d0a884', 1.9], [RAMEN[0] - 0.5, RAMEN[1] + 0.75, RAMEN[2], '#b08a68', 1.5]]));
       // The train runs while there is work under way, and finishes its last trip when there isn't.
       const tb = new Builder({ cell: 1 }); for (let c = 0; c < 3; c++) { const x = (c - 1) * 5.3; tb.box(x, 0.25, 0, 5.1, 1.75, 1.9, { tint: '#aeb9d0', tex: 'panel', ghost: true }); tb.box(x, 2.0, 0, 4.9, 0.14, 1.6, { tint: '#5a5478', ghost: true }); tb.box(x, 0.55, 0.96, 5.1, 0.12, 0.02, { tint: MAG, emit: 1.4 }); for (let i = 0; i < 5; i++) tb.box(x - 1.9 + i * 0.95, 0.95, 0.96, 0.66, 0.62, 0.03, { tint: '#ffcf8a', emit: 0.75 }); }
       const train = new THREE.Group(); train.position.set(0, 5.95, -3.2); train.updateMatrixWorld(true); train.add(tb.mesh(materials().base, { ...world, matrix: train.matrixWorld })); root.add(train);
+      // Sushi goes round while there is work under way.
+      const [from, to, high, deep] = BELT; const N = 13; const gap = (to - from) / N; const sb = new Builder({ cell: 1 }); const ends = [];
+      for (let i = 0; i < N; i++) {
+        const x = from + i * gap; const at = (o, y, w, h, d, q) => sb.box(x + o, high + y, deep, w, h, d, { ghost: true, ...q }); const rice = { tint: '#fffaf0', emit: 0.12, lit: true }; const bright = (tint, emit = 0.3) => ({ tint, emit, lit: true }); at(0, 0, 0.32, 0.03, 0.26, bright(['#d9304a', '#2f7fd0', '#e0c25a', '#5ef0c8'][i % 4], 0.35)); at(gap / 2, 0, 0.03, 0.012, 0.3, { tint: '#8d93ad' });
+        [() => { at(0, 0.03, 0.24, 0.08, 0.13, rice); at(0, 0.11, 0.28, 0.05, 0.15, bright('#ff7a3a')); at(0.02, 0.161, 0.04, 0.004, 0.15, bright('#ffd0b0')); }, () => { for (const o of [-0.075, 0.075]) { at(o, 0.03, 0.13, 0.13, 0.14, { tint: '#1a4a38' }); at(o, 0.16, 0.1, 0.012, 0.11, rice); at(o, 0.17, 0.045, 0.012, 0.045, bright('#ff5a4a', 0.6)); } }, () => { at(0, 0.03, 0.24, 0.08, 0.13, rice); at(0, 0.11, 0.27, 0.06, 0.15, bright('#ffd84a')); at(0, 0.03, 0.05, 0.142, 0.155, { tint: '#1a4a38' }); },
+          () => { at(0, 0.03, 0.24, 0.08, 0.13, rice); at(0, 0.11, 0.28, 0.05, 0.15, bright('#e02a4a')); }, () => { at(0, 0.03, 0.2, 0.13, 0.17, { tint: '#1a4a38' }); at(0, 0.16, 0.17, 0.04, 0.14, bright('#ff6a1a', 0.8)); }][(i * 3) % 5]();
+        ends.push(sb.p.length / 3);
+      }
+      const belt = sb.mesh(materials().base, world); root.add(belt); const spots = belt.geometry.attributes.position; const start = spots.array.slice(); let gone = 0; const serve = () => { let n = 0; ends.forEach((end, i) => { const o = ((i * gap + gone) % (to - from)) - i * gap; for (; n < end; n++) spots.array[n * 3] = start[n * 3] + o; }); spots.needsUpdate = true; };
+      // Chopsticks lift noodles out of the big bowl.
+      const nb = new Builder({ cell: 0.5 }); for (const o of [0, 0.1]) nb.beam([-0.22, 0.42 - o * 0.6, o - 0.05], [1.35, 1.5 + o, 0.02 + o * 2.2], 0.07, { tint: '#ff4a5a', emit: 0.35, lit: true }); for (let i = 0; i < 8; i++) nb.box(-0.16 + (i % 4) * 0.075, -0.42 + (i % 3) * 0.03, -0.07 + (i >> 2) * 0.12, 0.045, 0.92 + (i % 2) * 0.05, 0.045, { tint: '#ffd070', emit: 0.2, lit: true });
+      const bite = new THREE.Group(); const [bx, by, bz] = RAMEN; bite.position.set(bx, by + 0.7, bz + 0.05); bite.updateMatrixWorld(true); bite.add(nb.mesh(materials().base, { ...world, matrix: bite.matrixWorld })); root.add(bite); let bites = 0;
       let tx = 99; let before = 0; let resting = 0; const lit = Array(5).fill(0); const order = [3, 1, 4, 2, 0];
       return {
         jobs(list) { resting = list.filter((j) => j.status === 'idle').length; },
         tick(t, dt, { busy }) {
           const step = Math.max(0, Math.min(0.2, t - before)); before = t; if (tx < 40) tx += step * 7; else if (busy) tx = -16; train.position.x = tx; train.visible = Math.abs(tx) < 15.5;
+          if (busy) { gone += step * 0.35; serve(); } if (busy || bites % 1 > 0.02) bites += step * 0.22; const up = Math.min(1, Math.sin((bites % 1) * Math.PI) * 1.4); bite.position.y = by + 0.7 + up * 0.42; bite.rotation.z = up * 0.05 + Math.sin(t * 6) * 0.015 * up;
           const k = 1 - Math.exp(-dt * 3); order.forEach((w, i) => { lit[w] += ((i < resting ? 1 : 0.06) - lit[w]) * k; U.uG.value[G.WIN + w] = lit[w]; });
         },
       };

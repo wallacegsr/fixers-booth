@@ -5,7 +5,10 @@ import { createServer } from 'node:http';
 const CODE = 'Here it is:\n\n```js\n' + Array.from({ length: 20 }, (_, i) => `const row${i + 1} = "<img src=x onerror=window.pwned=1>";`).join('\n') + '\n```\n\nThat is all.';
 
 export async function fakeHermes(key) {
-  const runs = new Map(); const locked = new Map(); const kept = []; const calls = []; let n = 0; const sessions = [{ id: 'booth-old', source: 'api_server' }];
+  const runs = new Map(); const locked = new Map(); const kept = []; const calls = []; let n = 0; // Newest first, the way Hermes lists them. The one in the middle was shrunk, so it goes on under another ID.
+  const sessions = [...Array.from({ length: 200 }, (_, i) => ({ id: `cli-${i}`, title: 'Private chat', preview: 'not for this app', last_active: 1790000900 })), { id: 'booth-old', source: 'api_server', title: null, preview: 'Earlier request', last_active: 1790000005 }, { id: '20260901_shrunk', _lineage_root_id: 'booth-long', title: 'A long one', last_active: 1780000000 }, { id: 'booth-gone', title: 'Deleted since', last_active: 1770000000 }];
+  const LONG = [{ id: 1, role: 'user', content: 'What is in the folder?', timestamp: 1780000000 }, { id: 2, role: 'assistant', content: '', timestamp: 1780000001, tool_calls: [{ id: 'call_a', function: { name: 'terminal', arguments: '{"timeout":5,"command":"ls -la\\nsecond line"}' } }, { id: 'call_b', function: { name: 'web_search', arguments: 'not json' } }] },
+    { id: 3, role: 'tool', tool_call_id: 'call_a', content: '{"output":"a.txt', content_truncated: true, content_chars: 40_000 }, { id: 4, role: 'user', content: 'internal note', display_kind: 'hidden' }, { id: 5, role: 'assistant', content: [{ type: 'text', text: 'One file, and a key: sk-abcdefghijklmnopqrstuvwx' }], timestamp: 1780000009 }];
   const emit = (run, event, data = {}) => { const frame = `event: ${event}\ndata: ${JSON.stringify({ event, run_id: run.id, ...data })}\n\n`; run.log.push(frame); for (const r of run.watch) r.write(frame); };
   const end = (run, status, data = {}) => { run.status = status; emit(run, `run.${status}`, data); for (const r of run.watch) r.end(); };
   const server = createServer(async (req, res) => {
@@ -13,7 +16,9 @@ export async function fakeHermes(key) {
     const json = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
     if (req.headers.authorization !== `Bearer ${key}`) return json(401, { error: 'Invalid API key' });
     if (path === '/v1/capabilities') return json(200, { object: 'hermes.api_server.capabilities', features: { run_submission: true, run_events_sse: true, run_stop: true } });
-    if (path === '/api/sessions') return json(200, { object: 'list', data: sessions });
+    if (path === '/api/sessions') { const q = new URL(req.url, 'http://x').searchParams; const from = Number(q.get('offset') ?? 0); const limit = Number(q.get('limit') ?? 50); return json(200, { object: 'list', data: sessions.slice(from, from + limit), has_more: from + limit < sessions.length }); }
+    if (path === '/api/sessions/booth-long/messages') { const all = req.url.includes('include_compacted=true'); return json(200, { object: 'list', data: all ? LONG : LONG.slice(2), pagination: { has_more: all } }); }
+    if (path === '/api/sessions/booth-long/messages/3') return json(200, { object: 'hermes.message', data: { ...LONG[2], content: JSON.stringify({ output: 'a.txt\n', exit_code: 0 }) } }); if (path === '/api/sessions/booth-long/messages/5') return json(200, { object: 'hermes.message', data: LONG[4] });
     if (path === '/api/sessions/booth-old/messages') return json(200, { object: 'list', data: [{ role: 'user', content: 'Earlier request', timestamp: 1790000000 }, { role: 'assistant', content: 'Earlier answer', timestamp: 1790000005 }, ...kept] });
     if (path === '/v1/runs' && req.method === 'POST') {
       const run = { id: `run_${++n}`, status: 'running', log: [], watch: new Set(), input: body.input, controls: [], session: body.session_id }; runs.set(run.id, run); json(202, { run_id: run.id, status: 'started' });

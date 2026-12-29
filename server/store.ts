@@ -18,6 +18,10 @@ export interface GitWork { repo: string; text: string; status: 'running' | 'done
 export interface Plan { id: string; name: string; meters: { label: string; percent: number; resets: number }[]; at: number }
 /** What each model used in OpenCode over some days. */
 export interface Spent { provider: string; model: string; steps: number; tokens: number; cached: number; cost: number }
+/** An earlier conversation with Hermes. "last" is when something was last said in it. */
+export interface Talk { id: string; title: string; last: number; current: boolean }
+/** What was said in one. "size" is roughly how many tokens Hermes reads again with each request in it, and "more" is set when the start is left out. */
+export interface TalkText { lines: Line[]; size: number; more: boolean }
 export interface FileChange { file: string; status: string; added: number; removed: number }
 export interface Hermes { status: Status; now: string; tokens: number; ask: Ask | null }
 export type LinkState = 'up' | 'down' | 'off';
@@ -81,8 +85,8 @@ export class Store {
     this.#lines.set(id, list); const data = JSON.stringify({ id, line }); for (const fn of this.#listeners) fn('line', data);
   }
   lines(id: string): Line[] { return this.#lines.get(id) ?? []; }
-  /** Clears what is shown and says why, on every open page. */
-  restart(id: string, why: string): void { const lines: Line[] = [{ t: Date.now(), kind: 'note', text: why }]; this.#lines.set(id, lines); const data = JSON.stringify({ id, lines }); for (const l of this.#listeners) l('lines', data); }
+  /** Shows something else from now on and says why, on every open page. */
+  restart(id: string, why: string, before: Line[] = []): void { const lines: Line[] = [...before.slice(-79), { t: Date.now(), kind: 'note', text: why }]; this.#lines.set(id, lines); const data = JSON.stringify({ id, lines }); for (const l of this.#listeners) l('lines', data); }
   setLines(id: string, lines: Line[]): void { this.#lines.set(id, lines.filter((l) => l.text.trim()).slice(-80)); }
   forget(id: string): void { this.#lines.delete(id); }
   subscribe(fn: Listener): () => void { this.#listeners.add(fn); return () => { this.#listeners.delete(fn); }; }
@@ -95,6 +99,8 @@ export type Action =
   | { type: 'pause' | 'resume' | 'stop' | 'seen'; id: string }
   /** Hermes only: goes on in a new conversation. */
   | { type: 'new'; id: string }
+  /** Hermes only: goes back to an earlier conversation. */
+  | { type: 'continue'; id: string; talk: string }
   | { type: 'approve'; id: string; ask: string }
   | { type: 'deny'; id: string; ask: string; why: string }
   | { type: 'reply'; id: string; ask: string; answer: Record<string, string | number | boolean | string[]> }
@@ -126,6 +132,9 @@ export interface Backend {
   halt?(ref: string): Promise<void>;
   /** Picks up work that was started before a restart. */
   follow?(ref: string, text: string): void;
+  /** Earlier conversations, newest first, and what was said in one. */
+  talks?(): Promise<Talk[]>;
+  talk?(id: string): Promise<TalkText>;
   /** The prompt that work was started with. */
   prompt?(ref: string): Promise<string>;
 }

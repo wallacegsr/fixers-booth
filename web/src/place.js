@@ -13,7 +13,7 @@ const PANE = [22, 20]; // pixels in one window
  * design(kit) builds the scenery and returns:
  *   view      camera, env: wet, gloss, rain, clip
  *   desks     DESKS spots for active jobs, rest: spots for finished ones; each { x, z, ry, seat, drone }
- *   hermes    [x, z, turn]
+ *   hermes    { x, z, ry, y, job }, with a job from JOBS in cast.js
  *   windows   optional: one [x, y, z, w, h, ry, rx] per job that has a room, best spots first
  *   doors     optional: ways to other places, { to, label, at, box }
  *   board     { panel, draw(c, w, h, rows, mood, jobs) }
@@ -37,7 +37,7 @@ export function createPlace({ seed, skyPower, design }) {
   const panes = (d.windows ?? []).map(([x, y, z, w, h, ry]) => { const a = Math.abs(Math.cos(ry)) * w / 2 + 0.12; const c = Math.abs(Math.sin(ry)) * w / 2 + 0.12; return { job: null, actor: { state: 'idle', root: { position: new THREE.Vector3(x, y + h / 2, z) }, iconY: -0.4, hit: new THREE.Box3(new THREE.Vector3(x - a, y - h / 2, z - c), new THREE.Vector3(x + a, y + h / 2, z + c)) } }; });
   const glass = panes.length ? new Panel(PANE[0] * 4, PANE[1] * Math.ceil(panes.length / 4), { power: 1.7 }) : null; if (glass) flat(d.windows, glass, 4, Math.ceil(panes.length / 4));
   const doors = (d.doors ?? []).map((way) => ({ ...way, id: 'to:' + way.to, actor: { hit: new THREE.Box3(new THREE.Vector3(...way.box.slice(0, 3)), new THREE.Vector3(...way.box.slice(3))) } }));
-  const hermes = fixer(d.hermes[0], d.hermes[1], d.hermes[2], world); hermes.setState('idle'); root.add(hermes.root, hermes.bubble); const extra = d.finish?.() ?? {};
+  const hermes = fixer(d.hermes, world); hermes.setState('idle'); root.add(hermes.root, hermes.bubble); const extra = d.finish?.() ?? {};
 
   // ------------------------------------------------------------ live state
   const cast = new Map(); const placed = new Map(); const helpers = []; let jobs = []; let holo = null; let holoKey = ''; let boardKey = null; let mood = 'idle'; let chosen = null;

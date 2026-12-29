@@ -2,7 +2,7 @@
 
 A small 3D cyberpunk scene that shows what your coding agents are doing and lets you steer them. It works with [OpenCode](https://opencode.ai) and [Hermes Agent](https://github.com/NousResearch/hermes-agent) running on your own server, and you use it from a browser on any machine.
 
-![The street, with one agent waiting for permission](docs/street.jpg)
+![The Steep End, with one agent waiting for permission](docs/street.jpg)
 
 Each job is a person at a desk. Their screen, the lights around their seat and the sign over their head show how it is going:
 
@@ -16,15 +16,15 @@ Each job is a person at a desk. Their screen, the lights around their seat and t
 
 Drones are helpers (subagents), and the tank fills with the tokens used by the jobs shown. The list on the side always has every job, also when there are more than fit in the picture.
 
-There are three places, and you can switch at the top at any time. They show the same jobs.
+Fixer's Booth has three places. Hermes runs all of them, they show the same jobs, and you can switch at the top at any time.
 
-- **Street**: the overview, under the Fixer's Booth sign. Every job has a lit window in the building, up to twelve, and you can click a window to open its job. The first five active jobs sit outside with Hermes at the counter, and finished ones wait at the bus stop. The roof screen counts jobs by status, each project is a koi, and there is traffic while work is under way. Click the bar's door or the red gate to go there.
-- **Café**: inside Chrome & Tonic, the bar on the corner. Hermes serves, active jobs sit at the five desks and finished ones at the bar. The board lists who is up next.
-- **Alley**: Hermes runs a noodle stall in the rain. Active jobs sit at the counter and at the shrine of servers, and finished ones wait on the bench. The roof screen shows what matters most, the train runs while there is work under way, and a lit capsule window is a quiet job.
+- **The Steep End**, the café out front, is the overview. Hermes pours tea at the counter. Every job has a lit window in the building, up to twelve, and you can click a window to open its job. The first five active jobs sit outside, and finished ones wait at the bus stop. The roof screen counts jobs by status, each project is a koi, and while work is under way there is traffic, and the tea bag in the big cup goes up and down. Click the bar's door or the red gate to go there.
+- **Chrome & Tonic**, the bar inside. Hermes mixes drinks, active jobs sit at the five desks and finished ones at the bar. A drink goes round on the rail for each job that is running, up to three, and the board lists who is up next.
+- **Neon & Nori**, the ramen and sushi place in the alley. Hermes cooks the noodles. Active jobs sit at the counter and at the shrine of servers, and finished ones wait on the bench. The roof screen shows what matters most, the train and the sushi belt run while there is work under way, and a lit capsule window is a quiet job.
 
-![Inside Chrome & Tonic](docs/bar.jpg)
+![Chrome & Tonic](docs/bar.jpg)
 
-![The alley](docs/alley.jpg)
+![Neon & Nori](docs/alley.jpg)
 
 ## The board
 
@@ -78,6 +78,16 @@ Open a step to see what the command printed, or the lines an edit changed. Above
 
 ![What a job changed, and what its tests printed](docs/changes.jpg)
 
+## History
+
+**History**, on Hermes, lists your earlier conversations with it. Open one to read it, with the steps it took and what they printed. Reading changes nothing and costs no tokens.
+
+**Continue** goes back to that conversation, and your next request carries on there. Below the conversation you see roughly how many tokens Hermes reads again with every request in it, so you can decide whether a new one is cheaper.
+
+Only conversations that you started in Fixer's Booth are listed. What you do with Hermes in a terminal or a chat app stays there.
+
+![An earlier conversation with Hermes](docs/history.jpg)
+
 ## Alerts
 
 With **Alerts** on, your browser tells you when an agent needs you, finishes or stops with an error, while you are looking at something else. A click opens that job. An alert shows the agent's name and the job's title, never the command, and with **Hide details** on only the name.
@@ -90,6 +100,7 @@ They come from the open page and don't pass through a push service, so keep a ta
 - Pause, resume and stop one job or all of them.
 - Add instructions at a job's next step, or for when it finishes.
 - Start a **New conversation** with Hermes, or send `/new`. Its other slash commands only work in its own apps.
+- Read earlier conversations with Hermes, and continue one.
 - Approve a command once, deny it, or deny it with a reason so the job carries on another way.
 - Clone, update, commit and push your projects.
 - Hide all titles, text and commands with **Hide details** when someone is looking over your shoulder.
@@ -104,7 +115,7 @@ Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and 
 - Extra instructions are part of the conversation, so they cost what they would cost anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt cache. The next step then pays full price for the conversation so far.
 
-The usage bars and everything under Projects cost no tokens.
+The usage bars, History and everything under Projects cost no tokens.
 
 ## Try it
 
@@ -179,7 +190,7 @@ Whoever signs in can tell your agents what to do, so treat the password like one
 - For the usage bars, the plugin keeps only what ChatGPT and Copilot say about limits, which comes in a few headers or in a message of its own. It passes over everything else and doesn't touch sign-ins or keys.
 - Anything an agent writes is shown as plain text, never as part of the page. Things that look like keys or passwords are masked, but don't rely on that to catch everything.
 - The page loads nothing from other sites and sends nothing to them. There is no tracking.
-- Only the board is saved: the prompts on your cards, in one file in the `/data` volume that only the app can read. It is not encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them. What agents write is neither saved nor logged, and a restart signs everyone out.
+- Only the board is saved: the prompts on your cards, in one file in the `/data` volume that only the app can read. It is not encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them. What agents write is neither saved nor logged, and a restart signs everyone out. History is read from Hermes when you open it.
 - The links to OpenCode and Hermes carry no password. Those pages have a sign-in of their own, so check that it is on before you make them reachable.
 - The container runs as an ordinary user with a read-only disk, no extra rights and no access to Docker.
 
@@ -188,9 +199,9 @@ Please report security problems [privately](SECURITY.md).
 ## Good to know
 
 - Pause takes effect before the next model call or tool call. A command that is already running finishes first.
-- Only its own conversation with Hermes is shown. Chats you have with Hermes elsewhere stay there, but the OpenCode jobs they start do appear.
+- Chats you have with Hermes elsewhere are not shown, but the OpenCode jobs they start do appear.
 - If Hermes soon says that a conversation has grown too long, check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service.
-- For Hermes, output can be opened for steps since Fixer's Booth last started, and there is no list of changed files.
+- For Hermes there is no list of changed files.
 - If Projects says that a folder belongs to another user, Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R`.
 - The usage bars were tested with made-up replies in the format each provider uses, not with a real account of each. Providers can change that format at any time; then a bar stays away.
 - Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation and source, and tested against a stand-in.

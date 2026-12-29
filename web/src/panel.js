@@ -8,7 +8,7 @@ const ORDER = { needs: 0, error: 1, working: 2, paused: 3, done: 4, idle: 5 };
 export const count = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(n < 10_000 ? 1 : 0) + 'k' : String(n));
 const span = (ms) => { const m = Math.floor(ms / 60_000); return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
-export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure, fold, onFold, output, changes: listOf, patch }) {
+export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure, onHistory, fold, onFold, output, changes: listOf, patch }) {
   let state = null; let chosen = 'hermes'; let hidden = false; let view = 'agent'; let card = null; let whole = ''; const drafts = new Map(); const logs = new Map(); const keys = {};
   const $ = (id) => root.querySelector('#' + id); const say = (text) => (hidden ? 'Hidden' : text);
   const list = $('list'); const detail = $('detail'); const fresh = $('fresh'); const input = $('say'); const note = $('note');
@@ -62,7 +62,7 @@ export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure
     section('acts', [a.id, a.status, up, state.canPause, page], () => [
       a.id !== 'hermes' && a.status === 'working' && state.canPause && button('Pause', '', { type: 'pause', id: a.id }, !up), a.status === 'paused' && button('Resume', 'main', { type: 'resume', id: a.id }, !up),
       (live && a.id !== 'hermes' || a.id === 'hermes' && (a.status === 'working' || a.status === 'needs')) && button('Stop', 'stop', { type: 'stop', id: a.id }, !up), (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up),
-      a.id === 'hermes' && !live && button('New conversation', '', async () => { if (await sure('Start a new conversation?', 'Hermes will not see what was said in this one. Finished work and OpenCode jobs stay as they are.', 'Start new')) void run({ type: 'new', id: 'hermes' }, () => input.focus()); }, !up),
+      a.id === 'hermes' && !live && button('New conversation', '', async () => { if (await sure('Start a new conversation?', 'Hermes will not see what was said in this one. Finished work and OpenCode jobs stay as they are.', 'Start new')) void run({ type: 'new', id: 'hermes' }, () => input.focus()); }, !up), a.id === 'hermes' && button('History', '', onHistory, !up),
       page && el('a', { class: 'act away-link', href: page, target: '_blank', rel: 'noopener noreferrer', title: `Opens this in ${app}'s own page. You sign in there separately.` }, `Open in ${app}`)]);
     const when = $('when'); when.hidden = !live; $('say-label').textContent = chosen === 'hermes' ? (live ? 'Add instructions' : 'Ask Hermes') : live ? 'Add instructions' : 'Give it more to do'; $('send').disabled = !up;
   }
@@ -103,5 +103,5 @@ export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure
     if (hidden || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || (back < 0 && (input.value || e.key === 'ArrowDown'))) return; const old = log.asked(); const next = Math.min(old.length - 1, back + (e.key === 'ArrowUp' ? 1 : -1)); if (!old.length) return; e.preventDefault(); back = next; input.value = back < 0 ? '' : old[old.length - 1 - back]; input.setSelectionRange(input.value.length, input.value.length);
   });
   setInterval(render, 30_000); // keeps "running for" moving
-  return { update(next) { const first = !state; state = next; if (first) { const need = next.jobs.find((j) => j.status === 'needs'); choose(need?.id ?? 'hermes'); } else render(); }, choose, edit, startIn, addLine, setLines, reload: () => { logs.clear(); void load(chosen); }, hide(on) { hidden = on; log.hide(on); changes.hide(on); $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value; render(); }, run, tell, warn };
+  return { update(next) { const first = !state; state = next; if (first) { const need = next.jobs.find((j) => j.status === 'needs'); choose(need?.id ?? 'hermes'); } else render(); }, choose, edit, startIn, focus: () => input.focus({ preventScroll: true }), addLine, setLines, reload: () => { logs.clear(); void load(chosen); }, hide(on) { hidden = on; log.hide(on); changes.hide(on); $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value; render(); }, run, tell, warn };
 }

@@ -6,7 +6,8 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
 import { BRANCH, FOLDER, type GitAction, type GitDesk } from './git.ts';
-import { Refused, type Action, type BoardAction, type FileChange, type Lane, type Spent, type Store } from './store.ts';
+import { TALK } from './hermes.ts';
+import { Refused, type Action, type BoardAction, type FileChange, type Lane, type Spent, type Store, type Talk, type TalkText } from './store.ts';
 
 const HEADERS = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -22,6 +23,7 @@ const word = (v: unknown, max: number): string => { if (typeof v !== 'string' ||
 const askID = (v: unknown): string => { if (typeof v !== 'string' || !/^[\w:.-]{1,120}$/.test(v)) throw new Bad(400, 'Unknown question.'); return v; };
 
 const cardID = (v: unknown): string => { if (typeof v !== 'string' || !/^c_[a-f0-9]{16}$/.test(v)) throw new Bad(400, 'Unknown card.'); return v; };
+const talkID = (v: unknown): string => { if (typeof v !== 'string' || !TALK.test(v)) throw new Bad(400, 'Unknown conversation.'); return v; };
 const lane = (v: unknown): Lane => { if (v !== 'todo' && v !== 'hermes' && v !== 'opencode' && v !== 'done') throw new Bad(400, 'Unknown list.'); return v; };
 const project = (v: unknown): string => (v ? text(v, 100, 'The project') : '');
 
@@ -32,6 +34,7 @@ export function parseAction(b: any): Action | BoardAction | GitAction {
   switch (b.type) {
     case 'pause': case 'resume': case 'stop': case 'seen': return { type: b.type, id: target(b.id) };
     case 'new': return { type: 'new', id: 'hermes' };
+    case 'continue': return { type: 'continue', id: 'hermes', talk: talkID(b.talk) };
     case 'approve': return { type: 'approve', id: target(b.id), ask: askID(b.ask) };
     case 'deny': return { type: 'deny', id: target(b.id), ask: askID(b.ask), why: b.why ? text(b.why, 2000, 'The reason') : '' };
     case 'say': return { type: 'say', id: target(b.id), text: text(b.text, 12_000, 'The message'), when: b.when === 'next' ? 'next' : 'now' };
@@ -75,6 +78,7 @@ const summary = (all: FileChange[]): object => ({ files: all.slice(0, 300), tota
 export interface Desk {
   act(a: Action | BoardAction | GitAction): Promise<void>; git: GitDesk; spent(days: number): Promise<Spent[]>; history(id: string): Promise<void>; prompt(card: string): Promise<string>;
   output(id: string, ref: string): Promise<string>; changes(id: string): Promise<FileChange[]>; patch(id: string, file: string): Promise<string>;
+  talks(): Promise<Talk[]>; talk(id: string): Promise<TalkText>;
 }
 
 export function serve(config: Config, store: Store, desk: Desk, dist = join(import.meta.dirname, '../web/dist')): Server {
@@ -127,6 +131,8 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
       if (path === '/api/card' && req.method === 'GET') { const id = cardID(url.searchParams.get('id')); return json(res, 200, { id, text: await desk.prompt(id) }); }
       if (path === '/api/output' && req.method === 'GET') { const id = target(url.searchParams.get('id')); return json(res, 200, { text: await desk.output(id, word(url.searchParams.get('ref'), 300)) }); }
       if (path === '/api/changes' && req.method === 'GET') { const id = target(url.searchParams.get('id')); const file = url.searchParams.get('file'); return json(res, 200, file === null ? summary(await desk.changes(id)) : { patch: await desk.patch(id, word(file, 400)) }); }
+      if (path === '/api/talks' && req.method === 'GET') return json(res, 200, { talks: await desk.talks() });
+      if (path === '/api/talk' && req.method === 'GET') return json(res, 200, await desk.talk(talkID(url.searchParams.get('id'))));
       if (path === '/api/projects' && req.method === 'GET') { await desk.git.refresh(); return json(res, 200, { ok: true }); }
       if (path === '/api/project' && req.method === 'GET') { const repo = folder(url.searchParams.get('repo')); const file = url.searchParams.get('file'); if (file !== null) return json(res, 200, { patch: await desk.git.patch(repo, word(file, 1000)) }); const { branches, files } = await desk.git.look(repo); return json(res, 200, { branches, ...summary(files) }); }
       if (path === '/api/spent' && req.method === 'GET') { const days = Number(url.searchParams.get('days')); if (![1, 7, 30].includes(days)) throw new Bad(400, 'Not understood.'); return json(res, 200, { models: await desk.spent(days) }); }

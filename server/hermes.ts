@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.ts';
 import { sse } from './sse.ts';
-import { LONG, Refused, clean, printed, type Action, type Backend, type CardStatus, type Store } from './store.ts';
+import { LONG, Refused, clean, printed, type Action, type Backend, type CardStatus, type Line, type Store, type Talk, type TalkText } from './store.ts';
 
 interface Run { run_id: string; status: string; output?: string; error?: unknown; usage?: { total_tokens?: number }; pending_controls?: { prompt_id?: string; request_id?: string; execution_generation?: number }[]; delivery?: string; admission_id?: string; execution_generation?: number }
 // Hermes makes its own key on its first start and prefers it to the one in its environment.
@@ -14,6 +14,26 @@ const LOCKED = /\bunknown_execution\b/;
 const COMMAND = /^\s*\/(?:[a-z][a-z_-]*\s*$|(?:compress|model|personality|title|resume)\s)/i;
 export const HERMES = 'hermes';
 export const NEW = 'New conversation. Hermes does not see what was said before. That is still in its own history.';
+export const BACK = 'You are back in this conversation. Hermes sees what was said above.';
+/** The conversations that this app started. Everything else in Hermes is none of its business. */
+export const TALK = /^booth-[\w-]{1,80}$/;
+/** When Hermes shrinks a long conversation, it goes on under another ID. The first one keeps working, so that is the one to use. */
+const nameOf = (s: any): string => [s._lineage_root_id, s.id, s.session_id].map(String).find((id) => TALK.test(id)) ?? '';
+const moment = (v: unknown): number => { const n = Number(v); return n > 0 ? (n < 1e12 ? n * 1000 : n) : 0; };
+const words = (v: unknown): string => (typeof v === 'string' ? v : Array.isArray(v) ? v.map((p) => (typeof p === 'string' ? p : p?.text ?? '')).filter(Boolean).join('\n') : '');
+const parse = (v: unknown): any => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return null; } };
+/** Turns saved messages into what the activity window shows. A step can be opened when its output was saved. */
+function linesOf(list: any[], talk: string): Line[] {
+  const lines: Line[] = []; const printedIn = new Map<string, number>(); for (const m of list) if (m.role === 'tool' && m.tool_call_id && Number.isInteger(m.id)) printedIn.set(m.tool_call_id, m.id);
+  for (const m of list) {
+    if (m.display_kind === 'hidden' || (m.role !== 'user' && m.role !== 'assistant')) continue; const t = moment(m.timestamp); const text = clean(words(m.content), LONG).trim(); if (text) lines.push({ t, kind: m.role === 'user' ? 'you' : 'agent', text });
+    const calls = parse(m.tool_calls); if (Array.isArray(calls)) for (const c of calls) {
+      const given = parse(c?.function?.arguments) ?? {}; const about = [given.command, given.path, given.query, given.url, given.pattern, ...Object.values(given)].find((v) => typeof v === 'string' && v.trim()) as string | undefined; const row = printedIn.get(c?.id);
+      lines.push({ t, kind: 'tool', text: clean(`Using ${String(c?.function?.name ?? 'a tool').replaceAll('_', ' ')}${about ? `: ${about.trim().split('\n')[0]}` : ''}`, 300), ...(row === undefined ? {} : { ref: `${talk}/${row}` }) });
+    }
+  }
+  return lines;
+}
 /** Hermes wraps what a command printed in JSON. */
 function unwrap(content: unknown): string {
   let v = content; if (typeof v === 'string') try { v = JSON.parse(v); } catch { return printed(content as string); } if (!v || typeof v !== 'object') return printed(String(content ?? ''));
@@ -55,13 +75,33 @@ export class HermesLink implements Backend {
   #open(session: string): void { this.#session = session; if (this.#config.hermes.page) { this.#store.state.pages.hermes = `${this.#config.hermes.page}/#/${encodeURIComponent(session)}`; this.#store.changed(); } }
   /** Picks up its last conversation, so a restart does not lose the thread. */
   async #resume(): Promise<void> {
-    let found = ''; try { const r = await this.#api<any>('GET', '/api/sessions?limit=50'); const list: any[] = r.data ?? r.sessions ?? r.items ?? []; found = String(list.map((s) => s.id ?? s.session_id).find((id) => /^booth-[\w-]+$/.test(String(id))) ?? ''); } catch { /* start a new one */ }
+    let found = ''; try { found = (await this.#list(1))[0]?.id ?? ''; } catch { /* start a new one */ }
     this.#open(found || `booth-${randomUUID()}`); if (!found) return;
-    try {
-      const r = await this.#api<any>('GET', `/api/sessions/${encodeURIComponent(found)}/messages?inline_images=false`); const list: any[] = r.data ?? r.messages ?? r.items ?? [];
-      this.#store.setLines(HERMES, list.filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-40)
-        .map((m) => ({ t: Number(m.timestamp) > 0 ? Number(m.timestamp) * (Number(m.timestamp) < 1e12 ? 1000 : 1) : 0, kind: m.role === 'user' ? 'you' as const : 'agent' as const, text: clean(m.content, LONG) })));
-    } catch { /* the conversation still continues, just without its history on screen */ }
+    try { this.#store.setLines(HERMES, (await this.#read(found)).lines); } catch { /* the conversation still continues, just without its history on screen */ }
+  }
+  /** Its own conversations, the last used first. Chats from other apps are skipped, so it may have to look further back. */
+  async #list(most: number): Promise<Talk[]> {
+    const found = new Map<string, Talk>();
+    for (let from = 0; from < 1000 && found.size < most; from += 200) {
+      const r = await this.#api<any>('GET', `/api/sessions?limit=200&offset=${from}`); const list: any[] = r.data ?? r.sessions ?? r.items ?? [];
+      for (const s of list) { const id = nameOf(s); if (id && !found.has(id)) found.set(id, { id, title: clean(String(s.title || s.preview || '').trim().split('\n')[0], 120), last: moment(s.last_active ?? s.started_at), current: id === this.#session }); } if (!r.has_more || !list.length) break;
+    }
+    return [...found.values()].sort((a, b) => b.last - a.last).slice(0, most);
+  }
+  /** What was said, also the part that Hermes has shrunk since. The size counts only what it still reads. */
+  async #read(id: string): Promise<TalkText> {
+    const path = `/api/sessions/${encodeURIComponent(id)}/messages?inline_images=false&tool_preview_chars=200&order=latest&limit=500`; const rows = (r: any): any[] => (r.data ?? r.messages ?? r.items ?? []).slice(-500);
+    const [all, now] = await Promise.all([this.#api<any>('GET', path + '&include_compacted=true'), this.#api<any>('GET', path)]); const lines = linesOf(rows(all), id); let more = all.pagination?.has_more === true;
+    for (let room = lines.reduce((n, l) => n + l.text.length, 0); room > 1_500_000; more = true) room -= lines.shift()!.text.length;
+    const size = rows(now).reduce((n: number, m) => n + (Number(m.content_chars) || words(m.content).length) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0); return { lines, size: Math.round(size / 4), more };
+  }
+  #up(): void { if (this.#store.state.links.hermes !== 'up') throw new Refused('Hermes is not connected right now.'); }
+  async talks(): Promise<Talk[]> { this.#up(); return this.#list(200); }
+  async talk(id: string): Promise<TalkText> { this.#up(); try { return await this.#read(id); } catch (e) { if ((e as { status?: number }).status === 404) throw new Refused('Hermes no longer has that conversation.'); throw e; } }
+  /** Goes back to an earlier conversation. Nothing is sent until the next request. */
+  async #back(id: string): Promise<void> {
+    const free = (): void => { if (this.#runs.size) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); }; free(); if (id === this.#session) return;
+    const { lines } = await this.talk(id); free(); this.#open(id); this.#store.restart(HERMES, BACK, lines); this.#show('idle', 'Ready for a request');
   }
   async history(): Promise<void> { /* loaded when the link comes up */ }
 
@@ -144,6 +184,9 @@ export class HermesLink implements Backend {
 
   /** Reads what a step printed from the conversation. Until Hermes has written it there, only the start of it is known. */
   async output(_: string, ref: string): Promise<string> {
+    const [, talk, row] = ref.match(/^(booth-[\w-]{1,80})\/(\d{1,15})$/) ?? []; if (talk) { // a step from the history
+      try { const r = await this.#api<any>('GET', `/api/sessions/${encodeURIComponent(talk)}/messages/${row}`); if (r.data?.role === 'tool') return unwrap(words(r.data.content) || r.data.content) || 'It printed nothing.'; } catch { /* said below */ } throw new Refused('Hermes no longer has what this printed.');
+    }
     const s = this.#steps.get(ref); if (!s) throw new Refused('That step is no longer there.'); if (s.start === null && this.#runs.size) throw new Refused('Still running. Open this again when it is done.');
     try { const r = await this.#api<any>('GET', `/api/sessions/${encodeURIComponent(s.session)}/messages?inline_images=false&order=latest&limit=200`); const m = (r.data ?? r.messages ?? r.items ?? []).find((x: any) => x.role === 'tool' && x.tool_call_id === ref); if (m?.content) return unwrap(m.content) || 'It printed nothing.'; } catch { /* the start will do */ }
     if (s.start === null) return 'Hermes did not say what this printed.'; return s.start ? `${unwrap(s.start)}${s.start.length >= 500 ? '\n\n[ Hermes only passed on the start of this so far ]' : ''}` : 'It printed nothing.';
@@ -151,13 +194,12 @@ export class HermesLink implements Backend {
 
   /** Returns the ID of the request, or nothing when it only adds to the one Hermes is on. */
   async send(text: string, when: 'now' | 'next'): Promise<string> {
-    if (this.#store.state.links.hermes !== 'up') throw new Refused('Hermes is not connected right now.');
-    const joins = when === 'now' && this.#runs.size > 0; const run = await this.#api<Run>('POST', '/v1/runs', { input: text, session_id: this.#session, if_busy: when === 'now' ? 'steer' : 'queue' }, { 'idempotency-key': randomUUID() });
+    this.#up(); const joins = when === 'now' && this.#runs.size > 0; const run = await this.#api<Run>('POST', '/v1/runs', { input: text, session_id: this.#session, if_busy: when === 'now' ? 'steer' : 'queue' }, { 'idempotency-key': randomUUID() });
     this.#store.line(HERMES, 'you', text); this.#show('working', 'Thinking'); void this.#follow(run.run_id, text); return joins ? '' : run.run_id;
   }
   async act(a: Action): Promise<string | void> {
     if (a.type === 'say') { if (COMMAND.test(a.text)) throw new Refused('Hermes does not take its own commands from here. To start over, send /new or press New conversation.'); return this.send(a.text, a.when); }
-    if (this.#store.state.links.hermes !== 'up') throw new Refused('Hermes is not connected right now.');
+    this.#up(); if (a.type === 'continue') return this.#back(a.talk);
     if (a.type === 'new') { if (this.#runs.size) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); this.#open(`booth-${randomUUID()}`); this.#store.restart(HERMES, NEW); this.#show('idle', 'Ready for a request'); return; }
     if (a.type === 'seen') { if (this.#store.state.hermes.status === 'error') this.#show('idle', 'Ready for a request'); return; }
     if (a.type === 'stop') { for (const id of this.#runs) if (!this.#stopped.has(id)) { this.#stopped.add(id); await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/stop`).catch((e) => { this.#stopped.delete(id); if (e.status !== 409) throw e; }); } return; }

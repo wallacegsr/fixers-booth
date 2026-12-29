@@ -44,10 +44,10 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
   const copyAll = copyButton('Copy all', transcript); bar.append(every, copyAll);
 
   readable(log);
-  // Like a terminal: typing or pasting here goes to the prompt.
-  log.addEventListener('keydown', (e) => { if (e.target !== log || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; if (e.key.length === 1 && e.key !== ' ') onType(''); else if (e.key === 'Enter') { e.preventDefault(); onType(''); } });
-  log.addEventListener('click', (e) => { if (!byTouch() && !selecting() && !e.target.closest('button,summary')) onType(''); });
-  document.addEventListener('paste', (e) => { if (!log.contains(document.activeElement) && document.activeElement !== document.body) return; const text = e.clipboardData?.getData('text/plain'); if (text && log.offsetParent) { e.preventDefault(); onType(text); } });
+  // Like a terminal: typing or pasting here goes to the prompt, if there is one.
+  if (onType) log.addEventListener('keydown', (e) => { if (e.target !== log || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; if (e.key.length === 1 && e.key !== ' ') onType(''); else if (e.key === 'Enter') { e.preventDefault(); onType(''); } });
+  if (onType) log.addEventListener('click', (e) => { if (!byTouch() && !selecting() && !e.target.closest('button,summary')) onType(''); });
+  if (onType) document.addEventListener('paste', (e) => { if (document.querySelector('dialog[open]')) return; if (!log.contains(document.activeElement) && document.activeElement !== document.body) return; const text = e.clipboardData?.getData('text/plain'); if (text && log.offsetParent) { e.preventDefault(); onType(text); } });
 
   const api = {
     onFold: () => {},

@@ -26,6 +26,7 @@ async function act(a: Action | BoardAction | GitAction): Promise<void> {
 const server = serve(config, store, {
   act, git, spent: async (days) => (await opencode?.spent?.(days)) ?? [], history: (id) => pick(id).history(id), prompt: (card) => board.text(card), changes: async (id) => (await pick(id).changes?.(id)) ?? [],
   output: async (id, ref) => { const b = pick(id); if (!b.output) throw new Refused('There is no output to show.'); return b.output(id, ref); }, patch: async (id, file) => { const b = pick(id); if (!b.patch) throw new Refused('There are no changes to show.'); return b.patch(id, file); },
+  talks: async () => (await pick(HERMES).talks?.()) ?? [], talk: async (id) => { const b = pick(HERMES); if (!b.talk) throw new Refused('There is no history to show.'); return b.talk(id); },
 });
 for (const b of new Set([opencode, hermes])) b?.start(); if (demo) for (const [text, repo] of IDEAS) await board.act({ type: 'card-add', text, repo, to: 'todo' });
 server.listen(config.port, config.host, () => {

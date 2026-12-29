@@ -1,4 +1,4 @@
-// The street corner with Chrome & Tonic, the bar, and the Fixer's Booth sign: the overview. Every job has a window upstairs, and the doors lead to the other places.
+// The street: The Steep End, a tea and coffee café that is open to the corner, with the Fixer's Booth sign above it. Every job has a window upstairs, and the doors lead to the other places.
 import * as THREE from 'three';
 import { Builder, G, ICON, ink, rng } from './kit.js';
 import { Panel, hologram, materials, rain, shaft, steam } from './engine.js';
@@ -7,6 +7,7 @@ import { AMB, BLU, CY, MAG, P, PALETTE, TOP, VIO, YEL, floorCable, slab } from '
 
 const SEATS = [['bar', -1.8], ['booth', -1.15], ['bar', -3.6], ['booth', -2.5], ['bar', -5.4]]; // counter stools and net booths, taking turns
 const BENCH = [0.5, 1.7, 2.9]; const POND = [5.95, -5.35];
+const CUP = [0.68, -0.35]; const POST = [1.5, 11.15, -1.17]; // the big teacup on the roof, and what its tea bag hangs from
 const DARK = { tint: '#0d0a18', glow: '#ffffff' }; const PLAIN = () => 1;
 
 /** A carp seen from the side, swimming towards +x. */
@@ -35,12 +36,14 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
   const brick = { tint: '#6a5a8c', tex: 'brick' }; const wall = { tint: '#5b5384', tex: 'concrete' };
   b.box(-2.8, 0, -3.6, 8.8, 3.95, 6.2, brick); b.box(-7.05, 0, 0.55, 0.3, 3.95, 2.1, brick); b.box(1.38, 0, 1.38, 0.4, 3.95, 0.4, { tint: '#3a3558', tex: 'panel' });
   b.box(-2.7, 0, 0.55, 8.5, 0.07, 2.1, { tint: '#a8683c', tex: 'plank' }); b.box(-2.8, 0, -0.45, 8.6, 3.95, 0.1, { tint: '#b56a3a', tex: 'plank' });
-  for (const y of [1.45, 2.05, 2.65]) { b.box(-3.65, y, -0.24, 6.2, 0.07, 0.32, { tint: '#6b3f28', tex: 'plank' }); P.bottles(b, -6.6, -0.7, y + 0.07, -0.24, r); b.box(-3.65, y - 0.04, -0.08, 6.2, 0.035, 0.03, { tint: AMB, emit: 1.6, group: G.WARM }); }
+  for (const y of [1.45, 2.05, 2.65]) { b.box(-3.65, y, -0.24, 6.2, 0.07, 0.32, { tint: '#6b3f28', tex: 'plank' }); P.tins(b, -6.5, -0.7, y + 0.07, -0.24, r); b.box(-3.65, y - 0.04, -0.08, 6.2, 0.035, 0.03, { tint: AMB, emit: 1.6, group: G.WARM }); }
   b.box(-3.6, 0, 1.48, 5.9, 1.0, 0.5, { tint: '#8a4b2c', tex: 'plank' }); b.box(-3.6, 1.0, 1.55, 6.1, 0.09, 0.85, { tint: '#d8935a', tex: 'plank' });
-  b.box(-6.2, 1.09, 1.4, 0.7, 0.6, 0.45, { tint: '#aeb9d0', tex: 'panel' }); b.box(-6.2, 1.69, 1.4, 0.55, 0.12, 0.35, { tint: MAG, tex: 'panel' }); for (const x of [-4.5, -4.25, -0.95]) b.box(x, 1.09, 1.72, 0.16, 0.18, 0.16, { tint: '#f3efe6' });
+  // a brass urn that is always on
+  const brass = { tint: '#e6b04a', tex: 'panel' }; b.cyl(-6.25, 1.09, 1.45, 0.2, 0.1, 8, brass); b.cyl(-6.25, 1.19, 1.45, 0.29, 0.42, 8, brass); b.cyl(-6.25, 1.61, 1.45, 0.2, 0.1, 8, brass); b.box(-6.25, 1.71, 1.45, 0.1, 0.12, 0.1, { tint: '#1a1626' }); b.box(-6.25, 1.27, 1.78, 0.07, 0.07, 0.16, brass); b.box(-6.25, 1.42, 1.735, 0.3, 0.05, 0.02, { tint: AMB, emit: 1.4, group: G.WARM });
+  for (const x of [-4.5, -4.25, -2.75]) b.box(x, 1.09, 1.72, 0.16, 0.18, 0.16, { tint: '#f3efe6' });
   // the way in
   b.box(0.4, 0, -0.38, 1.5, 2.65, 0.08, { tint: '#1a1430', tex: 'panel' });
-  s.add(0.4, 1.33, -0.33, 1.3, 2.5, 26, 50, (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#ffb45e'); g.addColorStop(0.55, '#c4406a'); g.addColorStop(1, '#3a1a6a'); c.fillStyle = g; c.fillRect(0, 0, w, h); c.fillStyle = '#2a1030'; c.fillRect(3, 26, 9, 12); c.fillRect(15, 22, 8, 16); c.fillStyle = CY; c.fillRect(4, 27, 7, 5); c.fillStyle = '#ffd9a0'; for (const x of [5, 13, 21]) c.fillRect(x, 6, 2, 3); c.fillStyle = '#1a1430'; c.fillRect(w / 2 - 1, 0, 2, h); ink.frame(c, w, h, '#1a1430', 2); c.fillStyle = '#f3efe6'; c.fillRect(9, 26, 2, 6); c.fillRect(15, 26, 2, 6); }, { group: G.WARM, power: 0.95 });
+  s.add(0.4, 1.33, -0.33, 1.3, 2.5, 26, 50, (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#1c0c34'); g.addColorStop(0.6, '#4a1454'); g.addColorStop(1, '#8a1f5a'); c.fillStyle = g; c.fillRect(0, 0, w, h); ink.frame(c, w, h, '#ff4a7d', 1); ink.words(c, 'BAR', w / 2, 5, 1, '#ff8ab0'); ink.bits(c, ICON.cocktail, 8, 17, 1, CY); c.fillStyle = '#ff4a7d'; c.fillRect(11, 19, 4, 1); c.fillStyle = YEL; c.fillRect(17, 15, 2, 2); c.fillStyle = '#1a0a26'; c.fillRect(3, 34, w - 6, 3); for (const x of [6, 12, 18]) { c.fillRect(x, 38, 3, 1); c.fillRect(x + 1, 39, 1, 7); } c.fillStyle = AMB; c.fillRect(3, 33, w - 6, 1); c.fillStyle = '#f3efe6'; c.fillRect(w - 5, 26, 1, 6); }, { group: G.SIGN, power: 1.5 });
 
   // ---- upper floors
   b.box(-2.675, 3.95, -2.425, 9.05, 0.3, 8.55, { tint: '#3a3558', tex: 'panel' }); b.box(-2.675, 4.17, 1.87, 9.05, 0.07, 0.04, { tint: CY, emit: 1.6, group: G.SIGN2 }); b.box(1.87, 4.0, -2.425, 0.04, 0.07, 8.55, { tint: CY, emit: 1.6, group: G.SIGN2 });
@@ -57,36 +60,38 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
   b.box(-2.8, 8.55, -2.55, 9.0, 0.2, 8.5, { tint: '#6a5a8c', tex: 'concrete' }); b.box(-2.8, 8.75, 1.6, 9.0, 0.32, 0.16, wall); b.box(1.6, 8.75, -2.55, 0.16, 0.32, 8.5, wall);
   b.box(-5.1, 8.75, -4.7, 3.7, 1.7, 3.6, brick); b.box(-5.1, 10.45, -4.7, 3.9, 0.16, 3.8, { tint: '#3a3558', tex: 'panel' }); b.box(-6.3, 10.6, -5.6, 0.1, 1.1, 0.1, { tint: '#aeb9d0' }); for (const y of [11.0, 11.35]) b.box(-6.3, y, -5.6, 1.0 - (y - 11) * 0.9, 0.05, 0.05, { tint: '#aeb9d0' }); b.box(-6.3, 11.7, -5.6, 0.14, 0.14, 0.14, { tint: MAG, emit: 2.5, group: G.BLINK });
   P.tank(b, -0.5, 9.2, -4.5, 1.05); for (const [i, j] of [[-0.65, -0.65], [0.65, -0.65], [-0.65, 0.65], [0.65, 0.65]]) b.box(-0.5 + i, 8.75, -4.5 + j, 0.13, 0.5, 0.13, { tint: '#8d93ad' });
-  P.ac(b, 0.6, 8.75, -1.6, true); P.ac(b, 0.6, 8.75, -0.5, true); b.cyl(-3.9, 10.6, -4.1, 0.5, 0.1, 8, { tint: '#aeb9d0' });
+  P.ac(b, 0.6, 8.75, -3.0, true); P.ac(b, 0.6, 8.75, -2.0, true); b.cyl(-3.9, 10.6, -4.1, 0.5, 0.1, 8, { tint: '#aeb9d0' });
   const BX = -2.75; const BZ = -0.25; b.box(BX, 9.4, BZ, 3.75, 2.2, 0.2, { tint: '#211d36', tex: 'panel', rot: [0, Math.PI / 4, 0] }); for (const o of [-1.1, 1.1]) b.box(BX + o * 0.707, 8.75, BZ - o * 0.707, 0.15, 0.75, 0.15, { tint: '#8d93ad' });
   const board = new Panel(92, 52, { power: 1.25 }); const bp = board.plane(3.5, 1.98); bp.rotation.y = Math.PI / 4; bp.position.set(BX + 0.08, 10.5, BZ + 0.08); root.add(bp);
-  // roof garden, a warm string of bulbs and washing that never dries
+  // roof garden and a warm string of bulbs
   for (const [x, z, w, d] of [[-6.6, 0.95, 1.0, 0.7], [-6.6, -1.3, 0.7, 1.6]]) { b.box(x, 8.75, z, w, 0.36, d, { tint: '#b3122f', tex: 'panel' }); for (let i = 0; i < 9; i++) b.box(x + (r() - 0.5) * w * 0.8, 9.05 + r() * 0.35, z + (r() - 0.5) * d * 0.8, 0.26, 0.26, 0.26, { tint: r() < 0.5 ? '#1f9c8a' : '#2fc7a0' }); }
   for (const [x, z] of [[-7.0, -2.6], [-7.0, 1.4]]) b.box(x, 8.75, z, 0.08, 1.7, 0.08, { tint: '#8d93ad' }); P.bulbs(b, [-7.0, 10.45, -2.6], [-7.0, 10.45, 1.4], 0.45, 7);
-  for (const x of [-0.9, 1.0]) b.box(x, 8.75, 0.7, 0.07, 1.25, 0.07, { tint: '#8d93ad' }); b.box(0.05, 9.95, 0.7, 1.95, 0.04, 0.04, { tint: '#8d93ad' }); ['#c0203f', '#d8deee', '#1f8f8a', '#ffb45e'].forEach((tint, i) => b.box(-0.6 + i * 0.44, 9.38 + (i % 2) * 0.1, 0.7, 0.34, 0.56 - (i % 2) * 0.1, 0.05, { tint }));
+  // the big cup of tea, and the post its tea bag hangs from
+  const china = { tint: '#f6f1e6', emit: 0.13, lit: true, solid: true, group: G.SIGN2 }; b.cyl(CUP[0], 8.75, CUP[1], 1.18, 0.09, 8, china); P.cup(b, CUP[0], 8.84, CUP[1], 0.88, china, Math.PI * 1.25); b.cyl(CUP[0], 9.69, CUP[1], 0.888, 0.07, 8, { tint: '#22d0b8', emit: 0.7, group: G.SIGN2 });
+  s.add(CUP[0] + 0.66, 9.46, CUP[1] + 0.66, 0.68, 0.68, 22, 22, (c, w, h) => { ink.text(c, '茶', w / 2, h / 2 + 1, 21, '#0b5a44', 700); }, { ry: Math.PI / 4, group: G.ON, power: 1 }); b.cyl(POST[0], 8.75, POST[2], 0.13, 0.12, 6, { tint: '#3a3558' }); b.box(POST[0], 8.75, POST[2], 0.1, POST[1] - 8.75, 0.1, { tint: '#8d93ad' });
   // a cat on the parapet
   const fur = { tint: '#2a2440' }; b.box(-0.6, 9.07, 1.6, 0.4, 0.26, 0.2, fur); b.box(-0.33, 9.24, 1.62, 0.22, 0.2, 0.2, fur); for (const o of [-0.07, 0.07]) { b.box(-0.33 + o, 9.44, 1.62, 0.06, 0.08, 0.06, fur); b.box(-0.33 + o, 9.32, 1.73, 0.04, 0.05, 0.02, { tint: CY, emit: 1.6 }); } b.box(-0.84, 8.85, 1.72, 0.07, 0.42, 0.07, fur);
 
   // ---- signs
   b.box(2.35, 4.4, 2.35, 1.56, 5.35, 0.26, { tint: '#1a1430', tex: 'panel', rot: [0, Math.PI / 4, 0] }); for (const y of [4.8, 8.4]) b.beam([1.6, y, 1.6], [2.4, y, 2.4], 0.12, { tint: '#8d93ad' });
   const q = 0.135 * 0.7071; s.add(2.35 + q, 7.075, 2.35 + q, 1.5, 5.3, 33, 117, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); [...'FIXER'].forEach((ch, i) => ink.letter(c, ch, 5, 5 + i * 17, 2, '#ff4a7d')); c.fillRect(9, 90, 2, 5); ink.letter(c, 'S', 5, 98, 2, '#ff4a7d'); [...'BOOTH'].forEach((ch, i) => ink.letter(c, ch, 18, 9 + i * 21, 2, CY)); }, { ry: Math.PI / 4, group: G.SIGN, power: 2.1 });
-  b.box(-3.6, 3.9, 1.95, 5.8, 0.68, 0.14, { tint: '#1a1430' }); s.add(-3.6, 4.24, 2.03, 5.7, 0.64, 163, 18, (c, w, h) => { c.fillStyle = '#081018'; c.fillRect(0, 0, w, h); [...'CHROME & TONIC'].forEach((ch, i) => { if (ch !== ' ') ink.letter(c, ch, 1 + i * 11.6 | 0, 2, 2, i < 6 ? '#ff6f98' : i < 8 ? '#ffb45e' : CY); }); }, { group: G.SIGN2, power: 1.7 });
-  b.box(0.45, 3.02, 1.92, 0.95, 0.86, 0.14, { tint: '#1a1430' }); s.add(0.45, 3.45, 2.0, 0.9, 0.8, 18, 16, (c, w, h) => { c.fillStyle = YEL; c.fillRect(0, 0, w, h); ink.bits(c, ICON.bang, 5, 4, 1, '#17110a'); }, { group: G.ALERT, power: 1.4 });
-  b.box(-0.2, 0, 3.25, 0.62, 0.85, 0.09, { tint: '#6b3f28', tex: 'plank', rot: [0, 0.5, 0] }); s.add(-0.17, 0.46, 3.31, 0.52, 0.7, 14, 19, (c, w, h) => { c.fillStyle = '#17110a'; c.fillRect(0, 0, w, h); ink.vertical(c, '珈琲', w / 2, 5, 9, 9, '#ffb45e'); }, { ry: 0.5, group: G.WARM, power: 1 });
+  b.box(-3.6, 3.9, 1.95, 5.8, 0.68, 0.14, { tint: '#1a1430' }); s.add(-3.6, 4.24, 2.03, 5.7, 0.64, 163, 18, (c, w, h) => { c.fillStyle = '#081018'; c.fillRect(0, 0, w, h); ink.words(c, 'THE STEEP END', w / 2, 2, 2, ['#ffb45e', '#5ef0c8', '#ffb45e']); }, { group: G.SIGN2, power: 1.7 });
+  b.box(-6.55, 2.62, 4.0, 0.95, 0.86, 0.12, { tint: '#1a1430' }); s.add(-6.55, 3.05, 4.07, 0.9, 0.8, 18, 16, (c, w, h) => { c.fillStyle = YEL; c.fillRect(0, 0, w, h); ink.bits(c, ICON.bang, 5, 4, 1, '#17110a'); }, { group: G.ALERT, power: 1.4 });
+  b.box(-0.2, 0, 3.25, 0.62, 0.85, 0.09, { tint: '#6b3f28', tex: 'plank', rot: [0, 0.5, 0] }); s.add(-0.17, 0.46, 3.31, 0.52, 0.7, 14, 19, (c, w, h) => { c.fillStyle = '#17110a'; c.fillRect(0, 0, w, h); ink.vertical(c, '喫茶', w / 2, 5, 9, 9, '#ffb45e'); }, { ry: 0.5, group: G.WARM, power: 1 });
 
   // ---- seats: each one's lights show its status
   const desks = SEATS.map(([kind, at], i) => {
     const own = { ...DARK, group: G.DESK + i };
     if (kind === 'bar') {
       P.stool(b, at, 2.85, 0.6, i === 2 ? '#22a89c' : '#b3122f'); P.terminal(kit, i, at, 1.09, 1.61, 0.22, 0.88, 0.54); b.box(at, 0.84, 1.745, 1.6, 0.06, 0.03, { ...own, emit: 1.5 });
-      b.cyl(at, 3.08, 1.95, 0.25, 0.5, 8, { tint: '#2a2434', glow: '#ffffff', emit: 1.05, lit: true, cell: 9, group: G.DESK + i }); for (const y of [3.02, 3.58]) b.box(at, y, 1.95, 0.3, 0.06, 0.3, { tint: '#1a1626' }); b.box(at, 3.64, 1.95, 0.03, 0.3, 0.03, { tint: '#1a1626' });
+      const cup = { tint: '#2a2434', glow: '#ffffff', emit: 1.05, lit: true, cell: 9, group: G.DESK + i }; for (const [y, k, h] of [[3.04, 0.32, 0.2], [3.24, 0.28, 0.14], [3.38, 0.2, 0.1]]) b.cyl(at, y, 1.95, k, h, 8, cup); b.cyl(at, 3.48, 1.95, 0.12, 0.05, 8, { tint: '#1a1626' }); b.box(at, 3.53, 1.95, 0.03, 0.41, 0.03, { tint: '#1a1626' }); for (const [x, y, w, h] of [[0.36, 3.33, 0.14, 0.05], [0.42, 3.15, 0.05, 0.22], [0.36, 3.12, 0.14, 0.05]]) b.box(at + x, y, 1.95, w, h, 0.06, { ...cup, bottom: true }); // a teacup, upside down
       const z = 3.35 + i * 0.09; floorCable(b, i, [[3.0, z], [at, z], [at, 3.15]]); return { x: at, z: 2.85, ry: Math.PI - 0.12, drone: [at + 0.2, 2.75, 3.9] };
     }
     b.box(1.72, 0, at, 0.24, 2.5, 1.2, { tint: '#3a3558', tex: 'tech' }); b.box(2.0, 2.5, at, 0.85, 0.12, 1.24, { tint: '#2b2547', tex: 'panel' }); b.box(1.85, 0, at - 0.6, 0.5, 2.5, 0.06, { tint: '#5a2fd0', tex: 'panel' }); b.box(2.05, 0.92, at, 0.5, 0.07, 1.1, { tint: '#8d87ad', tex: 'panel' }); b.box(2.12, 0.99, at, 0.2, 0.04, 0.6, { tint: '#d8deee', tex: 'grate' });
     P.terminal(kit, i, 1.98, 1.12, at, Math.PI / 2, 0.92, 0.6, -0.05); b.box(2.44, 2.52, at, 0.03, 0.08, 1.24, { ...own, emit: 1.6 }); b.box(2.32, 0.93, at, 0.03, 0.05, 1.1, { ...own, emit: 1.4 }); P.stool(b, 2.9, at, 0.6, '#5a2fd0');
     const x = 3.55 + i * 0.06; floorCable(b, i, [[3.2, at], [x, at], [x, 3.2]]); return { x: 2.9, z: at, ry: -Math.PI / 2, drone: [3.2, 2.9, at + 0.3] };
   });
-  s.add(1.85, 3.0, -1.83, 2.3, 0.62, 46, 13, (c, w, h) => { c.fillStyle = '#071018'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, CY); ink.text(c, 'ネット', w / 2, 7, 10, CY); }, { ry: Math.PI / 2, group: G.SIGN2, power: 1.7 }); b.box(1.72, 2.66, -1.83, 0.2, 0.7, 2.4, { tint: '#1a1430' });
+  s.add(1.85, 3.0, -1.83, 2.3, 0.62, 60, 16, (c, w, h) => { c.fillStyle = '#071018'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, CY); ink.text(c, '紅茶 珈琲', w / 2, 8.5, 12, CY); }, { ry: Math.PI / 2, group: G.SIGN2, power: 1.7 }); b.box(1.72, 2.66, -1.83, 0.2, 0.7, 2.4, { tint: '#1a1430' });
   b.box(3.4, 0, 3.62, 0.9, 0.72, 0.5, { tint: '#3a3558', tex: 'tech' }); b.box(3.4, 0.72, 3.62, 0.96, 0.06, 0.56, { tint: '#8d93ad', tex: 'panel' }); for (let i = 0; i < 4; i++) b.box(3.13 + i * 0.18, 0.5, 3.88, 0.08, 0.08, 0.02, { tint: i % 2 ? MAG : CY, emit: 1.8, group: i % 3 ? G.ON : G.BLINK });
 
   // ---- finished jobs wait for the bus home
@@ -100,7 +105,7 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
     const g = c.createLinearGradient(0, 22, 0, h); g.addColorStop(0, '#ff9a5a'); g.addColorStop(0.5, '#d04a7a'); g.addColorStop(1, '#40206a'); c.fillStyle = g; c.fillRect(18, 22, 8, h - 24); c.fillStyle = '#2a1440'; for (let y = 0; y < 18; y++) c.fillRect(18 - y, h - 18 + y, 8 + y * 2, 1); c.fillStyle = '#ffb45e'; c.fillRect(20, h - 22, 4, 3); c.fillStyle = '#ff5a88'; for (let i = 0; i < 5; i++) c.fillRect(8 + i * 7, 12 + (i % 2) * 3, 2, 3); c.fillStyle = '#8a5a9a'; for (let i = 0; i < 6; i++) c.fillRect(20 - i * 2, h - 15 + i * 3, 4 + i * 4, 1);
   }, { group: G.TOWN, power: 1.15 });
   const red = { tint: '#e0263f', emit: 0.2, lit: true, solid: true }; for (const x of [1.98, 3.95]) { b.box(x, 0, -3.72, 0.24, 3.1, 0.24, red); b.box(x, 0, -3.72, 0.38, 0.26, 0.38, { tint: '#1a1626' }); } b.box(2.96, 3.1, -3.72, 2.66, 0.22, 0.34, red); b.box(2.96, 3.32, -3.72, 2.8, 0.1, 0.44, { tint: '#1a1626' }); b.box(2.96, 2.68, -3.72, 1.9, 0.14, 0.18, red);
-  b.box(2.96, 3.46, -3.72, 1.7, 0.66, 0.14, { tint: '#1a1430' }); s.add(2.96, 3.79, -3.64, 1.62, 0.6, 38, 14, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, VIO); ink.text(c, '路地裏', w / 2, 7, 11, '#c9a8ff'); }, { group: G.SIGN, power: 1.9 });
+  b.box(2.96, 3.44, -3.72, 1.98, 1.0, 0.14, { tint: '#1a1430' }); s.add(2.96, 3.94, -3.64, 1.9, 0.92, 41, 20, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, VIO); ink.words(c, 'NEON', w / 2, 2, 1, '#ff7aa0'); ink.words(c, '& NORI', w / 2, 11, 1, '#5ef0c8'); }, { group: G.SIGN, power: 1.9 });
   b.box(5.9, 0, -5.35, 3.2, 3.3, 3.3, { tint: '#4f4a78', tex: 'corr' }); b.box(5.9, 3.3, -5.35, 3.2, 0.18, 3.4, { tint: '#3a3558', tex: 'panel' }); P.vending(b, s, 5.15, -3.25, '#c0203f'); P.vending(b, s, 6.5, -3.25, '#1f6f8f');
   b.box(5.85, 2.4, -3.62, 2.5, 0.76, 0.12, { tint: '#1a1430' }); s.add(5.85, 2.78, -3.55, 2.4, 0.68, 48, 13, (c, w, h) => { c.fillStyle = '#0b0a18'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); ink.text(c, 'ゲーム', w / 2, 7, 11, '#ff7aa0'); }, { group: G.SIGN2, power: 1.8 });
   b.cyl(POND[0], 3.48, POND[1], 0.95, 0.16, 12, { tint: '#3a3558', tex: 'tech' }); b.cyl(POND[0], 3.64, POND[1], 0.8, 0.03, 12, { tint: '#14808a', emit: 0.5, group: G.SCREEN });
@@ -117,8 +122,8 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
 
   return {
     view: { w: 20.9, h: 19.4, target: [0, 4.75, 0], focus: [0.2, 2.6, 1.2], yaw: 45, pitch: 29, yawRange: 44 }, env: { wet: 0.85, gloss: 0, rain: 1, clip: 7.53 },
-    desks, rest: BENCH.map((z) => ({ x: 4.3, z, ry: Math.PI / 2, drone: [5.0, 2.7, z] })), hermes: [-3.8, 0.81, 0.3], windows,
-    doors: [{ to: 'room', label: 'Enter Chrome & Tonic', at: [0.4, 1.4, 0], box: [-0.45, 0, -0.5, 1.2, 2.7, 0] }, { to: 'alley', label: 'Go to the alley', at: [2.95, 1.6, -3.7], box: [1.8, 0, -4.1, 4.15, 4.1, -3.5] }],
+    desks, rest: BENCH.map((z) => ({ x: 4.3, z, ry: Math.PI / 2, drone: [5.0, 2.7, z] })), hermes: { x: -1.33, z: 0.75, ry: 0.72, job: 'tea' }, windows,
+    doors: [{ to: 'room', label: 'Enter Chrome & Tonic', at: [0.4, 1.4, 0], box: [-0.45, 0, -0.5, 1.2, 2.7, 0] }, { to: 'alley', label: 'To Neon & Nori', at: [2.95, 1.6, -3.7], box: [1.8, 0, -4.1, 4.15, 4.4, -3.5] }],
     /** The roof screen counts every job by status, with the most urgent status on the left. */
     board: { panel: board, draw(c, w, h, rows, mood, jobs) {
       const shown = STATUS_COLOR[mood] ? mood : 'idle'; const col = STATUS_COLOR[shown]; c.fillStyle = '#070b16'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, col); c.fillStyle = col; c.fillRect(34, 5, 1, h - 10); ink.bits(c, STATUS_ICON[shown], 6, 14, 3, col);
@@ -132,7 +137,7 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
       list.forEach(([, n], i) => { const fish = hologram(koi(PALETTE[(i + 2) % 6]), { swim: 0.9, power: 0.5, group: G.SCREEN }); const a = i * 2.4; fish.scale.setScalar(0.4 + Math.min(9, n) * 0.02); fish.position.set(Math.cos(a) * 1.15, 4.75 + i * 0.55, -Math.sin(a) * 1.15); fish.rotation.y = a + Math.PI / 2; shoal.add(fish); }); return shoal;
     },
     finish() {
-      root.add(rain(320, [15, 15, 14]), steam([[6.6, 0, 3.4, '#8f7bff', 2.6], [-6.2, 1.8, 1.4, '#ffcf9a', 1.1], [0.6, 9.4, -1.1, '#6fa8ff', 1.4]]), shaft(-6.2, 4.2, 4.0, 1.6, 4.2, '#a9b8ff', 0.11));
+      root.add(rain(320, [15, 15, 14]), steam([[6.6, 0, 3.4, '#8f7bff', 2.6], [-6.25, 1.8, 1.45, '#ffcf9a', 1.1], [0.6, 9.4, -2.5, '#6fa8ff', 1.2], [CUP[0], 9.9, CUP[1], '#ffe2c0', 2.4], [CUP[0] - 0.3, 9.9, CUP[1] + 0.3, '#ffe2c0', 1.9]]), shaft(-6.2, 4.2, 4.0, 1.6, 4.2, '#a9b8ff', 0.11));
       // Traffic runs while there is work under way; a car that is already here drives off when it stops.
       const cars = [['#c0203f', 6.25, 1, 5.2], ['#1f6f8f', 5.15, -1, 4.1]].map(([col, z, dir, pace], i) => {
         const cb = new Builder({ cell: 1 }); const at = (x, y, dz, w, h, d, o) => cb.box(x * dir, y, dz, w, h, d, { ghost: true, ...o });
@@ -140,9 +145,11 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
         at(0, 0.12, 0, 2.0, 0.04, 1.02, { tint: i ? MAG : CY, emit: 1.6 }); for (const o of [-0.34, 0.34]) { at(1.25, 0.38, o, 0.04, 0.12, 0.22, { tint: '#eaf6ff', emit: 2.2 }); at(-1.25, 0.4, o, 0.04, 0.1, 0.26, { tint: '#ff2a4a', emit: 2 }); }
         const g = new THREE.Group(); g.position.set(0, 0, z); g.updateMatrixWorld(true); g.add(cb.mesh(materials().base, { ...world, matrix: g.matrixWorld })); g.visible = false; root.add(g); return { g, dir, pace, x: 99, wait: i * 2.6 };
       });
-      let before = 0;
+      const tb = new Builder({ cell: 0.4 }); tb.box(0.6, -0.04, 0, 1.36, 0.08, 0.08, { tint: '#8d93ad', bottom: true }); tb.box(1.16, -1.0, 0, 0.025, 1.0, 0.025, { tint: '#e8e4ff', emit: 0.3 }); tb.box(1.16, -0.42, 0, 0.2, 0.24, 0.03, { tint: '#22d0b8', emit: 0.5, lit: true, bottom: true }); tb.box(1.16, -1.36, 0, 0.36, 0.36, 0.14, { tint: '#d8b98a', bottom: true }); tb.box(1.16, -1.0, 0, 0.2, 0.07, 0.1, { tint: '#f6f1e6' });
+      const bag = new THREE.Group(); bag.position.set(...POST); bag.rotation.set(0, -Math.PI * 0.75, 0, 'YXZ'); bag.updateMatrixWorld(true); bag.add(tb.mesh(materials().base, { ...world, matrix: bag.matrixWorld })); root.add(bag);
+      let before = 0; let dips = 0;
       return { tick(t, dt, { busy }) {
-        const step = Math.max(0, Math.min(0.2, t - before)); before = t;
+        const step = Math.max(0, Math.min(0.2, t - before)); before = t; if (busy || dips % 1 > 0.02) dips += step * 0.32; bag.rotation.z = 0.13 - 0.3 * Math.sin((dips % 1) * Math.PI) ** 2; // the tea bag goes in and out while there is work under way
         for (const c of cars) { if (c.x < 9) c.x += step * c.pace; else if (busy && (c.wait -= step) < 0) { c.x = -9; c.wait = 2.5 + ((t * 7) % 4); } c.g.visible = Math.abs(c.x) < 9; c.g.position.x = c.x * c.dir; }
       } };
     },

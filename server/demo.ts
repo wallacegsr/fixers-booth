@@ -1,7 +1,7 @@
 // Made-up agents for looking around and for screenshots. Connects to nothing.
 import { source, type GitAction, type GitDesk } from './git.ts';
-import { NEW } from './hermes.ts';
-import { Refused, type Action, type Ask, type Backend, type FileChange, type Job, type Project, type Spent, type Status, type Store } from './store.ts';
+import { BACK, NEW } from './hermes.ts';
+import { Refused, type Action, type Ask, type Backend, type FileChange, type Job, type Project, type Spent, type Status, type Line, type Store, type Talk, type TalkText } from './store.ts';
 
 const ANY = ['Reading README.md', 'Searching the code for main', 'Editing src/index.ts', 'Running: npm test', 'Running: git diff --stat'];
 const STEPS: Record<string, string[]> = {
@@ -31,8 +31,17 @@ const PROJECT: Project = { name: '', git: true, branch: 'main', remote: '', upst
 /** Cards that wait on the demo board. */
 export const IDEAS: [string, string][] = [['Write release notes for the last two weeks', 'demo-docs'], ['Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.', 'demo-app'], ['Add a dark theme to the settings page', '']];
 
+/** Earlier conversations: what it was about, hours ago, how many tokens it is now, and what was said. */
+const TALKS: [string, number, number, [Line['kind'], string][]][] = [
+  ['Rate limit and cart rounding', 0, 3_100, []],
+  ['Why the nightly build is slow', 3, 21_400, [['you', 'The nightly build takes 40 minutes. Find out where the time goes. Do not change anything yet.'], ['tool', 'Using terminal: git log --oneline -5'], ['tool', 'Using terminal: npm run build'], ['agent', 'Most of it is one step: the icons are drawn again on every run, 26 of the 40 minutes. The rest is normal.\n\nThis would keep them until an icon changes:\n\n```yaml\n- uses: actions/cache\n  with:\n    path: .cache/icons\n    key: icons-${{ hashFiles(\'src/icons/**\') }}\n```\n\nShall I give that to OpenCode?'], ['you', 'Yes, in demo-app please.'], ['agent', 'LYNX has it. I will check the build time tomorrow morning.']]],
+  ['Plan the 2.0 release', 27, 48_200, [['you', 'Make a plan for the 2.0 release. What is left to do?'], ['tool', 'Using terminal: git log --oneline -5'], ['agent', 'Three things are left:\n\n1. The install guide still describes version 1.\n2. The API has no rate limit.\n3. Two tests fail now and then.\n\nI would start with the tests, so the other two can be checked.']]],
+  ['Compare three date libraries', 75, 12_700, [['you', 'Which date library should we use? We only need time zones and formatting.'], ['agent', 'None of them. The browser and Node both do time zones and formatting themselves now, with Intl and Temporal. That is one dependency less to keep up to date.']]],
+  ['Clean up old branches in demo-shop', 260, 6_900, [['you', 'Which branches in demo-shop can go?'], ['tool', 'Using terminal: git branch --merged'], ['agent', 'Eleven are merged and older than two months. I have listed them and deleted nothing.']]],
+];
+
 export class Demo implements Backend {
-  #store: Store; #timer: NodeJS.Timeout | null = null; #n = 0; #run = '';
+  #store: Store; #timer: NodeJS.Timeout | null = null; #n = 0; #run = ''; #talk = 0; #left = new Map<number, Line[]>();
   constructor(store: Store) { this.#store = store; }
   start(): void {
     const s = this.#store.state; s.links = { opencode: 'up', hermes: 'up' }; s.canPause = true; s.repos = ['demo-api', 'demo-app', 'demo-docs', 'demo-shop']; s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null };
@@ -48,6 +57,8 @@ export class Demo implements Backend {
   async output(_: string, ref: string): Promise<string> { return pretend(ref); }
   async changes(id: string): Promise<FileChange[]> { const j = this.#store.state.jobs.find((x) => x.id === id); return [...new Set((STEPS[j?.code ?? ''] ?? []).filter((s) => s.startsWith('Editing')))].map((s) => ({ file: s.slice(8), status: 'modified', added: 3, removed: 2 })); }
   async patch(): Promise<string> { return PATCH; }
+  async talks(): Promise<Talk[]> { return TALKS.map(([title, ago], i) => ({ id: `booth-demo${i}`, title, last: Date.now() - ago * 3_600_000 - 240_000, current: i === this.#talk })); }
+  async talk(id: string): Promise<TalkText> { const i = Number(id.slice(10)); const t = TALKS[i]; if (!t) throw new Refused('Hermes no longer has that conversation.'); return { lines: i === this.#talk ? this.#store.lines('hermes') : this.#left.get(i) ?? t[3].map(([kind, text]) => ({ t: 0, kind, text, ...(kind === 'tool' ? { ref: text } : {}) })), size: t[2], more: false }; }
   async spent(days: number): Promise<Spent[]> { return ([['OpenAI', 'gpt-6.1-sol', 96, 1_840_000, 9_200_000, 0], ['Claude Agent', 'sonnet', 41, 760_000, 3_900_000, 0], ['OpenRouter', 'qwen/qwen-4-coder', 22, 310_000, 120_000, 0.42]] as const).map(([provider, model, steps, tokens, cached, cost]) => ({ provider, model, steps: steps * days, tokens: tokens * days, cached: cached * days, cost: cost * days })); }
   /** Made-up projects. Everything seems to work and nothing is done. */
   git: GitDesk = {
@@ -79,10 +90,11 @@ export class Demo implements Backend {
     const s = this.#store.state;
     if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return j.id; }
     if (a.id === 'hermes') {
-      if (a.type === 'stop') { this.#hermes(this.#run, 'stopped', 'Stopped'); return; } if (a.type === 'new') { if (this.#run) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); this.#store.restart('hermes', NEW); return; } if (a.type !== 'say') return; this.#store.line('hermes', 'you', a.text); if (this.#run && a.when === 'now') { this.#store.changed(); return; }
+      if (a.type === 'stop') { this.#hermes(this.#run, 'stopped', 'Stopped'); return; } if (a.type === 'new') { if (this.#run) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); this.#left.set(this.#talk, [...this.#store.lines('hermes')]); this.#talk = -1; this.#store.restart('hermes', NEW); return; }
+      if (a.type === 'continue') { if (this.#run) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); const { lines } = await this.talk(a.talk); this.#left.set(this.#talk, [...this.#store.lines('hermes')]); this.#talk = Number(a.talk.slice(10)); this.#store.restart('hermes', BACK, lines); return; } if (a.type !== 'say') return; this.#store.line('hermes', 'you', a.text); if (this.#run && a.when === 'now') { this.#store.changed(); return; }
       this.#hermes(this.#run, 'done', 'This is the demo, so nothing was sent.'); const run = `run_demo${++this.#n}`; this.#run = run; Object.assign(s.hermes, { status: 'working', now: 'Thinking' }); this.#tool('hermes', 'Using terminal: git log --oneline -5'); this.#store.onRun(run, 'working', ''); setTimeout(() => this.#hermes(run, 'done', 'This is the demo, so nothing was sent.'), 8000); this.#store.changed(); return run;
     }
-    const j = s.jobs.find((x) => x.id === a.id); if (!j || a.type === 'new') throw new Refused('That job is no longer there.');
+    const j = s.jobs.find((x) => x.id === a.id); if (!j || a.type === 'new' || a.type === 'continue') throw new Refused('That job is no longer there.');
     if (a.type === 'say') { this.#store.line(j.id, 'you', a.text); if (j.status !== 'working' && j.status !== 'paused') this.#set(j, 'working'); }
     else if (a.type === 'seen') { j.seen = true; if (j.status === 'done' || j.status === 'error') j.status = 'idle'; } else { this.#store.line(j.id, 'note', { pause: 'Paused by you', resume: 'Resumed by you', stop: 'Stopped', approve: 'Approved', deny: 'Denied', reply: 'Answered' }[a.type]); this.#set(j, a.type === 'pause' ? 'paused' : a.type === 'stop' ? 'idle' : a.type === 'deny' && !a.why ? 'idle' : 'working'); }
     this.#store.changed();

@@ -103,14 +103,37 @@ export function runner(id, x, z, ry, look, world, { seat = 0, reach = 1.05 } = {
   return a;
 }
 
-// Bartender and dispatcher. The screen face shows the overall state.
-export function fixer(x, z, ry, world, y = 0) {
-  const a = new Actor('fixer', x, y, z, ry, 2.62);
-  const coat = '#b3122f'; const gold = '#ffcf3a'; const steel = '#aeb9d0';
+// What Hermes wears and holds in each place. The right hand works, the left one holds what it goes into.
+const JOBS = {
+  tea: { // pours tea from high up
+    coat: '#1f7a62', stream: '#ffb14a',
+    wear: (b) => { b.box(0, -0.62, 0.225, 0.56, 1.16, 0.05, { tint: '#f0e4cc' }); b.box(0, 0.02, 0.245, 0.58, 0.05, 0.03, { tint: '#8a4b2c' }); b.box(0, -0.34, 0.262, 0.3, 0.2, 0.02, { tint: '#d8c7a4' }); for (const s of [-1, 1]) b.box(s * 0.17, 0.5, 0.24, 0.06, 0.28, 0.03, { tint: '#8a4b2c' }); },
+    right: (b) => { const t = { tint: '#e8f0ee', bottom: true }; b.box(-0.02, -0.17, 0, 0.32, 0.26, 0.28, t); b.box(-0.02, 0.09, 0, 0.22, 0.05, 0.2, { tint: '#1f7a62' }); b.box(-0.02, 0.14, 0, 0.06, 0.05, 0.06, { tint: '#ffcf3a' }); b.box(-0.23, -0.08, 0, 0.14, 0.09, 0.09, t); b.box(-0.31, 0.0, 0, 0.08, 0.09, 0.08, t); b.box(-0.02, -0.06, 0.143, 0.3, 0.05, 0.01, { tint: '#22f0e0', emit: 0.8 }); },
+    left: (b) => { b.box(0.02, -0.05, 0, 0.24, 0.16, 0.24, { tint: '#f3efe6', bottom: true }); b.box(0.02, 0.11, 0, 0.18, 0.012, 0.18, { tint: '#c8742a', emit: 0.5 }); b.box(0.02, 0.06, 0, 0.25, 0.025, 0.25, { tint: '#22f0e0', emit: 0.7 }); },
+  },
+  bar: { // shakes, then pours
+    coat: '#b3122f', stream: '#ff5aa0',
+    wear: (b) => { b.box(0, 0.0, 0.238, 0.36, 0.76, 0.02, { tint: '#f3efe6' }); for (const s of [-1, 1]) { b.box(s * 0.09, 0.66, 0.27, 0.13, 0.12, 0.05, { tint: '#15121f' }); b.box(s * 0.2, 0.0, 0.25, 0.1, 0.74, 0.03, { tint: '#15121f' }); } b.box(0, 0.68, 0.285, 0.06, 0.08, 0.05, { tint: '#ff2a66', emit: 1.2 }); for (let i = 0; i < 3; i++) b.box(0, 0.12 + i * 0.16, 0.252, 0.04, 0.04, 0.02, { tint: '#ffcf3a', emit: 0.6 }); },
+    right: (b) => { const t = { tint: '#dfe8f8', tex: 'panel', bottom: true }; b.box(0, -0.24, 0, 0.21, 0.32, 0.21, t); b.box(0, 0.08, 0, 0.17, 0.1, 0.17, t); b.box(0, 0.18, 0, 0.1, 0.08, 0.1, t); b.box(0, 0.05, 0, 0.225, 0.025, 0.225, { tint: '#22f0e0', emit: 1 }); },
+    left: (b) => { const s = { tint: '#c9d4ea', bottom: true }; b.box(0.02, -0.16, 0, 0.17, 0.02, 0.17, s); b.box(0.02, -0.14, 0, 0.04, 0.14, 0.04, s); b.box(0.02, 0.0, 0, 0.12, 0.06, 0.12, { tint: '#ff5aa0', emit: 0.8, bottom: true }); b.box(0.02, 0.06, 0, 0.21, 0.06, 0.21, { tint: '#ff5aa0', emit: 0.8, bottom: true }); b.box(0.02, 0.12, 0, 0.28, 0.03, 0.28, s); },
+  },
+  ramen: { // dips the noodles, lifts them and shakes off the water
+    coat: '#2a4fa8',
+    wear: (b) => { b.box(0, 0.0, 0.238, 0.3, 0.76, 0.02, { tint: '#f3efe6' }); for (const s of [-1, 1]) b.box(s * 0.17, 0.0, 0.25, 0.08, 0.76, 0.03, { tint: '#e8f0ff' }); b.box(0, -0.12, 0, 0.84, 0.13, 0.5, { tint: '#d9304a', bottom: true }); b.box(0, -0.62, 0.22, 0.6, 0.52, 0.05, { tint: '#22315e' }); },
+    hat: (b) => { b.box(0, 0.4, 0, 0.67, 0.1, 0.51, { tint: '#f3efe6', bottom: true }); b.box(0, 0.4, 0.258, 0.12, 0.1, 0.012, { tint: '#ff2a4a', emit: 1 }); b.box(0.36, 0.43, 0.02, 0.1, 0.16, 0.1, { tint: '#f3efe6', rot: [0, 0, 0.5] }); b.box(0.4, 0.3, -0.06, 0.06, 0.18, 0.08, { tint: '#f3efe6', rot: [0, 0, 0.3] }); },
+    right: (b) => { b.box(0, -0.03, 0.18, 0.05, 0.05, 0.5, { tint: '#8a4b2c', bottom: true }); const t = { tint: '#aeb9d0', tex: 'grate', bottom: true }; b.box(0, -0.3, 0.46, 0.26, 0.28, 0.26, t); b.box(0, -0.02, 0.46, 0.29, 0.03, 0.29, { tint: '#dfe8f8', bottom: true }); for (const [x, z, h] of [[-0.06, 0.4, 0.09], [0.06, 0.44, 0.12], [-0.02, 0.52, 0.1], [0.07, 0.54, 0.07]]) b.box(x, -0.01, z, 0.08, h, 0.08, { tint: '#ffe08a', emit: 0.35, lit: true }); for (const [x, l] of [[-0.09, 0.16], [0.02, 0.22], [0.1, 0.13]]) b.box(x, -0.3 - l, 0.5, 0.03, l, 0.03, { tint: '#ffe08a', emit: 0.35, lit: true, bottom: true }); },
+    left: (b) => { b.box(0.02, -0.1, 0.04, 0.2, 0.07, 0.2, { tint: '#d9304a', bottom: true }); b.box(0.02, -0.03, 0.04, 0.32, 0.12, 0.32, { tint: '#d9304a', bottom: true }); b.box(0.02, 0.09, 0.04, 0.27, 0.012, 0.27, { tint: '#ffb45e', emit: 0.5 }); },
+  },
+};
+
+/** Hermes, who runs all three places. The screen face shows how it stands. */
+export function fixer({ x, z, ry, y = 0, job }, world) {
+  const a = new Actor('fixer', x, y, z, ry, 2.52); const { coat, wear, hat, right, left, stream } = JOBS[job];
+  const gold = '#ffcf3a'; const steel = '#aeb9d0';
   const torso = part((b) => {
     b.box(0, -0.75, 0, 0.66, 0.78, 0.4, { tint: '#1b1730', tex: 'panel' });
     b.box(0, 0, 0, 0.8, 0.78, 0.46, { tint: coat, tex: 'panel', bottom: true });
-    b.box(0, 0.02, 0.236, 0.26, 0.74, 0.015, { tint: '#191426' }); b.box(0, 0.12, 0.248, 0.05, 0.5, 0.012, { tint: '#22f0e0', emit: 1.2 });
+    wear(b);
     for (const s of [-1, 1]) { b.box(s * 0.31, 0.7, -0.04, 0.2, 0.3, 0.44, { tint: coat }); b.box(s * 0.31, 0.99, -0.04, 0.2, 0.03, 0.44, { tint: gold, emit: 0.7 }); b.box(s * 0.44, 0.6, 0, 0.16, 0.2, 0.4, { tint: gold, tex: 'hazard' }); }
     b.box(0, 0.76, 0, 0.22, 0.2, 0.22, { tint: '#2a2540', tex: 'grate' });
   });
@@ -118,15 +141,16 @@ export function fixer(x, z, ry, world, y = 0) {
     b.box(0, 0, 0, 0.62, 0.52, 0.46, { tint: steel, tex: 'panel', bottom: true });
     b.box(0, 0.05, 0.235, 0.54, 0.42, 0.02, { tint: '#07060f' });
     for (const s of [-1, 1]) { b.box(s * 0.34, 0.14, 0, 0.08, 0.24, 0.24, { tint: '#3a3354' }); b.box(s * 0.385, 0.2, 0, 0.01, 0.12, 0.12, { tint: '#ff2a66', emit: 1.5 }); }
-    b.box(0.2, 0.52, -0.08, 0.03, 0.34, 0.03, { tint: '#3a3354' }); b.box(0.2, 0.86, -0.08, 0.08, 0.08, 0.08, { tint: '#ff2a66', emit: 2, group: G.BLINK });
+    b.box(0.2, 0.52, -0.08, 0.03, 0.34, 0.03, { tint: '#3a3354' }); b.box(0.2, 0.86, -0.08, 0.08, 0.08, 0.08, { tint: '#ff2a66', emit: 2, group: G.BLINK }); hat?.(b);
   });
-  const arm = (cup) => part((b) => {
+  const arm = () => part((b) => {
     b.box(0, -0.34, 0, 0.22, 0.4, 0.24, { tint: coat, bottom: true }); b.box(0, -0.62, 0, 0.17, 0.3, 0.18, { tint: steel, tex: 'panel', bottom: true });
-    if (cup) { b.box(0, -0.82, 0, 0.2, 0.2, 0.2, { tint: '#f3efe6', bottom: true }); b.box(0, -0.7, 0, 0.21, 0.03, 0.21, { tint: '#22f0e0', emit: 0.8 }); }
   });
-  const p = assemble([['torso', [0, 0.78, 0], torso], ['head', [0, 1.76, 0], head], ['armL', [-0.52, 1.46, 0], arm(false)], ['armR', [0.52, 1.46, 0], arm(true)]], a.root, world);
+  const p = assemble([['torso', [0, 0.78, 0], torso], ['head', [0, 1.76, 0], head], ['armL', [-0.52, 1.46, 0], arm()], ['armR', [0.52, 1.46, 0], arm()]], a.root, world);
+  const REACH = 0.72; const held = { ...assemble([['R', [0, -REACH, 0], part(right)]], p.armR, world), ...assemble([['L', [0, -REACH, 0], part(left)]], p.armL, world) };
+  const flow = stream ? assemble([['flow', [0, 0, 0], part((b) => b.box(0, 0, 0, 0.045, 1, 0.045, { tint: stream, emit: 1.1, bottom: true }))]], a.root, world).flow : null; if (flow) flow.visible = false;
   const face = new Panel(20, 15, { power: 1.6 }); const fp = face.plane(0.5, 0.375); fp.position.set(0, 0.26, 0.252); p.head.add(fp);
-  let mood = ''; let blink = false;
+  const tipped = new THREE.Euler(); const level = new THREE.Quaternion(); let mood = ''; let blink = false;
   const draw = (s, shut) => face.draw((c, w, h) => {
     const col = STATUS_COLOR[s]; c.fillStyle = '#05060c'; c.fillRect(0, 0, w, h); c.fillStyle = col;
     const eye = (x2) => {
@@ -140,16 +164,24 @@ export function fixer(x, z, ry, world, y = 0) {
     if (s === 'needs') c.fillRect(8, 10, 4, 3); else if (s === 'error') c.fillRect(6, 12, 8, 1); else if (s === 'working') { c.fillRect(6, 11, 1, 1); c.fillRect(7, 12, 6, 1); c.fillRect(13, 11, 1, 1); } else c.fillRect(7, 11, 6, 1);
   });
   a.onState = (s) => { mood = s; draw(s, false); };
-  const pose = { L: -0.7, R: -0.9, head: 0, y: 0 };
+  const pose = { L: -0.7, R: -0.9, Lz: 0.1, Rz: -0.1, tip: 0, head: 0, y: 0 };
   a.tick = (t, dt, s) => {
     const shut = s === 'working' && (t % 3.7) < 0.14; if (shut !== blink) { blink = shut; draw(mood, shut); }
-    const want = { L: -0.55, R: -0.6, head: 0.05, y: 0 };
-    if (s === 'working') Object.assign(want, { L: -1.0 + Math.sin(t * 5) * 0.16, R: -1.1 + Math.cos(t * 5) * 0.16, y: Math.sin(t * 0.7) * 0.3 });
-    if (s === 'idle') Object.assign(want, { L: -0.75 + Math.sin(t * 1.4) * 0.1, R: -0.9, y: Math.sin(t * 0.3) * 0.2, head: 0.12 });
+    const want = { L: -0.95, R: -1.0, Lz: 0.12, Rz: -0.12, tip: 0, head: 0.05, y: 0 }; let pour = 0; let hurry = 9;
+    if (s === 'working') {
+      if (job === 'tea') { const q = (t * 0.2) % 1; pour = q > 0.22 && q < 0.8 ? 1 : 0; const up = pour ? Math.sin((q - 0.22) / 0.58 * Math.PI) : 0; Object.assign(want, { L: -1.25, Lz: 0.5, R: -1.7 - up * 0.72, Rz: -0.55, tip: pour ? 0.75 : 0, head: pour ? 0.2 : 0.05, y: pour ? -0.1 : Math.sin(t * 0.7) * 0.3 }); }
+      else if (job === 'bar') { const q = (t * 0.2) % 1; pour = q > 0.68 && q < 0.94 ? 1 : 0; Object.assign(want, pour ? { L: -1.15, Lz: 0.5, R: -1.75, Rz: -0.65, tip: 2.1, head: 0.2, y: -0.1 } : q > 0.6 ? {} : { L: -1.0, R: -2.05 + Math.sin(t * 17) * 0.3, Rz: -0.1, tip: 0.5 + Math.sin(t * 17 + 1) * 0.35, y: Math.sin(t * 1.4) * 0.3 }); if (!pour) hurry = 26; }
+      else { const q = (t * 0.3) % 1; const up = q > 0.45 && q < 0.92; const jolt = q > 0.56 && q < 0.8 ? Math.sin(t * 15) * 0.17 : 0; Object.assign(want, { L: -1.15, Lz: 0.2, R: (up ? -2.72 : -1.52) + jolt, Rz: -0.06, head: up ? -0.06 : 0.16, y: up ? 0.12 : 0.2 }); hurry = 18; }
+    }
+    if (s === 'idle') Object.assign(want, { L: -1.0 + Math.sin(t * 1.4) * 0.08, R: -1.05, y: Math.sin(t * 0.3) * 0.2, head: 0.12 });
     if (s === 'needs') Object.assign(want, { L: -2.7, R: -0.8, y: 0, head: -0.08 });
     if (s === 'error') Object.assign(want, { L: -0.2, R: -0.2, y: Math.sin(t * 3) * 0.25 });
-    const k = 1 - Math.exp(-dt * 9); for (const q in want) pose[q] += (want[q] - pose[q]) * k;
-    p.armL.rotation.x = pose.L; p.armR.rotation.x = pose.R; p.head.rotation.set(pose.head, pose.y, 0);
+    const k = 1 - Math.exp(-dt * hurry); const slow = 1 - Math.exp(-dt * 9); for (const q in want) pose[q] += (want[q] - pose[q]) * (q === 'head' || q === 'y' ? slow : k);
+    p.armL.rotation.set(pose.L, 0, pose.Lz); p.armR.rotation.set(pose.R, 0, pose.Rz); p.head.rotation.set(pose.head, pose.y, 0); held.L.quaternion.copy(p.armL.quaternion).invert(); held.R.quaternion.setFromEuler(tipped.set(0, 0, pose.tip)).premultiply(level.copy(p.armR.quaternion).invert()); // what is held stays level, unless it pours
+    if (flow) { // from the spout down into the cup
+      const hand = (side, rx, rz) => [side * 0.52 + REACH * Math.sin(rz), 1.46 - REACH * Math.cos(rz) * Math.cos(rx), -REACH * Math.cos(rz) * Math.sin(rx)]; const cy = hand(-1, pose.L, pose.Lz)[1]; const [hx, hy, hz] = hand(1, pose.R, pose.Rz); const [sx, sy] = job === 'tea' ? [-0.36, 0.05] : [0, 0.27]; const c = Math.cos(pose.tip); const n = Math.sin(pose.tip);
+      const top = hy + sx * n + sy * c; flow.visible = !!pour && pose.tip > want.tip * 0.85 && top > cy + 0.15; flow.position.set(hx + sx * c - sy * n, cy + 0.08, hz); flow.scale.y = Math.max(0.01, top - cy - 0.08);
+    }
     p.head.position.y = 1.76 + Math.sin(t * 1.9) * 0.015;
   };
   return a;

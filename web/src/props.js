@@ -60,6 +60,30 @@ export const P = {
     at(0.62, 0.7, 0.09, 0.42, 0.6, { tint: '#3a3354' }); at(0.92, 0.56, 0.06, 0.16, 0.24, { tint: '#dff6ff', emit: 1.8 }); at(-0.97, 0.7, 0.04, 0.08, 0.24, { tint: MAG, emit: 2 });
   },
   bottles(b, x0, x1, y, z, r) { for (let x = x0; x < x1; x += 0.2 + r() * 0.16) b.box(x, y, z, 0.11, 0.2 + r() * 0.26, 0.11, { tint: [MAG, CY, AMB, VIO, '#ffb45e', '#e8e4ff'][(r() * 6) | 0], emit: 0.55, lit: true, group: G.WARM }); },
+  /** Tea tins, with a cup here and there. */
+  tins(b, x0, x1, y, z, r) {
+    for (let x = x0; x < x1; x += 0.3 + r() * 0.12) {
+      if (r() < 0.28) { b.box(x, y, z, 0.17, 0.13, 0.17, { tint: '#f3efe6' }); b.box(x + 0.11, y + 0.04, z, 0.05, 0.06, 0.05, { tint: '#f3efe6' }); continue; }
+      const h = 0.2 + r() * 0.14; const tint = ['#1f8f6a', '#c0445a', '#d8935a', '#3a6fb0', '#e0c25a', '#7a4fc0'][(r() * 6) | 0]; b.box(x, y, z, 0.2, h, 0.2, { tint, tex: 'panel' }); b.box(x, y + h, z, 0.15, 0.04, 0.15, { tint: '#d8deee' }); b.box(x, y + h * 0.3, z + 0.105, 0.13, h * 0.36, 0.01, { tint: '#ffe2ae', emit: 0.5, lit: true, group: G.WARM });
+    }
+  },
+  /** Stacks of bowls and plates, with a bottle of soy or sake in between. */
+  bowls(b, x0, x1, y, z, r) {
+    for (let x = x0; x < x1; x += 0.36 + r() * 0.1) {
+      if (r() < 0.34) { b.box(x, y, z, 0.12, 0.26, 0.12, { tint: r() < 0.5 ? '#2a1a1c' : '#e8e4ff' }); b.box(x, y + 0.26, z, 0.06, 0.1, 0.06, { tint: MAG, emit: 0.5, lit: true, group: G.WARM }); continue; }
+      const tint = ['#d9304a', '#2f5fc0', '#f3efe6', '#1f8f8a'][(r() * 4) | 0]; const n = 2 + ((r() * 3) | 0); for (let i = 0; i < n; i++) { b.box(x, y + i * 0.09, z, 0.18, 0.05, 0.18, { tint }); b.box(x, y + 0.05 + i * 0.09, z, 0.27, 0.04, 0.27, { tint: i % 2 ? '#ffd9a0' : tint, emit: 0.12, lit: true, group: G.WARM }); }
+    }
+  },
+  /** A cocktail glass with something glowing in it. */
+  cocktail(b, x, y, z, tint, k = 1) {
+    const steel = { tint: '#c9d4ea' }; b.box(x, y, z, 0.16 * k, 0.02 * k, 0.16 * k, steel); b.box(x, y + 0.02 * k, z, 0.035 * k, 0.14 * k, 0.035 * k, steel);
+    [[0.09, 0], [0.17, 0.055], [0.25, 0.11]].forEach(([w, up]) => b.box(x, y + (0.16 + up) * k, z, w * k, 0.055 * k, w * k, { tint, emit: 0.75, lit: true, group: G.WARM })); b.box(x + 0.1 * k, y + 0.3 * k, z, 0.07 * k, 0.09 * k, 0.03 * k, { tint: YEL, emit: 0.5, lit: true });
+  },
+  /** A teacup of any size. o: tint and light of the cup; the handle points along +x before it is turned by ry. */
+  cup(b, x, y, z, r, o, ry = 0, tea = '#c8742a') {
+    b.cyl(x, y, z, r * 0.5, r * 0.12, 8, o); [[0.62, 0.12, 0.2], [0.8, 0.32, 0.26], [0.93, 0.58, 0.3], [1, 0.88, 0.3]].forEach(([k, up, h]) => b.cyl(x, y + r * up, z, r * k, r * h, 8, o)); b.cyl(x, y + r * 1.18, z, r * 0.88, r * 0.02, 8, { tint: tea, emit: 0.6, lit: true, group: G.WARM });
+    const c = Math.cos(ry); const s = Math.sin(ry); const part = (u, up, w, h) => b.box(x + u * c * r, y + up * r, z - u * s * r, w * r, h * r, 0.16 * r, { ...o, rot: [0, ry, 0], bottom: true }); part(1.16, 0.94, 0.42, 0.14); part(1.35, 0.5, 0.14, 0.58); part(1.12, 0.42, 0.46, 0.14);
+  },
   /** A screen in a frame, facing +z before it is turned by ry. */
   terminal({ b, screen }, desk, x, y, z, ry, w = 0.95, h = 0.62, tilt = -0.08) {
     b.box(x - Math.sin(ry) * 0.1, y, z - Math.cos(ry) * 0.1, w + 0.12, h + 0.12, 0.14, { tint: '#3a3558', tex: 'panel', rot: [tilt, ry, 0], ghost: true }); screen(desk, x, y + h / 2 + 0.06, z, w, h, ry, tilt);
