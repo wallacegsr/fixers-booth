@@ -18,7 +18,7 @@ Drones are helpers (subagents), and the tank fills with the tokens used by the j
 
 ## The three places
 
-Each place is for one kind of work, with a model of its own. You choose when you start an OpenCode job, and the place you are looking at is already picked. Point at a place's tab, or at a door in the scene, to see what it is for. Every place has a door to the other two: click it to go there.
+Each place is for one kind of work, with a model of its own. You choose when you start an OpenCode job, and the place you are looking at is already picked. Point at a place's tab, or at a door in the scene, to see what it is for and how things stand there. Every place has a door to the other two: click it to go there.
 
 | Place | For | Rules |
 |---|---|---|
@@ -28,15 +28,15 @@ Each place is for one kind of work, with a model of its own. You choose when you
 
 - **Places**, below the picture, sets the model and effort for each. With a fast, cheap model in Neon & Nori, your best one is left for work that needs it. Until you pick one, OpenCode uses its usual model. A change is for new jobs only.
 - **Build this**, on a job at The Steep End, puts its last answer in a new job for Chrome & Tonic. You can change the text before you start it. The conversation behind the plan doesn't go along, so you don't pay for it again, but the new job may have to read some files itself.
-- **Nobody waits out of sight.** The list on the side always has every job, and a yellow number on a tab means that someone there needs you. Click **waiting for you** at the top to go there.
+- **Nobody waits out of sight.** The list on the side always has every job, and a yellow number on a tab means that someone there needs you. Click **waiting for you** at the top to go to them.
 - Jobs that Hermes or you start elsewhere are at Chrome & Tonic, or at The Steep End if they use OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.
 - To see all jobs in every place, choose that under **Places**.
 
 ![Picking a model for each place](docs/places.jpg)
 
-Hermes runs all three:
+Hermes runs all three. Finished jobs sit apart from the active ones, and quiet ones doze in the seats that are left:
 
-- At **The Steep End** Hermes pours tea at the counter. This is also the lookout: every job has a lit window in the building, up to twelve, wherever it is, and you can click a window to open its job. The light takes on the most urgent status of all, the roof screen counts jobs by status, and each project is a koi. While work is under way there is traffic, and the tea bag in the big cup goes up and down. Finished jobs of its own wait at the bus stop. Click the bar's door or the red gate to go there.
+- At **The Steep End** Hermes pours tea at the counter. This is also the lookout over all three places. Each has four windows upstairs, close to its own door: 茶 on the left for the café, 酒 at the corner for the bar, and 麺 on the right for the restaurant. Click a window to go to whoever is working on that job, and to open its activity. The line above the windows and the light over each door show the most urgent status in that place, and a number such as +3 on its sign counts jobs without a window. The roof screen and the light on the street are about all jobs together, and each project is a koi. While work is under way there is traffic, and the tea bag in the big cup goes up and down. Finished jobs of its own wait at the bus stop.
 - At **Chrome & Tonic** Hermes mixes drinks. Active jobs sit at the five desks and finished ones at the bar. A drink goes round on the rail for each job that is running, up to three, and the board lists who is up next. The curtain with 茶 on it leads to the café, and the shutter at the back opens on the alley.
 - At **Neon & Nori** Hermes cooks the noodles. Active jobs sit at the counter and at the shrine of servers, and finished ones wait on the bench. The train and the sushi belt run while there is work under way, and a lit capsule window is a quiet job. The red gate under the train line leads to the street, and the stairs beside it go down to the bar.
 

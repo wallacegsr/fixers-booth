@@ -23,9 +23,10 @@ export const lin = (hex) => {
 export const G = {
   ON: 0, SIGN: 1, SIGN2: 2, WARM: 3, WIN: 4, TANK: 10, ALERT: 18, BLINK: 19,
   SCREEN: 20, LANTERN: 21, TRAIN: 22, STATUS: 24, TOWN: 25, COUNT: 26,
-  DESK: 40, // 40 and up take a whole colour instead of a brightness: one per desk
+  DESK: 40, // 40 and up take a whole colour instead of a brightness: one per desk,
+  PLACE: 45, // and then one per place, in the order of PLACES
 };
-export const DESKS = 5;
+export const DESKS = 5; export const COLOURS = DESKS + 3;
 
 // ---------------------------------------------------------------- textures
 const S = 32; // 32 px tiles covering 2 world units

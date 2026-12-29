@@ -56,6 +56,8 @@ export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world,
   b.box(-7.45, 2.92, BACK, 0.12, 0.86, 1.78, { tint: '#1a1430' }); s.add(-7.38, 3.35, BACK, 1.7, 0.8, 41, 20, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, VIO); ink.words(c, 'NEON', w / 2, 2, 1, '#ff7aa0'); ink.words(c, '& NORI', w / 2, 11, 1, '#5ef0c8'); }, { ...turned, group: G.SIGN, power: 1.9 });
   b.box(-7.45, 4.0, BACK, 0.12, 0.5, 1.5, { tint: '#1a1430' }); s.add(-7.38, 4.25, BACK, 1.42, 0.44, 45, 14, (c, w, h) => { c.fillStyle = '#0f9c5a'; c.fillRect(0, 0, w, h); ink.text(c, '非常口', 28, 7.5, 11, '#ffffff', 800); ink.bits(c, ['....##..', '....##..', '..###...', '.#.##.#.', '...####.', '...##...', '..#..##.', '.#....#.', '#.......'], 2, 3, 1, '#ffffff'); }, { ...turned, group: G.ON, power: 1 }); // the sign for an emergency exit
 
+  for (const [y, z, i] of [[2.67, CAFE, 0], [2.6, BACK, 2]]) b.box(-7.09, y, z, 0.06, 0.08, 1.8, { tint: '#0d0a18', glow: '#ffffff', emit: 1.6, group: G.PLACE + i }); // how things stand behind each door
+
   // ---- desks
   const desks = SEATS.map(([x, z, side], i) => {
     const at = (u, v) => (side ? [x - u, z + v] : [x + v, z - u]); const dim = (u, v) => (side ? [u, v] : [v, u]); const ry = side ? Math.PI / 2 : 0; const own = { group: G.DESK + i };

@@ -95,6 +95,8 @@ export const alley = { seed: 77, skyPower: 0.44, design(kit) {
   b.box(DX, 2.54, DZ + 0.3, 1.72, 0.86, 0.12, { tint: '#1a1430' }); s.add(DX, 2.97, DZ + 0.37, 1.66, 0.8, 43, 20, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, CY); ink.words(c, 'CHROME', w / 2, 2, 1, '#ff5f90'); ink.words(c, '& TONIC', w / 2, 11, 1, ['#ffb45e', CY]); }, { group: G.SIGN, power: 1.9 });
   b.box(DX + 0.87, 0.95, DZ - 0.1, 0.06, 0.96, 0.96, { tint: '#1a1430' }); s.add(DX + 0.91, 1.43, DZ - 0.1, 0.9, 0.9, 22, 22, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); ink.text(c, '酒', w / 2, h / 2 + 1, 17, '#ff5f90', 800); }, { ry: Math.PI / 2, group: G.SIGN, power: 1.9 });
 
+  for (const [x, y, z, w, i] of [[GATE, 2.77, -4.34, 2.0, 0], [DX, 2.28, front + 0.03, 1.44, 1]]) b.box(x, y, z, w, 0.08, 0.04, { tint: '#0d0a18', glow: '#ffffff', emit: 1.6, group: G.PLACE + i }); // how things stand behind each door
+
   // ---- signs
   const blade = (x, y, z, w, h, txt, col, group, sz) => { b.box(x, y, z, 0.2, h, w, { tint: '#1a1430', tex: 'panel' }); s.add(x + 0.115, y + h / 2, z, w - 0.08, h - 0.08, Math.round(w * 20), Math.round(h * 20), (c, W, H) => { c.fillStyle = '#0b0614'; c.fillRect(0, 0, W, H); ink.frame(c, W, H, col); ink.vertical(c, txt, W / 2, H / 2 - (txt.length - 1) * sz * 0.52, sz, sz * 1.04, col); }, { ry: Math.PI / 2, group, power: 2 }); };
   blade(3.6, 7.9, -4.15, 1.3, 4.6, 'ラーメン', '#ff5a6a', G.SIGN, 21); blade(-0.2, 8.2, -4.3, 1.0, 2.5, '寿司', '#5ef0c8', G.SIGN2, 17);

@@ -5,16 +5,19 @@ import { Builder, DESKS, G, Grid, ICON, Signs, ink, lin, rng } from './kit.js';
 import { Panel, U, materials, signMaterial } from './engine.js';
 import { LOOKS, STATUS_COLOR, STATUS_ICON, drone, fixer, runner } from './cast.js';
 import { CY, YEL } from './props.js';
+import { PLACES } from './places.js';
+import { ORDER, moveIn, seating } from './seats.js';
 
-const ORDER = { needs: 0, error: 1, working: 2, paused: 3, done: 4, idle: 5 }; const OFF = [0.012, 0.014, 0.04];
-const PANE = [22, 20]; // pixels in one window
+const OFF = [0.012, 0.014, 0.04];
+const PANE = [22, 20]; const PLATE = [28, 38]; // pixels in one window, and in the sign of a place
 
 /**
  * design(kit) builds the scenery and returns:
  *   view      camera, env: wet, gloss, rain, clip
- *   desks     DESKS spots for active jobs, rest: spots for finished ones; each { x, z, ry, seat, drone }
+ *   desks     DESKS spots for active jobs, rest: spots for finished and quiet ones; each { x, z, ry, seat, drone }
  *   hermes    { x, z, ry, y, job }, with a job from JOBS in cast.js
- *   windows   optional: one [x, y, z, w, h, ry, rx] per job that has a room, best spots first
+ *   windows   optional: one [x, y, z, w, h, ry, rx, place] per job that has a room, best spots first
+ *   plates    optional: one [x, y, z, w, h, ry, rx, place] per place that has windows, for its sign
  *   doors     optional: ways to other places, { to, label, at, box }
  *   board     { panel, draw(c, w, h, rows, mood, jobs) }
  *   overview  optional: true when its windows, screen and hologram show every job, also those in other places
@@ -35,13 +38,14 @@ export function createPlace({ seed, skyPower, design }) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); const mesh = new THREE.Mesh(g, panel.mat); mesh.frustumCulled = false; root.add(mesh);
   };
   for (const set of screens) if (set.planes.length) flat(set.planes, set.panel);
-  const panes = (d.windows ?? []).map(([x, y, z, w, h, ry]) => { const a = Math.abs(Math.cos(ry)) * w / 2 + 0.12; const c = Math.abs(Math.sin(ry)) * w / 2 + 0.12; return { job: null, actor: { state: 'idle', root: { position: new THREE.Vector3(x, y + h / 2, z) }, iconY: -0.4, hit: new THREE.Box3(new THREE.Vector3(x - a, y - h / 2, z - c), new THREE.Vector3(x + a, y + h / 2, z + c)) } }; });
+  const panes = (d.windows ?? []).map(([x, y, z, w, h, ry, , place]) => { const a = Math.abs(Math.cos(ry)) * w / 2 + 0.12; const c = Math.abs(Math.sin(ry)) * w / 2 + 0.12; return { job: null, place, actor: { state: 'idle', root: { position: new THREE.Vector3(x, y + h / 2, z) }, iconY: -0.4, hit: new THREE.Box3(new THREE.Vector3(x - a, y - h / 2, z - c), new THREE.Vector3(x + a, y + h / 2, z + c)) } }; });
   const glass = panes.length ? new Panel(PANE[0] * 4, PANE[1] * Math.ceil(panes.length / 4), { power: 1.7 }) : null; if (glass) flat(d.windows, glass, 4, Math.ceil(panes.length / 4));
+  const plates = d.plates ? new Panel(PLATE[0] * d.plates.length, PLATE[1], { power: 0.95 }) : null; if (plates) flat(d.plates, plates, d.plates.length);
   const doors = (d.doors ?? []).map((way) => ({ ...way, id: 'to:' + way.to, actor: { hit: new THREE.Box3(new THREE.Vector3(...way.box.slice(0, 3)), new THREE.Vector3(...way.box.slice(3))) } }));
   const hermes = fixer(d.hermes, world); hermes.setState('idle'); root.add(hermes.root, hermes.bubble); const extra = d.finish?.() ?? {};
 
   // ------------------------------------------------------------ live state
-  const cast = new Map(); const placed = new Map(); const helpers = []; let jobs = []; let holo = null; let holoKey = ''; let boardKey = null; let mood = 'idle'; let chosen = null;
+  const cast = new Map(); const placed = new Map(); const helpers = []; let jobs = []; let holo = null; let holoKey = ''; let boardKey = null; let mood = 'idle'; let chosen = null; let mine = []; let shown = null; let left = {}; let plateKey = '';
   const colour = Array.from({ length: DESKS }, () => [0, 0, 0]);
   const actorFor = (spot, look) => { // built on first use, then kept
     const key = spot.key + '|' + look; let a = cast.get(key);
@@ -50,21 +54,26 @@ export function createPlace({ seed, skyPower, design }) {
   };
   const desks = d.desks.map((spot, i) => ({ seat: 0, ...spot, key: 'desk' + i, desk: i })); const rest = d.rest.map((spot, i) => ({ seat: 0, ...spot, key: 'rest' + i, desk: -1 }));
 
-  /** Gives every job that belongs here a spot, moving people only when they have to. */
-  function setJobs(next, all = next) {
-    jobs = d.overview ? all : next; const active = next.filter((j) => ORDER[j.status] < ORDER.done).sort((a, z) => ORDER[a.status] - ORDER[z.status] || a.started - z.started); const done = next.filter((j) => j.status === 'done').sort((a, z) => z.updated - a.updated);
+  /** Gives every job that belongs here a spot, moving people only when they have to. "marks" has the most urgent status of each place, or is null when all jobs are shown everywhere. */
+  function setJobs(next, all = next, marks = null) {
+    shown = [next, all, marks]; mine = next; jobs = d.overview ? all : next; const [active, resting] = seating(next, desks.length, rest.length, chosen);
     const was = new Map([...placed].map(([id, p]) => [id, p.spot])); for (const p of placed.values()) p.actor.root.visible = p.actor.bubble.visible = false; placed.clear();
-    for (const [list, spots] of [[active.slice(0, desks.length), desks], [done.slice(0, rest.length), rest]]) {
+    for (const [list, spots] of [[active, desks], [resting, rest]]) {
       const taken = new Set(list.map((j) => was.get(j.id)).filter((x) => spots.includes(x)));
       for (const j of list) { let spot = was.get(j.id); if (!spots.includes(spot)) { spot = spots.find((x) => !taken.has(x)); taken.add(spot); } const actor = actorFor(spot, j.look); actor.id = j.id; actor.root.visible = actor.bubble.visible = true; actor.setState(j.status); placed.set(j.id, { spot, actor, job: j }); }
     }
     const wanted = []; for (const p of placed.values()) for (let i = 0; i < Math.min(2, p.job.helpers); i++) if (wanted.length < 5) wanted.push(p.spot.drone);
     while (helpers.length < wanted.length) { const h = drone(0, 2.6, 0, world, 1.1); h.setState('working'); root.add(h.root); helpers.push(h); } helpers.forEach((h, i) => { h.root.visible = i < wanted.length; if (wanted[i]) h.home = wanted[i]; });
-    if (glass) { // rooms: the most urgent first, and nobody moves while they are listed
-      const list = [...jobs].sort((a, z) => ORDER[a.status] - ORDER[z.status] || z.updated - a.updated).slice(0, panes.length); const byId = new Map(list.map((j) => [j.id, j])); for (const w of panes) { w.job = byId.get(w.job?.id) ?? null; if (w.job) byId.delete(w.job.id); }
-      for (const j of [...byId.values()].sort((a, z) => ORDER[a.status] - ORDER[z.status] || a.started - z.started)) panes.find((w) => !w.job).job = j; for (const w of panes) w.actor.state = w.job?.status ?? 'idle';
-    }
+    if (glass) { left = moveIn(panes, jobs, !marks); for (const w of panes) w.actor.state = w.job?.status ?? 'idle'; } if (plates) drawPlates(marks);
     drawBoard(); drawProjects(); extra.jobs?.(jobs); frame = -1;
+  }
+  /** The sign between the windows of a place: its character, a rim in its most urgent status, and how many jobs have no window. */
+  function drawPlates(marks) {
+    const key = JSON.stringify([marks, left]); if (key === plateKey) return; plateKey = key;
+    plates.draw((c) => d.plates.forEach((p, i) => {
+      const id = p[7]; const [w, h] = PLATE; const more = marks ? left[id] : 0; c.save(); c.translate(i * w, 0); c.fillStyle = '#0b0a18'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, marks?.[id] ? STATUS_COLOR[marks[id]] : '#4a4668');
+      ink.text(c, PLACES[id].sign, w / 2, more ? 14 : h / 2 + 1, 23, marks ? '#ffe6b8' : '#5a5580', 700); if (more) { c.fillStyle = '#ffb45e'; c.fillRect(1, h - 12, w - 2, 11); c.font = '800 11px ui-monospace, Menlo, Consolas, monospace'; c.fillStyle = '#17110a'; c.fillText('+' + Math.min(99, more), w / 2, h - 6); } c.restore();
+    }));
   }
   function drawProjects() {
     const repos = new Map(); for (const j of jobs) repos.set(j.repo, (repos.get(j.repo) ?? 0) + (j.status === 'idle' ? 1 : 3)); const list = [...repos].sort((a, z) => z[1] - a[1]).slice(0, 6); const key = JSON.stringify(list); if (key === holoKey) return; holoKey = key;
@@ -104,9 +113,12 @@ export function createPlace({ seed, skyPower, design }) {
     const working = jobs.filter((j) => j.status === 'working').length; extra.tick?.(t, dt, { working, busy: working > 0 || hermes.state === 'working' }); if (holo) holo.rotation.y = t * (holo.userData.spin ?? 0.2);
   }
   /** Everyone with a name label. Quiet ones only show theirs when pointed at or chosen. */
-  const people = () => [{ id: 'hermes', actor: hermes }, ...[...placed].map(([id, p]) => ({ id, actor: p.actor })), ...panes.filter((w) => w.job && !placed.has(w.job.id)).map((w) => ({ id: w.job.id, actor: w.actor, quiet: w.job.status === 'idle' }))];
-  const targets = () => [{ id: 'hermes', actor: hermes }, ...[...placed].map(([id, p]) => ({ id, actor: p.actor })), ...panes.filter((w) => w.job).map((w) => ({ id: w.job.id, actor: w.actor })), ...doors];
-  return { root, view: d.view, env: d.env, setJobs, setHermes: (st) => hermes.setState(st), setMood: (next) => { mood = next; }, choose: (id) => { chosen = id; frame = -1; }, tick, people, targets, doors };
+  const people = () => [{ id: 'hermes', actor: hermes }, ...[...placed].map(([id, p]) => ({ id, actor: p.actor, quiet: p.job.status === 'idle' })), ...panes.filter((w) => w.job && !placed.has(w.job.id)).map((w) => ({ id: w.job.id, actor: w.actor, quiet: w.job.status === 'idle', window: true }))];
+  const targets = () => [{ id: 'hermes', actor: hermes }, ...[...placed].map(([id, p]) => ({ id, actor: p.actor })), ...panes.filter((w) => w.job).map((w) => ({ id: w.job.id, actor: w.actor, window: true })), ...doors];
+  /** Where someone sits, to look at them from close by. */
+  const spot = (id) => { const p = placed.get(id); return p ? [p.spot.x, p.spot.seat + 1.15, p.spot.z] : null; };
+  const choose = (id) => { chosen = id; frame = -1; if (shown && !placed.has(id) && mine.some((j) => j.id === id)) setJobs(...shown); }; // whoever you choose gets a seat
+  return { root, view: d.view, env: d.env, setJobs, setHermes: (st) => hermes.setState(st), setMood: (next) => { mood = next; }, choose, spot, tick, people, targets, doors, windows: () => panes.map((w) => ({ place: w.place, id: w.job?.id ?? '' })) };
 }
 
 /** Codenames with their status colour, for boards. Lists as many as fit and counts the rest. */

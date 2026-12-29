@@ -91,7 +91,8 @@ export function runner(id, x, z, ry, look, world, { seat = 0, reach = 1.05 } = {
   const pose = { lean: 0, head: 0, L: -reach, R: -reach, Lz: 0, Rz: 0, y: 0 };
   a.tick = (t, dt, s, me) => {
     const u = t + a.seed; const want = { lean: 0.04, head: 0.16, L: -reach, R: -reach, Lz: 0.12, Rz: -0.12, y: 0 };
-    if (s === 'idle' || s === 'done') Object.assign(want, { lean: -0.12, head: 0.3 + Math.sin(u * 0.8) * 0.04, L: -0.45, R: -0.45 });
+    if (s === 'idle') Object.assign(want, { lean: 0.07, head: 0.5 + Math.sin(u * 0.55) * 0.09, L: -0.5, R: -0.5 }); // nodding off
+    else if (s === 'done') Object.assign(want, { lean: -0.12, head: 0.3 + Math.sin(u * 0.8) * 0.04, L: -0.45, R: -0.45 });
     else if (s === 'working') Object.assign(want, { lean: 0.09, head: 0.14 + Math.sin(u * 0.9) * 0.05, L: -reach + Math.sin(u * 15) * 0.09, R: -reach + Math.sin(u * 13 + 2) * 0.09 });
     else if (s === 'needs') { if (me) Object.assign(want, { lean: -0.05, head: -0.12, R: -2.85, Rz: -0.18 + Math.sin(u * 6) * 0.25 }); else Object.assign(want, { L: -reach + Math.sin(u * 14) * 0.08, R: -reach + Math.sin(u * 12) * 0.08 }); }
     else if (s === 'error') Object.assign(want, me ? { lean: 0.2, head: 0.42, L: -2.35, R: -2.35, Lz: -0.35, Rz: 0.35, y: Math.sin(u * 2) * 0.12 } : { head: 0.05 });

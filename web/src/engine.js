@@ -1,11 +1,11 @@
 // Shared materials, reflection pass and post effects.
 import * as THREE from 'three';
-import { G, DESKS, buildTextureArray, rng, lin } from './kit.js';
+import { G, COLOURS, buildTextureArray, rng, lin } from './kit.js';
 
 export const U = {
   uTex: { value: null },
   uG: { value: new Float32Array(G.COUNT).fill(1) },
-  uDesk: { value: Array.from({ length: DESKS }, () => new THREE.Vector3()) }, // each desk's status colour
+  uDesk: { value: Array.from({ length: COLOURS }, () => new THREE.Vector3()) }, // the status colour of each desk and each place
   uStat: { value: new THREE.Vector3() },
   uLit: { value: 1 },
   uTime: { value: 0 },
@@ -22,7 +22,7 @@ const pick = (...k) => Object.fromEntries(k.map((n) => [n, U[n]]));
 
 const VERT = /* glsl */`
 in float aLayer; in vec3 aLit; in vec3 aStat; in vec4 aEmit;
-uniform float uG[${G.COUNT}]; uniform vec3 uDesk[${DESKS}]; uniform vec3 uStat; uniform float uLit;
+uniform float uG[${G.COUNT}]; uniform vec3 uDesk[${COLOURS}]; uniform vec3 uStat; uniform float uLit;
 out vec2 vUv; flat out float vLayer; out vec3 vLit; out vec3 vEmit; out vec3 vW;
 void main(){
   vUv = uv; vLayer = aLayer;
