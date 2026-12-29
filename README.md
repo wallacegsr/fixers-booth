@@ -19,7 +19,7 @@ and pause or stop it, from a browser on any machine.
 <h3>
 <a href="docs/install.md">Install</a> ·
 <a href="docs/places.md">The places</a> ·
-<a href="docs/agents.md">Your agents</a> ·
+<a href="docs/your-agents.md">Your agents</a> ·
 <a href="docs/security.md">Security</a> ·
 <a href="#documentation">Docs</a>
 </h3>
@@ -124,7 +124,7 @@ before you open it to more than your own machine.
   settings
 - [The three places](docs/places.md): what the colours and lights mean, what each place
   is for, choosing models, finding your way around
-- [Working with your agents](docs/agents.md): starting and steering jobs, the activity
+- [Working with your agents](docs/your-agents.md): starting and steering jobs, the activity
   window, the board, history, alerts
 - [Projects](docs/projects.md): cloning, branches, commits and pushes
 - [Usage and tokens](docs/usage.md): where the bars get their numbers, and how to spend
