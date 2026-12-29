@@ -1,6 +1,7 @@
 // Made-up agents for looking around and for screenshots. Connects to nothing.
+import { source, type GitAction, type GitDesk } from './git.ts';
 import { NEW } from './hermes.ts';
-import { Refused, type Action, type Ask, type Backend, type FileChange, type Job, type Status, type Store } from './store.ts';
+import { Refused, type Action, type Ask, type Backend, type FileChange, type Job, type Project, type Spent, type Status, type Store } from './store.ts';
 
 const ANY = ['Reading README.md', 'Searching the code for main', 'Editing src/index.ts', 'Running: npm test', 'Running: git diff --stat'];
 const STEPS: Record<string, string[]> = {
@@ -26,6 +27,7 @@ function pretend(step: string): string {
 }
 const PATCH = '@@ -12,7 +12,9 @@ export function total(rows) {\n   let sum = 0;\n   for (const row of rows) {\n-    sum += Math.round(row.price * row.count * 100) / 100;\n+    sum += row.price * row.count;\n   }\n-  return sum;\n+  // Round once, at the end, so small errors do not add up.\n+  return Math.round(sum * 100) / 100;\n }';
 
+const PROJECT: Project = { name: '', git: true, branch: 'main', remote: '', upstream: true, ahead: 0, behind: 0, changed: 0, last: '', at: 0, trouble: '' };
 /** Cards that wait on the demo board. */
 export const IDEAS: [string, string][] = [['Write release notes for the last two weeks', 'demo-docs'], ['Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.', 'demo-app'], ['Add a dark theme to the settings page', '']];
 
@@ -34,6 +36,8 @@ export class Demo implements Backend {
   constructor(store: Store) { this.#store = store; }
   start(): void {
     const s = this.#store.state; s.links = { opencode: 'up', hermes: 'up' }; s.canPause = true; s.repos = ['demo-api', 'demo-app', 'demo-docs', 'demo-shop']; s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null };
+    const now = Date.now(); const hours = (n: number): number => now + n * 3_600_000; s.canMeter = true; s.plans = [{ id: 'openai', name: 'ChatGPT', at: now - 240_000, meters: [{ label: '5 hours', percent: 62, resets: hours(1.7) }, { label: 'Week', percent: 38, resets: hours(75) }] }, { id: 'claude', name: 'Claude', at: now - 900_000, meters: [{ label: '5 hours', percent: 17, resets: hours(3.2) }, { label: 'Week', percent: 81, resets: hours(41) }] }];
+    s.projects = ([['demo-api', 'rate-limit', 1, 0, 1, 'Limit each key to 60 requests a minute', 2], ['demo-app', 'tidy-icons', 0, 0, 0, 'Drop icons nobody uses', 5], ['demo-docs', 'main', 0, 3, 0, 'Say which Node version is needed', 49], ['demo-shop', 'fix-cart-total', 2, 0, 3, 'Move the cart tests to the new runner', 1]] as const).map(([name, branch, ahead, behind, changed, last, ago]) => ({ ...PROJECT, name, branch, remote: `github.com/example/${name}`, ahead, behind, changed, last, at: hours(-ago) }));
     START.forEach(([code, title, repo, branch, status], i) => { const j = this.#job(code, title, repo, branch, i); s.jobs.push(j); this.#set(j, status); this.#store.line(j.id, 'you', title); this.#tool(j.id, this.#step(j, 0)); });
     this.#store.line('hermes', 'you', 'Add a rate limit to the demo API and fix the cart rounding bug.'); this.#store.line('hermes', 'agent', 'I split that into two jobs. MOTH has the rate limit and KITE has the rounding bug.');
     this.#timer = setInterval(() => this.#tick(), 1800); this.#store.changed();
@@ -44,6 +48,20 @@ export class Demo implements Backend {
   async output(_: string, ref: string): Promise<string> { return pretend(ref); }
   async changes(id: string): Promise<FileChange[]> { const j = this.#store.state.jobs.find((x) => x.id === id); return [...new Set((STEPS[j?.code ?? ''] ?? []).filter((s) => s.startsWith('Editing')))].map((s) => ({ file: s.slice(8), status: 'modified', added: 3, removed: 2 })); }
   async patch(): Promise<string> { return PATCH; }
+  async spent(days: number): Promise<Spent[]> { return ([['OpenAI', 'gpt-6.1-sol', 96, 1_840_000, 9_200_000, 0], ['Claude Agent', 'sonnet', 41, 760_000, 3_900_000, 0], ['OpenRouter', 'qwen/qwen-4-coder', 22, 310_000, 120_000, 0.42]] as const).map(([provider, model, steps, tokens, cached, cost]) => ({ provider, model, steps: steps * days, tokens: tokens * days, cached: cached * days, cost: cost * days })); }
+  /** Made-up projects. Everything seems to work and nothing is done. */
+  git: GitDesk = {
+    refresh: async () => { /* already there */ },
+    look: async (repo) => ({ branches: ['main', 'fix-cart-total', 'rate-limit', 'new-runner'], files: repo === 'demo-shop' ? [{ file: 'src/cart/total.ts', status: 'modified', added: 3, removed: 2 }, { file: 'test/cart.test.ts', status: 'modified', added: 3, removed: 2 }, { file: '.env', status: 'added', added: 0, removed: 0 }] : repo === 'demo-api' ? [{ file: 'src/limits.ts', status: 'added', added: 3, removed: 2 }] : [] }),
+    patch: async () => PATCH,
+    act: async (a: GitAction) => {
+      const s = this.#store.state; if (a.type === 'git-check') return; const repo = a.type === 'git-clone' ? a.repo || source(a.url).name : a.repo; const old = s.projects.find((p) => p.name === repo); const w = { repo, text: 'Busy', status: 'running' as 'running' | 'done', out: '', at: Date.now() }; s.git = [...s.git.filter((x) => x.repo !== repo), w]; this.#store.changed();
+      setTimeout(() => {
+        Object.assign(w, { status: 'done', text: 'This is the demo, so nothing was done.' }); if (!old) { s.projects = [...s.projects, { ...PROJECT, name: repo, remote: a.type === 'git-clone' ? 'example.com/' + repo : '', at: Date.now(), last: a.type === 'git-clone' ? 'First version' : '' }].sort((x, y) => x.name.localeCompare(y.name)); s.repos = s.projects.map((p) => p.name); }
+        else if (a.type === 'git-commit') Object.assign(old, { changed: 0, ahead: old.ahead + 1, last: a.message.split('\n')[0], at: Date.now() }); else if (a.type === 'git-push') Object.assign(old, { ahead: 0, upstream: true }); else if (a.type === 'git-pull') old.behind = 0; else if (a.type === 'git-switch') old.branch = a.branch; this.#store.changed();
+      }, 1500);
+    },
+  };
   #job(code: string, title: string, repo: string, branch: string, i: number): Job { return { id: `ses_demo${String(i).padStart(12, '0')}`, code, look: i % 6, title, repo, branch, status: 'idle', now: '', tokens: 9000 + i * 7100, cached: 40_000, started: Date.now() - i * 420_000, updated: Date.now(), helpers: i === 1 ? 1 : 0, queued: 0, ask: null, seen: false, end: '', edited: 0 }; }
   #step(j: Job, n: number): string { const list = STEPS[j.code] ?? ANY; return list[n % list.length]!; }
   #set(j: Job, status: Status): void {

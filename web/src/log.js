@@ -1,6 +1,6 @@
 // The terminal: what an agent did and said. New lines are added below the old ones without
 // touching them, so text you are selecting stays selected.
-import { byTouch, copyButton, diff, el } from './dom.js';
+import { byTouch, copyButton, diff, el, readable } from './dom.js';
 
 const MOST = 140; const TALL = 12; const lines = (n) => `${n} line${n === 1 ? '' : 's'}`;
 /** Splits an answer into text and fenced code. */
@@ -43,6 +43,7 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
   const every = el('button', { type: 'button', class: 'mini', onclick: () => { fold = fold === 'all' ? 'none' : 'all'; for (const d of log.querySelectorAll('details')) if (fold === 'all' || !d.matches('.out')) d.open = fold === 'none'; name(); api.onFold(fold); down(); } }); const name = () => { every.textContent = fold === 'all' ? 'Expand all' : 'Collapse all'; }; name();
   const copyAll = copyButton('Copy all', transcript); bar.append(every, copyAll);
 
+  readable(log);
   // Like a terminal: typing or pasting here goes to the prompt.
   log.addEventListener('keydown', (e) => { if (e.target !== log || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; if (e.key.length === 1 && e.key !== ' ') onType(''); else if (e.key === 'Enter') { e.preventDefault(); onType(''); } });
   log.addEventListener('click', (e) => { if (!byTouch() && !selecting() && !e.target.closest('button,summary')) onType(''); });

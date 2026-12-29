@@ -29,12 +29,14 @@
       <h1 id="name">Fixer's Booth</h1>
       <p class="link" id="link-hermes"><b>Hermes</b> <span></span></p>
       <p class="link" id="link-opencode"><b>OpenCode</b> <span></span></p>
-      <p id="gauge"><b id="total">0</b> tokens</p>
+      <button type="button" id="gauge"><b id="total">0</b> tokens</button>
       <p id="demo" hidden>Demo with made-up data</p>
-      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false">Street</button><button type="button" data-place="room" aria-pressed="false">Café</button><button type="button" data-place="alley" aria-pressed="false">Alley</button><button type="button" data-place="board" aria-pressed="false">Board</button></div>
+      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false">Street</button><button type="button" data-place="room" aria-pressed="false">Café</button><button type="button" data-place="alley" aria-pressed="false">Alley</button><button type="button" data-place="board" aria-pressed="false">Board</button><button type="button" data-place="projects" aria-pressed="false">Projects</button></div>
       <p id="alert" role="status" hidden></p>
+      <button type="button" id="usage" title="How much of your subscriptions is used. Click for details" hidden></button>
     </header>
     <section id="board" aria-label="Board" hidden></section>
+    <section id="projects" aria-label="Projects" hidden></section>
     <p id="offline" role="alert" hidden>Not connected. Trying again…</p>
     <p id="flat" hidden>The 3D view needs WebGL 2. Everything else still works.</p>
     <div id="tools">
@@ -89,6 +91,7 @@
     <p id="note" role="alert" hidden></p>
   </aside>
 </main>
+<dialog id="usage-box" aria-label="Usage"></dialog>
 <dialog id="sure"><h2></h2><p></p><div class="row"><button type="button" class="act stop" value="yes"></button><button type="button" class="act" value="">Cancel</button></div></dialog>
 <script src="app.js"></script>
 </body>

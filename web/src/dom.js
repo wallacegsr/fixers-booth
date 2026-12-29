@@ -18,6 +18,13 @@ export const copyButton = (label, text) => el('button', { type: 'button', class:
 /** Changed lines in colour. The plus and minus signs stay, so the colour is not the only sign. */
 export const diff = (text) => text.split('\n').map((l) => el('span', { class: l.startsWith('+') ? 'plus' : l.startsWith('-') ? 'minus' : l.startsWith('@@') ? 'at' : '' }, l + '\n'));
 
+/** Dragging selects text, also from, to and through headings that fold. Only a real click folds. */
+export function readable(box) {
+  let from = null; const done = () => box.removeAttribute('data-drag'); addEventListener('pointerup', done); addEventListener('pointercancel', done);
+  box.addEventListener('pointerdown', (e) => { from = e.button || e.target.closest('button') ? null : [e.clientX, e.clientY]; box.toggleAttribute('data-drag', !!from && e.pointerType === 'mouse'); });
+  box.addEventListener('click', (e) => { if (from && e.detail && e.target.closest('summary') && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 4 && !getSelection().isCollapsed) { e.preventDefault(); e.stopPropagation(); } from = null; }, true);
+}
+
 const touch = matchMedia('(pointer: coarse)'); export const byTouch = () => touch.matches;
 /** Enter sends, Ctrl+Enter (or Shift, or Cmd on a Mac) starts a new line. On a touch screen Enter stays a new line. */
 export function sendOnEnter(box, send = () => box.form.requestSubmit()) {

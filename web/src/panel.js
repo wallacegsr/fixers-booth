@@ -1,6 +1,6 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
 import { createChanges } from './changes.js';
-import { LIVE, STATUS, byTouch, copyButton, el, sendOnEnter } from './dom.js';
+import { LIVE, STATUS, byTouch, copyButton, el, sendOnEnter, readable } from './dom.js';
 import { createLog } from './log.js';
 
 const ORDER = { needs: 0, error: 1, working: 2, paused: 3, done: 4, idle: 5 };
@@ -19,7 +19,7 @@ export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure
 
   const log = createLog($('log'), $('logbar'), { say, start: fold, output: (ref) => output(chosen, ref), onBoard: (text) => run({ type: 'card-add', text, repo: '', to: 'todo' }, () => tell('Added to the board, under To do.'), true),
     onType(text) { input.focus({ preventScroll: true }); if (text && !document.execCommand('insertText', false, text)) input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end'); } }); log.onFold = onFold;
-  const changes = createChanges($('changes'), { say, list: listOf, patch });
+  readable($('changes')); const changes = createChanges($('changes'), { say, list: listOf, patch });
   let told = 0; function tell(text) { note.textContent = text; note.className = 'good'; note.hidden = false; clearTimeout(told); told = setTimeout(() => { if (note.className) note.hidden = true; }, 2500); } const warn = (text) => { note.textContent = text; note.className = ''; note.hidden = false; };
   let busy = false;
   /** Does one thing at a time, except for moves on the board ("beside"), which can take a while. */
@@ -80,6 +80,8 @@ export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure
       card.ref && (card.by === 'hermes' || state.jobs.some((j) => j.id === card.ref)) && button('Show activity', '', () => choose(card.by === 'hermes' ? 'hermes' : card.ref, true)), !hidden && copyButton('Copy prompt', () => job.value),
       card.lane !== 'done' && button('Move to Done', '', () => moveCard(card, 'done').then((ok) => ok && close())), !live && button('Delete', 'stop', async () => { if (await sure('Delete this card?', 'The work itself is not touched.', 'Delete')) void run({ type: 'card-remove', card: card.id }, close); })] : [])); $('card-acts').querySelector('.mini')?.classList.replace('mini', 'act');
   }
+  /** A new OpenCode job in this project. */
+  function startIn(repo) { if (view === 'new' && !card) drafts.set('new', $('job').value); card = null; view = 'new'; note.hidden = true; $('job').value = drafts.get('new') ?? ''; fresh.querySelector('[value=opencode]').checked = true; render(); $('repo').value = repo; renderNew(); $('job').focus(); fresh.scrollIntoView({ block: 'nearest' }); }
   function close() { card = null; whole = ''; view = 'agent'; $('job').value = ''; render(); }
   /** Opens a card. "to" is set when it was dropped on OpenCode and still needs a project. */
   async function edit(c, to) {
@@ -101,5 +103,5 @@ export function createPanel(root, { act, onChoose, lines, prompt, moveCard, sure
     if (hidden || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || (back < 0 && (input.value || e.key === 'ArrowDown'))) return; const old = log.asked(); const next = Math.min(old.length - 1, back + (e.key === 'ArrowUp' ? 1 : -1)); if (!old.length) return; e.preventDefault(); back = next; input.value = back < 0 ? '' : old[old.length - 1 - back]; input.setSelectionRange(input.value.length, input.value.length);
   });
   setInterval(render, 30_000); // keeps "running for" moving
-  return { update(next) { const first = !state; state = next; if (first) { const need = next.jobs.find((j) => j.status === 'needs'); choose(need?.id ?? 'hermes'); } else render(); }, choose, edit, addLine, setLines, reload: () => { logs.clear(); void load(chosen); }, hide(on) { hidden = on; log.hide(on); changes.hide(on); $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value; render(); }, run, tell, warn };
+  return { update(next) { const first = !state; state = next; if (first) { const need = next.jobs.find((j) => j.status === 'needs'); choose(need?.id ?? 'hermes'); } else render(); }, choose, edit, startIn, addLine, setLines, reload: () => { logs.clear(); void load(chosen); }, hide(on) { hidden = on; log.hide(on); changes.hide(on); $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value; render(); }, run, tell, warn };
 }

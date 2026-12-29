@@ -5,7 +5,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
-import { Refused, type Action, type BoardAction, type FileChange, type Lane, type Store } from './store.ts';
+import { BRANCH, FOLDER, type GitAction, type GitDesk } from './git.ts';
+import { Refused, type Action, type BoardAction, type FileChange, type Lane, type Spent, type Store } from './store.ts';
 
 const HEADERS = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -25,7 +26,8 @@ const lane = (v: unknown): Lane => { if (v !== 'todo' && v !== 'hermes' && v !==
 const project = (v: unknown): string => (v ? text(v, 100, 'The project') : '');
 
 /** Turns a request body into one of the known actions, or refuses it. */
-export function parseAction(b: any): Action | BoardAction {
+const folder = (v: unknown): string => { if (typeof v !== 'string' || !FOLDER.test(v)) throw new Bad(400, 'Give the folder a name with only letters, digits, dots, dashes and underscores.'); return v; };
+export function parseAction(b: any): Action | BoardAction | GitAction {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
   switch (b.type) {
     case 'pause': case 'resume': case 'stop': case 'seen': return { type: b.type, id: target(b.id) };
@@ -38,6 +40,12 @@ export function parseAction(b: any): Action | BoardAction {
     case 'card-move': return { type: 'card-move', card: cardID(b.card), to: lane(b.to), before: b.before && b.before !== 'end' ? cardID(b.before) : b.before ?? '', repo: project(b.repo), stop: b.stop === true, again: b.again === true };
     case 'card-remove': return { type: 'card-remove', card: cardID(b.card) };
     case 'cards-clear': return { type: 'cards-clear' };
+    case 'git-clone': return { type: 'git-clone', url: text(b.url, 500, 'The address'), repo: b.repo ? folder(b.repo) : '' };
+    case 'git-new': return { type: 'git-new', repo: folder(b.repo) };
+    case 'git-check': return { type: 'git-check' };
+    case 'git-pull': case 'git-push': return { type: b.type, repo: folder(b.repo), anyway: b.anyway === true };
+    case 'git-switch': if (typeof b.branch !== 'string' || !BRANCH.test(b.branch)) throw new Bad(400, 'That is not a name a branch can have.'); return { type: 'git-switch', repo: folder(b.repo), branch: b.branch, create: b.create === true, anyway: b.anyway === true };
+    case 'git-commit': return { type: 'git-commit', repo: folder(b.repo), message: text(b.message, 4000, 'The message'), anyway: b.anyway === true };
     case 'start': return { type: 'start', repo: text(b.repo, 100, 'The project'), text: text(b.text, 12_000, 'The job') };
     case 'reply': {
       const answer: Record<string, string | number | boolean | string[]> = {}; if (!b.answer || typeof b.answer !== 'object') throw new Bad(400, 'The answer is missing.');
@@ -65,7 +73,7 @@ const summary = (all: FileChange[]): object => ({ files: all.slice(0, 300), tota
 
 /** What the page can ask for besides the live updates. */
 export interface Desk {
-  act(a: Action | BoardAction): Promise<void>; history(id: string): Promise<void>; prompt(card: string): Promise<string>;
+  act(a: Action | BoardAction | GitAction): Promise<void>; git: GitDesk; spent(days: number): Promise<Spent[]>; history(id: string): Promise<void>; prompt(card: string): Promise<string>;
   output(id: string, ref: string): Promise<string>; changes(id: string): Promise<FileChange[]>; patch(id: string, file: string): Promise<string>;
 }
 
@@ -119,6 +127,9 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
       if (path === '/api/card' && req.method === 'GET') { const id = cardID(url.searchParams.get('id')); return json(res, 200, { id, text: await desk.prompt(id) }); }
       if (path === '/api/output' && req.method === 'GET') { const id = target(url.searchParams.get('id')); return json(res, 200, { text: await desk.output(id, word(url.searchParams.get('ref'), 300)) }); }
       if (path === '/api/changes' && req.method === 'GET') { const id = target(url.searchParams.get('id')); const file = url.searchParams.get('file'); return json(res, 200, file === null ? summary(await desk.changes(id)) : { patch: await desk.patch(id, word(file, 400)) }); }
+      if (path === '/api/projects' && req.method === 'GET') { await desk.git.refresh(); return json(res, 200, { ok: true }); }
+      if (path === '/api/project' && req.method === 'GET') { const repo = folder(url.searchParams.get('repo')); const file = url.searchParams.get('file'); if (file !== null) return json(res, 200, { patch: await desk.git.patch(repo, word(file, 1000)) }); const { branches, files } = await desk.git.look(repo); return json(res, 200, { branches, ...summary(files) }); }
+      if (path === '/api/spent' && req.method === 'GET') { const days = Number(url.searchParams.get('days')); if (![1, 7, 30].includes(days)) throw new Bad(400, 'Not understood.'); return json(res, 200, { models: await desk.spent(days) }); }
       if (path === '/api/stream' && req.method === 'GET') {
         if (streams >= 12) throw new Bad(429, 'Fixer\'s Booth is open in too many tabs.'); streams++;
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); const send = (event: string, data: string): void => { if (res.writableLength > 2_000_000) res.destroy(); else res.write(`event: ${event}\ndata: ${data}\n\n`); };

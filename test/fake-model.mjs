@@ -10,7 +10,7 @@
 //   ask <text>        ask the person a question with two choices
 import { createServer } from 'node:http';
 
-export function fakeModel({ onRequest } = {}) {
+export function fakeModel({ onRequest, headers = {} } = {}) {
   const calls = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const c of req) raw += c;
@@ -22,7 +22,7 @@ export function fakeModel({ onRequest } = {}) {
     const done = body.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
     calls.push({ at: Date.now(), title: isTitle, verb, rest, done, users }); onRequest?.(body);
     if (verb === 'fail' && !isTitle) { res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'The fake model was told to fail.', type: 'invalid_request_error' } })); return; }
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.writeHead(200, { 'content-type': 'text/event-stream', ...headers });
     const id = 'chatcmpl-' + calls.length; const send = (delta, finish = null, extra = {}) => res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
     const end = (finish) => { send({}, finish); res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: body.model, choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\n`); res.end('data: [DONE]\n\n'); };
     const call = (name, args) => { send({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + calls.length, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); end('tool_calls'); };

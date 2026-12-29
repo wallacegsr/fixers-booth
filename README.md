@@ -40,6 +40,36 @@ There are three places, and you can switch at the top at any time. They show the
 
 On a touch screen, press a card for a moment before dragging. Without dragging, the ⋯ on a card does the same.
 
+## Projects
+
+**Projects**, next to the board, lists the folders in your workspace with their branch, changed files, and what there is to push or to get. From there you can:
+
+- **Clone** a repository. `owner/name` means GitHub, and any `https` or `ssh` address works too. Or make a **New empty project**.
+- **Check for updates** and get them. Only if that needs no merge; otherwise it changes nothing and says so.
+- Switch to another branch or create one.
+- See what changed, line by line, **commit** all of it, and **push**. It asks before a push, and before a commit with a file that often holds passwords or keys.
+- Start a job there.
+
+![A project with changes, ready to commit](docs/projects.jpg)
+
+Git runs in the OpenCode container and no agent or model is involved, so it costs no tokens. It never forces a push, throws away changes or deletes anything; ask an agent for that, or for a merge. If an agent is at work in a project, it asks before changing anything there.
+
+Only clone what you trust. OpenCode also uses settings, instructions and plugins that come with a project, and those can run commands.
+
+Public repositories work right away. For private ones, and to commit and push, [let the container sign in](#let-git-sign-in).
+
+## Usage
+
+The bars at the top left show how much of your subscriptions is used: yellow from 70%, red from 90%. Click them, or the token count, for when each limit starts over and for the tokens and cost per model over the last 24 hours, 7 days or 30 days.
+
+| Subscription | Where the numbers come from |
+|---|---|
+| ChatGPT, GitHub Copilot | They send them along with every reply. The plugin in OpenCode passes them on |
+| Claude | Claude Code, when you use it in OpenCode as Claude Agent |
+| OpenCode Go and budgets | OpenCode itself, when it is signed in to the OpenCode Console |
+
+Nothing extra is asked of ChatGPT, Copilot or Claude, so their bars appear after the first reply and are as old as the last one. What you use outside OpenCode counts in the percentages, but shows only after the next reply here. An API key has no subscription to measure, so look at its cost instead.
+
 ## The activity window
 
 It works like a terminal. Enter sends and Ctrl+Enter starts a new line. The up arrow brings back earlier prompts. Typing or pasting while the output is selected goes to the prompt, and new output does not disturb text you are selecting. Steps, code and long texts fold away, one by one or with **Collapse all**. Drag the left edge of the panel to make it wider.
@@ -61,6 +91,7 @@ They come from the open page and don't pass through a push service, so keep a ta
 - Add instructions at a job's next step, or for when it finishes.
 - Start a **New conversation** with Hermes, or send `/new`. Its other slash commands only work in its own apps.
 - Approve a command once, deny it, or deny it with a reason so the job carries on another way.
+- Clone, update, commit and push your projects.
 - Hide all titles, text and commands with **Hide details** when someone is looking over your shoulder.
 - Go on in OpenCode's or Hermes's own web page for anything else, with a link on each job. See `OPENCODE_PAGE` and `HERMES_PAGE` below.
 
@@ -72,6 +103,8 @@ Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and 
 - Every card you drop on an agent is a new request, and costs what that request costs.
 - Extra instructions are part of the conversation, so they cost what they would cost anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt cache. The next step then pays full price for the conversation so far.
+
+The usage bars and everything under Projects cost no tokens.
 
 ## Try it
 
@@ -88,10 +121,32 @@ Then open <http://localhost:8700>.
 
 1. **Add it to your stack.** Copy the `booth` service from [compose.example.yaml](compose.example.yaml) into the stack that runs OpenCode and Hermes, and set the variables listed there. Give each password its own long random value of letters and digits; Docker Compose drops a `$` and what follows it.
 2. **Turn on the Hermes API.** Add the three `API_SERVER_` settings from the same file to your Hermes service. Keep port 8642 unpublished. If Hermes has run before, it has already made its own key, and that one wins over yours. Remove it in the Hermes container with `sed -i '/^API_SERVER_KEY=/d' /opt/data/.env`, then restart Hermes.
-3. **Add the pause plugin to OpenCode.** Copy [opencode-plugin/index.js](opencode-plugin/index.js) into OpenCode's own settings folder as `~/.config/opencode/plugins/booth-hold.js`, where `~` is the home of the user OpenCode runs as. A container's console often opens as another user. OpenCode picks it up without a restart. Without it everything else works, but there is no Pause button.
+3. **Add the plugin to OpenCode.** Copy [opencode-plugin/index.js](opencode-plugin/index.js) into OpenCode's own settings folder as `~/.config/opencode/plugins/booth-hold.js`, where `~` is the home of the user OpenCode runs as. A container's console often opens as another user. OpenCode picks it up without a restart, also when you replace it with a newer one. Without it everything else works, but there is no Pause button and there are no usage bars for ChatGPT and Copilot.
 4. **Open it.** `BOOTH_URL` must be exactly the address you type in the browser.
 
 Use HTTPS if you open it from another machine; otherwise your password and your agents' output cross the network readable. A reverse proxy works, and so does `tailscale serve 8700`. It is published on `127.0.0.1` only, so set `BOOTH_BIND` if your proxy runs on another machine.
+
+### Update
+
+Pull the new image and start the container again. If **Usage** then says that the plugin needs an update, copy that file to OpenCode again too.
+
+### Let Git sign in
+
+Needed for private repositories, and to commit and push. Do this once in a console of the OpenCode container, **as the user OpenCode runs as**, for example with `docker exec -it -u <user> <container> sh`:
+
+```sh
+git config --global user.name "Your name"
+git config --global user.email "you@example.com"
+git config --global credential.helper store
+git ls-remote https://github.com/you/a-private-repository
+```
+
+The last line asks for your GitHub name and a password. Paste a [fine-grained token](https://github.com/settings/personal-access-tokens) there, not your real password. Give the token only the repositories you need, with **Contents: Read and write**. The email address ends up in every commit; GitHub has a private one for you under Settings, Emails.
+
+Git saves this in `~/.gitconfig` and `~/.git-credentials`. Two things to know:
+
+- **Your agents can use this sign-in too**, because they run as the same user. That is why the token should reach only a few repositories.
+- If that home folder is not in a volume, the sign-in is gone when the container is made anew.
 
 ## Settings
 
@@ -120,6 +175,8 @@ Whoever signs in can tell your agents what to do, so treat the password like one
 - The browser never gets the OpenCode password or the Hermes key. It can only ask for the actions listed above.
 - Five wrong passwords a minute from one address, or thirty from everywhere, and new sign-ins have to wait. A browser that has signed in before is counted apart, so strangers who keep guessing can't lock you out. It is recognised by a cookie that opens nothing by itself and stops working when you change the password. Behind a reverse proxy, the address comes from the `X-Forwarded-For` header the proxy adds.
 - There is no "always allow". Every approval counts once.
+- Git commands are fixed. What you type goes along as separate text that is never run as a command. Addresses with a password or token in them are refused, because Git would save them readable in the project.
+- For the usage bars, the plugin keeps only what ChatGPT and Copilot say about limits, which comes in a few headers or in a message of its own. It passes over everything else and doesn't touch sign-ins or keys.
 - Anything an agent writes is shown as plain text, never as part of the page. Things that look like keys or passwords are masked, but don't rely on that to catch everything.
 - The page loads nothing from other sites and sends nothing to them. There is no tracking.
 - Only the board is saved: the prompts on your cards, in one file in the `/data` volume that only the app can read. It is not encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them. What agents write is neither saved nor logged, and a restart signs everyone out.
@@ -134,12 +191,14 @@ Please report security problems [privately](SECURITY.md).
 - Only its own conversation with Hermes is shown. Chats you have with Hermes elsewhere stay there, but the OpenCode jobs they start do appear.
 - If Hermes soon says that a conversation has grown too long, check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service.
 - For Hermes, output can be opened for steps since Fixer's Booth last started, and there is no list of changed files.
+- If Projects says that a folder belongs to another user, Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R`.
+- The usage bars were tested with made-up replies in the format each provider uses, not with a real account of each. Providers can change that format at any time; then a bar stays away.
 - Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation and source, and tested against a stand-in.
 
 ## Development
 
 `npm run check` checks types, `npm run build` builds the page and `npm test` runs the tests. With `opencode` installed they start a private copy of it with a scripted model, so no tokens are used and your own sessions are not touched.
 
-`server/` is the bridge and uses only what comes with Node. `web/` is the page, `opencode-plugin/` the pause plugin.
+`server/` is the bridge and uses only what comes with Node. `web/` is the page, `opencode-plugin/` the plugin for pausing and usage.
 
 MIT licensed. Includes [three.js](https://threejs.org), also MIT.

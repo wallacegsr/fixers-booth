@@ -72,6 +72,14 @@ test('shows what a step printed and what the job changed', async () => {
   const again = await startBridge({ ...env(), OPENCODE_PAGE: 'https://code.example/x' }); try { await again.login(); await again.watch(); await until(() => again.state.links.opencode === 'up', 'OpenCode'); assert.equal(again.state.pages.opencode, 'https://code.example/?session='); assert.equal((await again.lines(j.id)).find((l) => l.kind === 'tool').ref, slow.ref, 'also after a restart'); } finally { await again.stop(); }
 });
 
+test('works with Git in the OpenCode container, without the model', async () => {
+  const calls = rig.model.calls.length; const get = async (path) => { const r = await booth.get(path); return [r.status, await r.json()]; }; assert.equal((await get('/api/projects'))[0], 200); const shop = () => booth.state.projects.find((p) => p.name === 'demo-shop'); await until(() => shop()?.branch === 'main', 'the projects'); assert.equal(shop().git, true);
+  await booth.act({ type: 'git-new', repo: 'made-here' }); await until(() => booth.state.repos.includes('made-here') && booth.state.git.find((w) => w.repo === 'made-here')?.status === 'done', 'the new project'); await start('run echo hi > hi.txt', 'made-here'); await booth.is('run echo hi > hi.txt', 'done'); assert.deepEqual((await get('/api/project?repo=made-here'))[1].files, [{ file: 'hi.txt', status: 'added', added: 0, removed: 0 }]); assert.match((await get('/api/project?repo=made-here&file=hi.txt'))[1].patch, /\+hi$/);
+  await booth.act({ type: 'git-commit', repo: 'made-here', message: "it's $(touch /tmp/no) 'quoted'" }); const w = await until(() => { const x = booth.state.git.find((y) => y.repo === 'made-here'); return x?.status !== 'running' && /ommit/.test(x?.text) && x; }, 'the commit'); assert.match(w.text, w.status === 'done' ? /^Committed$/ : /name and an email address/);
+  for (const bad of [{ type: 'git-pull', repo: '../x' }, { type: 'git-switch', repo: 'demo-shop', branch: '--force' }, { type: 'git-new', repo: '.ssh' }, { type: 'git-commit', repo: 'demo-shop', message: ' ' }]) assert.equal((await booth.post('/api/act', bad)).status, 400, JSON.stringify(bad)); assert.equal((await booth.post('/api/act', { type: 'git-clone', url: 'ext::sh -c id' })).status, 409); assert.equal((await get('/api/project?repo=..'))[0], 400); assert.equal(rig.model.calls.length, calls + 2, 'only the job itself used the model');
+  const [, { models }] = await get('/api/spent?days=7'); assert.equal(models[0].model, 'scripted'); assert.ok(models[0].tokens > 0 && models[0].steps > 0); assert.equal((await get('/api/spent?days=9999'))[0], 400); assert.equal(booth.state.canMeter, true); assert.deepEqual(booth.state.plans, []);
+});
+
 test('jobs started elsewhere appear, and only listed projects can be used', async () => {
   const { data } = await rig.api('POST', '/api/session', { location: { directory: rig.work + '/demo-api' }, title: 'From the terminal' }); await rig.api('POST', `/api/session/${data.id}/prompt`, { text: 'say hi' }); const j = await booth.is('From the terminal', 'done'); assert.equal(j.repo, 'demo-api');
   for (const repo of ['..', '../demo-api', '/etc', 'nope']) await assert.rejects(start('say no', repo), /Pick a project/);
@@ -87,4 +95,12 @@ test('catches up after a dropped connection, even a silent one', async () => {
     await until(() => other.state.links.opencode === 'up', 'the second connection'); mode = 'silent'; await quietly('While silent'); await until(() => other.state.links.opencode === 'down', 'noticing the silence', 40_000); mode = 'open'; for (const p of pairs) p[0].destroy(); await other.is('While silent', 'done');
   } finally { await other.stop(); proxy.close(); for (const p of pairs) p[0].destroy(); }
 });
+});
+
+test('shows how much of a plan is used, from the replies themselves', { skip: missing }, async () => {
+  const rig = await openCodeRig({ provider: 'openai', headers: { 'x-codex-primary-used-percent': '37', 'x-codex-primary-window-minutes': '300', 'x-codex-primary-reset-at': '1893456000' } }); const booth = await startBridge({ OPENCODE_URL: rig.url, OPENCODE_PASSWORD: rig.password, BOOTH_WORKSPACE: rig.work });
+  try {
+    await booth.login(); await booth.watch(); await until(() => booth.state.canMeter, 'the plugin'); assert.deepEqual(booth.state.plans, []); await booth.act({ type: 'start', repo: 'demo-shop', text: 'say hi' }); await until(() => booth.state.plans.length, 'the meter'); assert.deepEqual([booth.state.plans[0].name, booth.state.plans[0].meters], ['ChatGPT', [{ label: '5 hours', percent: 37, resets: 1893456000000 }]]); await booth.is('say hi', 'done'); assert.equal(rig.model.calls.length, 1);
+    const again = await startBridge({ OPENCODE_URL: rig.url, OPENCODE_PASSWORD: rig.password, BOOTH_WORKSPACE: rig.work }); try { await again.login(); await again.watch(); await until(() => again.state.plans.length, 'the meter after a restart'); } finally { await again.stop(); }
+  } finally { await booth.stop(); await rig.stop(); }
 });

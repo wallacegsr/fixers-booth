@@ -10,6 +10,14 @@ export interface Job {
   /** When it last changed files, as far as this app has seen. */
   edited: number;
 }
+/** A folder in the workspace, and how it stands in Git. */
+export interface Project { name: string; git: boolean; branch: string; remote: string; upstream: boolean; ahead: number; behind: number; changed: number; last: string; at: number; trouble: string }
+/** The latest thing Git did in a project, or is doing. */
+export interface GitWork { repo: string; text: string; status: 'running' | 'done' | 'failed'; out: string; at: number }
+/** How much of a subscription is used, as its provider last said. */
+export interface Plan { id: string; name: string; meters: { label: string; percent: number; resets: number }[]; at: number }
+/** What each model used in OpenCode over some days. */
+export interface Spent { provider: string; model: string; steps: number; tokens: number; cached: number; cost: number }
 export interface FileChange { file: string; status: string; added: number; removed: number }
 export interface Hermes { status: Status; now: string; tokens: number; ask: Ask | null }
 export type LinkState = 'up' | 'down' | 'off';
@@ -18,7 +26,10 @@ export interface Line { t: number; kind: 'you' | 'agent' | 'tool' | 'note' | 'er
   ref?: string }
 export interface Snapshot { name: string; demo: boolean;
   /** Where each agent's own web page shows a job, if there is one. For OpenCode the ID of the job goes at the end. */
-  pages: { opencode: string; hermes: string }; gauge: number; canPause: boolean; links: { opencode: LinkState; hermes: LinkState }; hermes: Hermes; jobs: Job[]; repos: string[] }
+  pages: { opencode: string; hermes: string }; gauge: number; canPause: boolean; links: { opencode: LinkState; hermes: LinkState }; hermes: Hermes; jobs: Job[]; repos: string[];
+  projects: Project[]; git: GitWork[]; plans: Plan[];
+  /** Whether the plugin in OpenCode is new enough to pass on what ChatGPT and Copilot say about their limits. */
+  canMeter: boolean }
 
 const SECRETS = [
   /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
@@ -42,6 +53,8 @@ export function printed(text: string, head = 4000, tail = 12_000): string {
   if (s.length <= head + tail) return s; const from = s.lastIndexOf('\n', head); const to = s.indexOf('\n', s.length - tail); const a = s.slice(0, from > 0 ? from : head); const b = to >= 0 ? s.slice(to + 1) : s.slice(-tail);
   return `${a}\n\n[ the middle is left out: ${Math.max(1, Math.round((text.length - a.length - b.length) / 1000))}k characters ]\n\n${b}`;
 }
+/** The changed lines of a patch, without the lines about file names. */
+export const hunks = (patch: string): string => { const at = patch.search(/^@@ /m); return at < 0 ? '' : clean(patch.slice(at), 60_000).trimEnd(); };
 
 type Listener = (event: 'state' | 'line' | 'lines' | 'cards', data: string) => void;
 /** Answers and prompts can hold whole files, so they may be long. */
@@ -50,7 +63,7 @@ export const LONG = 16_000; const MOST_TEXT = 400_000;
 export class Store {
   state: Snapshot; cards = '{"saved":true,"cards":[]}'; #lines = new Map<string, Line[]>(); #listeners = new Set<Listener>(); #timer: NodeJS.Timeout | null = null; #last = '';
   constructor(name: string, demo: boolean, gauge = 1_000_000) {
-    this.state = { name, demo, pages: { opencode: '', hermes: '' }, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [] };
+    this.state = { name, demo, pages: { opencode: '', hermes: '' }, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [], projects: [], git: [], plans: [], canMeter: false };
   }
   /** Call after any edit. Bursts are sent as one update, and identical states are not sent. */
   changed(): void {
@@ -107,6 +120,8 @@ export interface Backend {
   /** The files a job changed, or with a name what changed in that file. */
   changes?(id: string): Promise<FileChange[]>;
   patch?(id: string, file: string): Promise<string>;
+  /** What each model used in the last days. */
+  spent?(days: number): Promise<Spent[]>;
   /** Stops the work with this ID. It may take a moment to end. */
   halt?(ref: string): Promise<void>;
   /** Picks up work that was started before a restart. */
