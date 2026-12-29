@@ -30,7 +30,7 @@ button{cursor:pointer;background:none;border:0}button:disabled{cursor:not-allowe
 #alert{order:1;padding:2px 12px;color:#0a0616;background:var(--needs);font-weight:700;clip-path:var(--cut)}
 #offline,#flat{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 20px;background:var(--panel);clip-path:var(--cut)}
 #tools{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px}#tools span{flex:1}
-#tools button,#new{min-height:38px;padding:0 14px;background:rgba(26,19,53,.92);clip-path:var(--cut)}#tools button:hover,#new:hover{background:#33265f}#tools button[aria-pressed=true],#new[aria-pressed=true]{background:#46348a}#stop-all{color:#ff9aa9}
+#tools button,#new{min-height:38px;padding:0 14px;background:rgba(26,19,53,.92);clip-path:var(--cut)}#tools button:hover,#new:hover{background:#33265f}#tools button[aria-pressed=true]{background:#46348a}#new{min-width:92px}#stop-all{color:#ff9aa9}
 
 #side{position:relative;display:flex;flex-direction:column;min-height:0;background:var(--panel);border-left:1px solid var(--line)}
 #side[data-busy] .act{opacity:.6}
