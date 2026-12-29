@@ -37,14 +37,14 @@ Each job is a person at a desk, and the lights around them show how it's going.
 - **Shows who needs you.** Cyan is working, yellow needs you, blue is paused, red
   stopped with an error and green is finished. Click a lit window to go to that agent.
 - **Lets you steer.** Approve a command once or deny it with a reason, add
-  instructions, comment on the lines a job changed, and pause, resume or stop one job or
-  all of them.
+  instructions or a screenshot, comment on the lines a job changed, and pause, resume or
+  stop one job or all of them.
 - **Tells you when you're needed**, in your browser, or on your phone through ntfy or Home
   Assistant.
 - **Keeps planning, building and small jobs apart**, each in a place of its own with
   its own model.
-- **Has a board.** Write prompts down for later, and drag them to an agent when it's
-  time.
+- **Has a board.** Write prompts down for later and drag them to an agent when it's time,
+  or let them start by themselves, once or every day.
 - **Looks after your projects.** Clone, branch, commit the files you pick, and push,
   without an agent.
 - **Watches your subscriptions.** Bars show how much of your Claude, ChatGPT or Copilot

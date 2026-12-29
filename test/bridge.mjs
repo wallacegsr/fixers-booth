@@ -14,6 +14,9 @@ export const until = async (check, what, ms = 20_000) => {
 };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const PASSWORD = 'a made-up test password';
+/** One see-through pixel. */
+export const PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 export async function startBridge(env) {
   const port = await new Promise((r) => {

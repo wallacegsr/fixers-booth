@@ -60,8 +60,10 @@
 
     <form id="fresh" hidden>
       <h2 id="fresh-title">New job</h2>
-      <label for="job">What should be done?</label>
+      <div class="over-box"><label for="job">What should be done?</label><button type="button" class="mini" id="job-add">Add picture</button></div>
       <textarea id="job" rows="5" maxlength="20000"></textarea>
+      <div class="pictures" id="job-pictures" hidden></div>
+      <p class="hint" id="job-hint"></p>
       <fieldset id="via"><legend>Who should take it?</legend>
         <label class="pick"><input type="radio" name="via" value="hermes" checked><span>Hermes</span></label>
         <label class="pick"><input type="radio" name="via" value="opencode"><span>OpenCode</span></label>
@@ -75,6 +77,10 @@
         <p class="hint"><span id="where-hint"></span> <button type="button" id="where-models">Change model</button></p>
       </fieldset>
       <div id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>
+      <div id="time-row"><label for="every">When</label>
+        <div class="row"><select id="every"><option value="now">Now</option><option value="">Once, later</option><option value="day">Every day</option><option value="weekday">Every weekday</option><option value="week">Every week</option></select><input type="datetime-local" id="at" aria-label="Date and time" hidden></div>
+        <p class="hint" id="time-hint"></p>
+      </div>
       <button class="act main" id="begin">Start</button>
       <div id="card-acts"></div>
     </form>
@@ -88,8 +94,10 @@
       <div id="logbar"><h3>Activity</h3></div>
       <div id="log" role="region" aria-label="Activity" tabindex="0"></div>
       <form id="talk">
-        <label for="say" id="say-label">Add instructions</label>
+        <div id="waiting" hidden></div>
+        <div class="over-box"><label for="say" id="say-label">Add instructions</label><button type="button" class="mini" id="say-add">Add picture</button></div>
         <textarea id="say" rows="2" maxlength="20000"></textarea>
+        <div class="pictures" id="say-pictures" hidden></div>
         <div class="row">
           <fieldset id="when" aria-label="When to pass it on"><label><input type="radio" name="when" value="now" checked><span>At its next step</span></label><label><input type="radio" name="when" value="next"><span>When it finishes</span></label></fieldset>
           <button class="act main" id="send">Send</button>

@@ -185,7 +185,7 @@ test('signing in, bad input and signing out', async () => {
     { type: 'reply', id: ID, ask: 'a', answer: { a: { b: 1 } } },
   ])
     assert.equal((await booth.post('/api/act', a)).status, 400, JSON.stringify(a)?.slice(0, 60));
-  assert.equal((await booth.post('/api/act', { type: 'say', id: ID, text: 'x'.repeat(110_000) })).status, 413);
+  assert.equal((await booth.post('/api/act', { type: 'say', id: ID, text: 'x'.repeat(6_300_000) })).status, 413);
   assert.equal((await booth.post('/api/act', { type: 'stop', id: ID })).status, 409);
   for (const bad of ['null', '5', '"x"', '{']) assert.equal((await booth.post('/api/act', bad)).status, 400, bad);
   const open = await booth.get('/api/stream?key=' + booth.live);

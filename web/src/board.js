@@ -1,5 +1,5 @@
 // The board: prompts as cards in four lists. Drag one to an agent to give it that prompt.
-import { LIVE, STATUS, ago, el, sendOnEnter } from './dom.js';
+import { EVERY, LIVE, STATUS, ago, el, sendOnEnter, soon } from './dom.js';
 import { PLACES } from './places.js';
 
 const LANES = [
@@ -23,7 +23,8 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
   const count = {};
   const lanes = {};
   const job = (c) => state.jobs.find((j) => j.id === c.ref);
-  const nameOf = (c) => (c.by === 'hermes' ? 'HERMES' : c.by ? (job(c)?.code ?? 'OPENCODE') : '');
+  const nameOf = (c) =>
+    c.timing ? c.timing.to.toUpperCase() : c.by === 'hermes' ? 'HERMES' : c.by ? (job(c)?.code ?? 'OPENCODE') : '';
   const quick = el('textarea', {
     id: 'quick',
     rows: 1,
@@ -95,7 +96,12 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
     const who = nameOf(c);
     return el(
       'li',
-      { class: 'card', 'data-id': c.id, 'data-status': c.status || 'idle', 'aria-busy': String(c.busy) },
+      {
+        class: 'card',
+        'data-id': c.id,
+        'data-status': c.timing ? 'planned' : c.status || 'idle',
+        'aria-busy': String(c.busy),
+      },
       el(
         'button',
         {
@@ -105,13 +111,28 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
             if (performance.now() - dropped > 150) onOpen(c);
           },
         },
-        el('span', { class: 'by' }, who && el('b', {}, who), c.status && el('i', {}, STATUS[c.status])),
+        el(
+          'span',
+          { class: 'by' },
+          who && el('b', {}, who),
+          (c.timing || c.status) && el('i', {}, c.timing ? 'Scheduled' : STATUS[c.status]),
+        ),
         el('strong', {}, say(c.title)),
-        now && el('span', { class: 'doing' }, live ? say(now) : now),
+        c.timing &&
+          el(
+            'span',
+            { class: 'time' },
+            [`Starts ${soon(c.timing.at)}`, EVERY[c.timing.every]].filter(Boolean).join(', '),
+          ),
+        now && el('span', { class: 'doing', title: live ? '' : now }, live ? say(now) : now),
         el(
           'small',
           {},
-          [c.by !== 'hermes' && PLACES[c.place]?.short, c.repo && say(c.repo), ago(c.moved)]
+          [
+            (c.timing?.to ?? c.by) !== 'hermes' && PLACES[c.place]?.short,
+            c.repo && say(c.repo),
+            !c.timing && ago(c.moved),
+          ]
             .filter(Boolean)
             .join(' · '),
         ),
@@ -168,6 +189,12 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
     const agent = to === 'hermes' || to === 'opencode';
     if (to === c.lane && !more.again) return send({ type: 'card-move', card: c.id, to, before });
     if (to === 'opencode' && !state.repos.includes(more.repo || c.repo)) return onEdit(c, 'opencode');
+    if (
+      to === 'done' &&
+      c.timing &&
+      !(await sure('End this schedule?', 'The card moves to Done and no longer starts by itself.', 'End it'))
+    )
+      return undefined;
     if (LIVE.has(c.status)) {
       const kept =
         c.by === 'hermes'

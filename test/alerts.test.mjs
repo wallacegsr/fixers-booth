@@ -59,6 +59,17 @@ function booth(path = '/my-topic', seconds = 0, token = '') {
   return { store, set, alerts: a };
 }
 
+test('tells your phone once that a scheduled card did not start', async () => {
+  const { set, alerts } = booth();
+  await set([job('KITE', 'working')], { status: 'idle' });
+  alerts.missed();
+  alerts.missed();
+  await set([job('KITE', 'working')], { status: 'working' });
+  await until(() => got.length, 'the alert');
+  assert.equal(got[0].body.message, 'The board has a scheduled card that did not start.');
+  await sleep(300);
+  assert.equal(got.length, 1);
+});
 test('tells your phone who needs you, and nothing about the work', async () => {
   const { set } = booth('/my-topic', 0, 'tk_1');
   await set([job('KITE', 'needs', ask('a')), job('MOTH', 'working')], { status: 'working' });

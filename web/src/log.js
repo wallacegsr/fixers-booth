@@ -1,6 +1,7 @@
 // The terminal: what an agent did and said. New lines are added below the old ones without
 // touching them, so text you are selecting stays selected.
 import { byTouch, copyButton, diff, el, readable } from './dom.js';
+import { format, unsigned } from './format.js';
 
 const MOST = 140;
 const TALL = 12;
@@ -11,19 +12,27 @@ export function split(text) {
   let code = null;
   let rest = [];
   const flush = () => {
-    const t = rest.join('\n').trim();
-    if (t) parts.push({ text: t });
+    const t = rest.join('\n');
+    if (t.trim()) parts.push({ text: t.replace(/^(?:[ \t]*\n)+/, '').trimEnd() });
     rest = [];
   };
   for (const line of text.split('\n')) {
-    const m = line.match(/^\s{0,3}(`{3,}|~{3,})\s*([\w+#./-]*)/);
-    if (!code && m) {
+    // Code can start right after the sign of a list. It ends with a line that has nothing else on it.
+    const m = line.match(/^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/);
+    const lang = m?.[4].trim() ?? '';
+    const set = m ? m[1].length + (m[2]?.length ?? 0) : 0;
+    if (!code && m && !(m[3][0] === '`' && lang.includes('`'))) {
+      if (m[2]) rest.push((m[1] + m[2]).trimEnd());
       flush();
-      code = { fence: m[1], lang: m[2], body: [] };
-    } else if (code && m && m[1].startsWith(code.fence) && !m[2]) {
+      code = { fence: m[3], lang, body: [], set };
+    } else if (code && m && !m[2] && m[3].startsWith(code.fence) && !lang && set <= code.set + 3) {
       parts.push({ code: code.body.join('\n'), lang: code.lang });
       code = null;
-    } else (code ? code.body : rest).push(line);
+    } else if (code) {
+      // Code under an item of a list is set in as far as the item.
+      const from = Math.min(code.set, line.length - line.trimStart().length);
+      code.body.push(line.slice(from));
+    } else rest.push(line);
   }
   if (code) parts.push({ code: code.body.join('\n'), lang: code.lang });
   flush();
@@ -71,12 +80,12 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
       el('summary', {}, el('b', {}, title), el('span', {}, count)),
       ...body,
     );
-  const block = (text, open, tall) => {
+  const block = (text, open, tall, show = (t) => el('p', {}, t), name = (t) => t) => {
     const n = text.split('\n').length;
     if (hidden) return el('p', {}, say(text));
     return n > tall || (tall === TALL && text.length > 1400)
-      ? folding('long', open, text.split('\n')[0].slice(0, 120), n > 1 ? lines(n) : 'Long', el('p', {}, text))
-      : el('p', {}, text);
+      ? folding('long', open, name(text.split('\n')[0]).slice(0, 120), n > 1 ? lines(n) : 'Long', show(text))
+      : show(text);
   };
   /** One step. Opening it asks for what it printed. */
   const step = (l) =>
@@ -138,7 +147,7 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
       l.kind === 'agent' && !hidden
         ? split(l.text).map((p) =>
             p.code === undefined
-              ? block(p.text, true, 30)
+              ? block(p.text, true, 30, format, unsigned)
               : el(
                   'div',
                   { class: 'block' },

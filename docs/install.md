@@ -187,7 +187,7 @@ address you open. Treat `BOOTH_ALERT_URL` like a password.
 | `BOOTH_NAME` | `Fixer's Booth` | The name at the top and on the sign-in page |
 | `BOOTH_KEEP_HOURS` | `12` | How long quiet jobs stay listed |
 | `BOOTH_TOKEN_GAUGE` | `1000000` | Tokens that fill the tank |
-| `BOOTH_DATA` | `/data` in the image | The folder that keeps the board and the model of each place. Without a volume there, both are lost on a restart |
+| `BOOTH_DATA` | `/data` in the image | The folder that keeps the board, with its schedules, and the model of each place. Without a volume there, all of it is lost on a restart |
 | `BOOTH_ALERT_URL` | | Sends [alerts to your phone](#alerts-on-your-phone): an ntfy topic or a webhook |
 | `BOOTH_ALERT_TOKEN` | | An access token, if that address wants one |
 | `BOOTH_ALERT_SECONDS` | `60` | How long nobody may have touched the page before an alert is sent. At least 30 |

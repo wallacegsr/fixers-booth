@@ -1,7 +1,8 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
 import { createChanges } from './changes.js';
-import { LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable } from './dom.js';
+import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable, soon } from './dom.js';
 import { createLog, join } from './log.js';
+import { createPictures } from './pictures.js';
 import { PLACES, modelName } from './places.js';
 import { createReview, message } from './review.js';
 import { ORDER } from './seats.js';
@@ -39,6 +40,7 @@ export function createPanel(
   let card = null;
   let plan = null;
   let whole = '';
+  let known = true; // whether the whole prompt of the open card is here
   const drafts = new Map();
   const logs = new Map();
   const reading = new Map();
@@ -77,7 +79,6 @@ export function createPanel(
           repo: '',
           branch: '',
           helpers: 0,
-          queued: 0,
           cached: 0,
           started: 0,
           seen: false,
@@ -119,6 +120,13 @@ export function createPanel(
       });
     },
   });
+  const shots = createPictures({ box: input, button: $('say-add'), strip: $('say-pictures'), warn: (t) => warn(t) });
+  const jobShots = createPictures({
+    box: $('job'),
+    button: $('job-add'),
+    strip: $('job-pictures'),
+    warn: (t) => warn(t),
+  });
   let told = 0;
   function tell(text) {
     note.textContent = text;
@@ -144,8 +152,8 @@ export function createPanel(
     }
     note.hidden = true;
     try {
-      await act(action);
-      after?.();
+      const back = await act(action);
+      after?.(back);
       return true;
     } catch (e) {
       warn(e.message);
@@ -176,6 +184,7 @@ export function createPanel(
     card = plan = null;
     back = -1;
     input.value = drafts.get(id) ?? '';
+    shots.use(id);
     delete keys.ask;
     note.hidden = true;
     onChoose(id);
@@ -428,7 +437,6 @@ export function createPanel(
         a.tokens,
         a.cached,
         a.helpers,
-        a.queued,
         a.place,
         a.model,
         Math.floor((Date.now() - a.started) / 60_000),
@@ -456,7 +464,6 @@ export function createPanel(
             a.started && live && ['Running for', span(Date.now() - a.started)],
             ['Tokens', count(a.tokens) + (a.cached ? ` + ${count(a.cached)} reused` : '')],
             a.helpers && ['Helpers', String(a.helpers)],
-            a.queued && ['Messages waiting', String(a.queued)],
           ]
             .filter(Boolean)
             .flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]),
@@ -511,6 +518,26 @@ export function createPanel(
           `Open in ${app}`,
         ),
     ]);
+    section('waiting', [a.id, a.waiting, up], () =>
+      a.waiting.length
+        ? [
+            el('h3', {}, 'Not read yet'),
+            ...a.waiting.map((w) =>
+              el(
+                'div',
+                {},
+                el('p', { title: say(w.text) }, say(w.text)),
+                el(
+                  'button',
+                  { type: 'button', class: 'mini', disabled: !up, 'data-id': w.id, onclick: () => takeBack(a.id, w) },
+                  'Take back',
+                ),
+              ),
+            ),
+          ]
+        : [],
+    );
+    $('waiting').hidden = !a.waiting.length;
     const when = $('when');
     when.hidden = !live;
     $('say-label').textContent =
@@ -523,12 +550,51 @@ export function createPanel(
           : 'Give it more to do';
     $('send').disabled = !up;
   }
+  /** What was taken back is ready to be changed, after what you were writing already. */
+  const takeBack = (id, w) =>
+    run({ type: 'unsay', id, message: w.id }, ({ text }) => {
+      const words = text.replace(/\n?\[(?:a picture|\d+ pictures)\]$/, '');
+      const both = (old) => (old.trim() ? `${old.trimEnd()}\n\n${words}` : words);
+      if (chosen === id) {
+        input.value = both(input.value);
+        input.focus({ preventScroll: true });
+      } else drafts.set(id, both(drafts.get(id) ?? ''));
+      if (words !== text) warn('Pictures are not kept here. Add them again if they are still needed.');
+    });
+  /** Waits until the pictures are small enough to send. Gives nothing when you went elsewhere meanwhile, or pressed twice. */
+  let sending = false;
+  async function readyToSend(pictures, place) {
+    if (sending) return null;
+    sending = true;
+    const from = place();
+    try {
+      const all = await pictures.ready();
+      return place() === from ? all : null;
+    } finally {
+      sending = false;
+    }
+  }
   // ---- a new job, or the prompt of a card on the board
+  /** When it should start: "now", or how often from the time that was picked. */
+  const every = () => $('every').value;
+  const later = () => via() !== 'todo' && every() !== 'now' && !$('time-row').hidden;
+  const local = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  const setTime = (timing) => {
+    $('every').value = timing ? timing.every : 'now';
+    $('at').value = timing ? local(timing.at) : '';
+  };
+  const picked = () => new Date($('at').value).getTime();
+  const timing = () => ({
+    to: via(),
+    at: picked(),
+    every: every(),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
   const where = () => fresh.querySelector('[name=place]:checked').value;
   const aim = (place) => {
     fresh.querySelector(`[name=place][value=${place}]`).checked = true;
   };
-  const slot = () => (plan ? 'plan ' + plan.id : 'new');
+  const slot = () => (card ? 'card ' + card.id : plan ? 'plan ' + plan.id : 'new');
   /** The last thing an agent said: for a job that was thinking, its plan. */
   const answer = (id) => (logs.get(id) ?? []).findLast((l) => l.kind === 'agent')?.text ?? '';
   const via = () => fresh.querySelector('[name=via]:checked').value;
@@ -554,7 +620,13 @@ export function createPanel(
     job.readOnly = !!live;
     $('fresh-title').textContent = card ? 'Card' : plan ? 'Build this plan' : 'New job';
     $('via').querySelector('legend').textContent = card ? 'Who should have it?' : 'Who should take it?';
-    $('repo-row').hidden = to === 'hermes' && !card;
+    jobShots.use(slot());
+    $('job-add').hidden = !!live;
+    $('job-hint').textContent =
+      card?.pictures && !live && !jobShots.any()
+        ? `${card.pictures === 1 ? 'The picture' : 'The pictures'} that went along last time ${card.pictures === 1 ? 'is' : 'are'} not kept. Add ${card.pictures === 1 ? 'it' : 'them'} again if needed.`
+        : '';
+    $('repo-row').hidden = to === 'hermes' && !card && every() === 'now';
     $('repo-row').querySelector('label').textContent = to === 'opencode' ? 'Project' : 'Project (optional)';
     $('via-hint').textContent = live
       ? same
@@ -576,9 +648,29 @@ export function createPanel(
         ...state.repos.map((r) => el('option', { value: r, selected: r === was }, say(r))),
       ];
     });
+    $('time-row').hidden = to === 'todo' || !!live;
+    const wait = later();
+    $('at').hidden = !wait;
+    $('at').disabled = !wait; // or a time that passed keeps the form from being sent
+    if (wait && !$('at').value) $('at').value = local(Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000);
+    if (wait) $('at').min = local(Date.now());
+    $('time-hint').textContent = wait
+      ? [
+          `Starts ${[soon(picked() || Date.now()), EVERY[every()]].filter(Boolean).join(', then ')}. Fixer's Booth has to be running then.`,
+          to === 'hermes' && every() && 'Each time adds to the conversation with Hermes, so it gets longer.',
+          !state.saved && 'The board is not saved, so a restart loses this.',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : card?.timing?.every && to !== 'todo'
+        ? 'Starts once now. The schedule stays as it is.'
+        : '';
     const begin = $('begin');
-    begin.textContent =
-      to === 'todo'
+    begin.textContent = wait
+      ? card?.timing
+        ? 'Save'
+        : 'Schedule'
+      : to === 'todo'
         ? !card
           ? 'Put on the board'
           : same
@@ -592,7 +684,9 @@ export function createPanel(
             ? 'Run again'
             : 'Start';
     begin.disabled =
-      (to !== 'todo' && state.links[to] !== 'up') || !!(live && same) || !!(card && (hidden || card.busy));
+      (to !== 'todo' && !wait && state.links[to] !== 'up') ||
+      !!(live && same) ||
+      !!(card && (hidden || card.busy || !known));
     section(
       'card-acts',
       card && [card.id, card.lane, card.status, card.ref, state.jobs.some((j) => j.id === card.ref)],
@@ -620,6 +714,7 @@ export function createPanel(
     card = plan = null;
     view = 'new';
     aim('room');
+    setTime(null);
     note.hidden = true;
     $('job').value = drafts.get('new') ?? '';
     fresh.querySelector('[value=opencode]').checked = true;
@@ -635,6 +730,7 @@ export function createPanel(
     card = null;
     plan = a;
     view = 'new';
+    setTime(null);
     note.hidden = true;
     $('job').value = drafts.get(slot()) ?? `Build: ${a.title}\n\nCarry out this plan:\n\n${text}`;
     fresh.querySelector('[value=opencode]').checked = true;
@@ -661,17 +757,23 @@ export function createPanel(
     view = 'new';
     note.hidden = true;
     aim(c.place || 'room');
-    fresh.querySelector(`[value=${to ?? (c.lane === 'done' ? c.by || 'todo' : c.lane)}]`).checked = true;
+    setTime(to ? null : c.timing);
+    fresh.querySelector(
+      `[name=via][value=${to ?? c.timing?.to ?? (c.lane === 'done' ? c.by || 'todo' : c.lane)}]`,
+    ).checked = true;
     const box = $('job');
     box.value = say(c.title);
     whole = '';
+    known = false;
     render();
     fresh.scrollIntoView({ block: 'nearest' });
     try {
       const text = await prompt(c.id);
       if (card?.id === c.id) {
         whole = text;
+        known = true;
         box.value = hidden ? 'Hidden' : text;
+        renderNew();
       }
     } catch (e) {
       warn(e.message);
@@ -686,6 +788,7 @@ export function createPanel(
     if (view === 'new') return close();
     view = 'new';
     aim(here());
+    setTime(null);
     $('job').value = drafts.get('new') ?? '';
     render();
     $('job').focus();
@@ -697,8 +800,13 @@ export function createPanel(
   fresh.addEventListener('change', () => {
     if (state) renderNew();
   });
+  $('at').addEventListener('input', () => {
+    if (state) renderNew();
+  });
   fresh.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const pictures = await readyToSend(jobShots, () => view + slot());
+    if (!pictures) return undefined;
     const text = $('job').value.trim();
     const to = via();
     const repo = $('repo').value;
@@ -706,13 +814,30 @@ export function createPanel(
     if ($('begin').disabled) return;
     if (!text || (to === 'opencode' && !repo))
       return warn(text ? 'Pick a project first.' : 'Write what you want done.');
+    if (pictures.length && (to === 'todo' || later()))
+      return warn('Pictures cannot wait on the board. Start it now, or leave them out.');
+    if (later()) {
+      const at = timing();
+      if (!(at.at > Date.now())) return warn('Pick a time that is still to come.');
+      return void run(
+        card
+          ? { type: 'card-edit', card: card.id, text, repo, place, timing: at }
+          : { type: 'card-add', text, repo, to: 'todo', place, timing: at },
+        () => {
+          if (!card) drafts.delete(slot());
+          close();
+          tell(`On the board, under To do. Starts ${soon(at.at)}.`);
+        },
+      );
+    }
     if (!card)
       return void run(
         to === 'hermes'
-          ? { type: 'say', id: 'hermes', text, when: 'next' }
-          : { type: 'card-add', text, repo, to, place },
+          ? { type: 'say', id: 'hermes', text, when: 'next', pictures }
+          : { type: 'card-add', text, repo, to, place, pictures },
         () => {
           drafts.delete(slot());
+          jobShots.clear(slot());
           const from = plan && state.jobs.find((j) => j.id === plan.id);
           close();
           if (to === 'hermes') choose('hermes');
@@ -721,22 +846,32 @@ export function createPanel(
         },
       );
     const c = card;
-    const changed = !LIVE.has(c.status) && (text !== whole.trim() || repo !== c.repo || (place && place !== c.place));
-    if (changed && !(await run({ type: 'card-edit', card: c.id, text, repo, place }))) return;
+    const over = to === 'todo' && c.timing ? { timing: null } : {};
+    const changed =
+      !LIVE.has(c.status) &&
+      (text !== whole.trim() || repo !== c.repo || (place && place !== c.place) || 'timing' in over);
+    if (changed && !(await run({ type: 'card-edit', card: c.id, text, repo, place, ...over }))) return;
     if (to === 'todo' && c.lane === 'todo') return close();
-    if (await moveCard(c, to, '', { repo, place, again: to === c.lane })) {
+    if (await moveCard(c, to, '', { repo, place, again: to === c.lane, pictures })) {
+      jobShots.clear('card ' + c.id);
       close();
       if (to === 'hermes') choose('hermes');
     }
   });
 
-  $('talk').addEventListener('submit', (e) => {
+  $('talk').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const text = input.value.trim();
-    if (!text) return;
     const id = chosen;
-    void run({ type: 'say', id, text, when: how() }, () => {
+    const pictures = await readyToSend(shots, () => chosen);
+    const text = input.value.trim();
+    if (!pictures) return;
+    if (!text) {
+      if (pictures.length) warn('Write what to do with the picture first.');
+      return;
+    }
+    void run({ type: 'say', id, text, when: how(), pictures }, () => {
       drafts.delete(id);
+      shots.clear(id);
       back = -1;
       if (chosen === id) input.value = '';
     });
@@ -787,6 +922,8 @@ export function createPanel(
       hidden = on;
       log.hide(on);
       changes.hide(on);
+      shots.hide(on);
+      jobShots.hide(on);
       $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value;
       render();
     },

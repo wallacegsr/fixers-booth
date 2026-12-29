@@ -37,7 +37,7 @@ any time; then a bar stays away or stops moving.
 
 Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on
 what you press. The usage bars, History, Places and everything under Projects cost no
-tokens. Five things to know:
+tokens. Seven things to know:
 
 - A cheaper model or a lower effort for quick orders saves the most. **Usage** shows what
   each model used.
@@ -45,6 +45,10 @@ tokens. Five things to know:
   each time. Start a new one for a new subject.
 - Every card you drop on an agent is a new request, and costs what that request costs.
   Comments on changed lines go along in one message, so they are one request together.
+- A card with a schedule costs nothing while it waits. Each time it starts, it costs the
+  same as when you start it by hand, also when you are not there.
+- A picture counts as part of the prompt, and is read again with every step like the rest
+  of the conversation. How many tokens it takes depends on the model.
 - Extra instructions are part of the conversation, so they cost what they would cost
   anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt

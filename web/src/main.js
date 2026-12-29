@@ -102,7 +102,7 @@ function show() {
   stage?.update(state, look, Math.min(1, total / state.gauge), news, together());
   models.update(state, data.saved);
   marks();
-  state.cards = data.cards;
+  Object.assign(state, data);
   panel.update(state);
   board.update(null, state);
   projects.update(state);
@@ -291,7 +291,7 @@ function open(me) {
   stream.addEventListener('cards', (e) => {
     data = JSON.parse(e.data);
     if (!state) return;
-    state.cards = data.cards;
+    Object.assign(state, data);
     board.update(data, state);
     panel.update(state);
   });

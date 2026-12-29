@@ -10,6 +10,8 @@ export interface AlertConfig {
   seconds: number;
 }
 type What = 'needs' | 'error' | 'done';
+/** Stands for the board among the agents. */
+const BOARD = 'board';
 interface Waiting {
   /** How it stood. An alert that could not be sent is only tried again while that is still so. */
   is: string;
@@ -62,7 +64,7 @@ export class Alerts {
   /** Compares with what was known before. How things stood when an agent was first reached is old news. */
   #look(s: Snapshot): void {
     const now = Date.now();
-    const seen = new Set<string>();
+    const seen = new Set([BOARD]);
     for (const link of ['hermes', 'opencode'] as const) {
       if (s.links[link] !== 'up') {
         for (const id of this.#known.keys()) if ((id === 'hermes') === (link === 'hermes')) seen.add(id);
@@ -98,6 +100,22 @@ export class Alerts {
         this.#known.delete(id);
         this.#waiting.delete(id);
       }
+    this.#plan();
+  }
+  /** A card did not start at its time. That is said once, however many there were. */
+  missed(): void {
+    if (!this.#config.url) return;
+    const text = 'has a scheduled card that did not start';
+    this.#known.set(BOARD, text);
+    this.#waiting.set(BOARD, {
+      is: text,
+      name: 'The board',
+      what: 'error',
+      text,
+      at: Date.now(),
+      next: 0,
+      tries: 0,
+    });
     this.#plan();
   }
   /** Whoever was at the page after it happened has seen it there. */

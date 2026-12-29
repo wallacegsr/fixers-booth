@@ -1,7 +1,7 @@
 import { Alerts } from './alerts.ts';
 import { Board } from './board.ts';
 import { loadConfig, type Config } from './config.ts';
-import { Demo, IDEAS } from './demo.ts';
+import { Demo, ideas } from './demo.ts';
 import { Git, type GitAction, type GitDesk } from './git.ts';
 import { HERMES, HermesLink } from './hermes.ts';
 import { serve, type Asked } from './http.ts';
@@ -41,18 +41,27 @@ const git: GitDesk =
 const places = new Places(store, opencode, config.data);
 const board = new Board(store, { hermes, opencode }, config.data);
 const alerts = new Alerts(store, config.alerts, config.url.href);
+board.onMissed = () => alerts.missed();
 /** Everything that starts work goes through the board, so it has a card there. */
 const forGit = (a: Asked): a is GitAction => a.type.startsWith('git-');
-async function act(a: Asked): Promise<void> {
+async function act(a: Asked): Promise<string | void> {
   if (forGit(a)) return git.act(a);
   if (a.type === 'place') return places.act(a);
   if (a.type === 'alert-test') return alerts.test();
   if ('card' in a || a.type === 'card-add' || a.type === 'cards-clear') return board.act(a);
   if (a.type === 'start')
-    return board.act({ type: 'card-add', text: a.text, repo: a.repo, to: 'opencode', place: a.place });
+    return board.act({
+      type: 'card-add',
+      text: a.text,
+      repo: a.repo,
+      to: 'opencode',
+      place: a.place,
+      pictures: a.pictures,
+    });
   if (a.type === 'say' && a.id === HERMES && /^\s*\/(new|reset)\s*$/i.test(a.text)) a = { type: 'new', id: HERMES };
-  const started = await pick(a.id).act(a);
-  if (started && a.type === 'say') board.attach(a.text, started);
+  const got = await pick(a.id).act(a);
+  if (a.type === 'unsay') return got;
+  if (got && a.type === 'say') board.attach(a.text, got, a.pictures?.length);
 }
 
 const server = serve(config, store, {
@@ -86,7 +95,7 @@ const server = serve(config, store, {
   },
 });
 for (const b of new Set([opencode, hermes])) b?.start();
-if (demo) for (const [text, repo] of IDEAS) await board.act({ type: 'card-add', text, repo, to: 'todo', place: '' });
+if (demo) for (const a of ideas()) await board.act(a);
 server.listen(config.port, config.host, () => {
   console.log(`${config.name} is open at ${config.url.origin}${config.demo ? ' (demo, made-up data)' : ''}`);
   if (!config.demo && config.url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(config.url.hostname))

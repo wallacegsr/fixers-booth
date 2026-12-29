@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { constants, brotliCompressSync, createGzip, gzipSync } from 'node:zlib';
+import { EVERY, knownZone, type Every } from './clock.ts';
 import type { Config } from './config.ts';
 import { BRANCH, FOLDER, RISKY, type GitAction, type GitDesk } from './git.ts';
 import { TALK } from './hermes.ts';
@@ -23,6 +24,7 @@ import {
   type Store,
   type Talk,
   type TalkText,
+  type Timing,
 } from './store.ts';
 
 const HEADERS = {
@@ -82,6 +84,38 @@ const place = (v: unknown): Place => {
   return v as Place;
 };
 const maybe = (v: unknown): Place | '' => (v ? place(v) : '');
+const YEAR = 366 * DAY;
+/** When a card starts by itself. Not given is something else than null, which takes it away. */
+const timing = (v: any): Timing | null | undefined => {
+  if (v === undefined || v === null) return v;
+  const at = Number(v.at);
+  if (
+    typeof v !== 'object' ||
+    (v.to !== 'hermes' && v.to !== 'opencode') ||
+    !EVERY.includes(v.every as Every) ||
+    !Number.isSafeInteger(at) ||
+    typeof v.zone !== 'string' ||
+    v.zone.length > 60 ||
+    !knownZone(v.zone)
+  )
+    throw new Bad(400, 'That is not a time to start at.');
+  if (at <= Date.now()) throw new Bad(400, 'That time has already passed.');
+  if (at > Date.now() + YEAR) throw new Bad(400, 'Pick a time within a year.');
+  return { to: v.to, at, every: v.every, zone: v.zone };
+};
+/** The page makes every picture a PNG or a JPEG. An address of a file or a web page must never get through: the agent would open it. */
+const PICTURE = /^data:image\/(?:png;base64,iVBORw0KGgo|jpeg;base64,\/9j\/)[A-Za-z0-9+/]*={0,2}$/;
+const MOST_PICTURES = 4;
+const MOST_PICTURED = 6_000_000;
+const pictures = (v: unknown): string[] => {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) throw new Bad(400, 'Not understood.');
+  if (v.length > MOST_PICTURES) throw new Bad(400, `Send at most ${MOST_PICTURES} pictures at once.`);
+  if (v.reduce((n: number, x: string) => n + x.length, 0) > MOST_PICTURED)
+    throw new Bad(413, 'Those pictures are too large together.');
+  if (!v.every((x: string) => PICTURE.test(x))) throw new Bad(400, 'Only PNG and JPEG pictures can be sent.');
+  return v;
+};
 
 /** Turns a request body into one of the known actions, or refuses it. */
 const folder = (v: unknown): string => {
@@ -123,7 +157,10 @@ export function parseAction(b: any): Asked {
         id: target(b.id),
         text: text(b.text, PROMPT, 'The message'),
         when: b.when === 'next' ? 'next' : 'now',
+        pictures: pictures(b.pictures),
       };
+    case 'unsay':
+      return { type: 'unsay', id: target(b.id), message: askID(b.message) };
     case 'card-add':
       return {
         type: 'card-add',
@@ -131,6 +168,8 @@ export function parseAction(b: any): Asked {
         repo: project(b.repo),
         to: lane(b.to),
         place: maybe(b.place),
+        timing: timing(b.timing),
+        pictures: pictures(b.pictures),
       };
     case 'card-edit':
       return {
@@ -139,6 +178,7 @@ export function parseAction(b: any): Asked {
         text: text(b.text, PROMPT, 'The prompt'),
         repo: project(b.repo),
         place: maybe(b.place),
+        timing: timing(b.timing),
       };
     case 'card-move':
       return {
@@ -150,6 +190,7 @@ export function parseAction(b: any): Asked {
         place: maybe(b.place),
         stop: b.stop === true,
         again: b.again === true,
+        pictures: pictures(b.pictures),
       };
     case 'card-remove':
       return { type: 'card-remove', card: cardID(b.card) };
@@ -191,6 +232,7 @@ export function parseAction(b: any): Asked {
         repo: text(b.repo, 100, 'The project'),
         text: text(b.text, PROMPT, 'The job'),
         place: maybe(b.place) || 'room',
+        pictures: pictures(b.pictures),
       };
     case 'place':
       return {
@@ -260,7 +302,8 @@ const summary = (all: FileChange[]): object => ({
 
 /** What the page can ask for besides the live updates. */
 export interface Desk {
-  act(a: Asked): Promise<void>;
+  /** Returns the text of a message that was taken back. */
+  act(a: Asked): Promise<string | void>;
   git: GitDesk;
   spent(days: number): Promise<Spent[]>;
   /** Asks how much of each subscription is used by now. Answers with what stood in the way, if anything. */
@@ -476,8 +519,8 @@ export function serve(
       }
       if (path === '/api/act' && req.method === 'POST') {
         store.here = Date.now();
-        await desk.act(parseAction(await body(req)));
-        return json(res, 200, { ok: true });
+        const text = await desk.act(parseAction(await body(req, MOST_PICTURED + 200_000)));
+        return json(res, 200, { ok: true, text });
       }
       if (path === '/api/lines' && req.method === 'GET') {
         const id = target(url.searchParams.get('id'));

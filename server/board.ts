@@ -1,8 +1,9 @@
-// The board: prompts as cards, sorted by who has them. Moving a card to an agent sends its prompt
-// there; nothing else on the board reaches a model. Cards are kept in one file.
+// The board: prompts as cards, sorted by who has them. A card sends its prompt to an agent when you move it there, or at the
+// time you set on it; nothing else on the board reaches a model. Cards are kept in one file.
 import { randomBytes } from 'node:crypto';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { EVERY, knownZone, minutes, nextTime, type Every } from './clock.ts';
 import {
   PLACES,
   PROMPT,
@@ -16,6 +17,7 @@ import {
   type Lane,
   type Place,
   type Store,
+  type Timing,
 } from './store.ts';
 
 /** "place" is where OpenCode does it, or empty when nobody chose. */
@@ -32,12 +34,29 @@ interface Card {
   made: number;
   moved: number;
   note: string;
+  /** When it starts by itself: also the time of day, which stays the same, and the card of the last time. */
+  timing: (Timing & { time: number; last: string }) | null;
+  /** How many pictures went along the last time. They are not kept. */
+  pictures: number;
+}
+/** How late a card may still start, for example because the agent had to come back first. After that it is skipped. */
+const LATE = 3_600_000;
+const RETRY = 5000;
+/** Timers of a card as they were saved. */
+function saved(v: any): Card['timing'] {
+  if (!v || !(v.to === 'hermes' || v.to === 'opencode') || !(Number(v.at) > 0) || !knownZone(String(v.zone)))
+    return null;
+  const every: Every = EVERY.includes(v.every) ? v.every : '';
+  const time = Number.isInteger(v.time) && v.time >= 0 && v.time < 1440 ? v.time : minutes(Number(v.at), v.zone);
+  return { to: v.to, at: Number(v.at), every, zone: v.zone, time, last: typeof v.last === 'string' ? v.last : '' };
 }
 const LANES = new Set<string>(['todo', 'hermes', 'opencode', 'done']);
 const LIVE = new Set<CardStatus>(['queued', 'working', 'needs', 'paused']);
 const NAME = { hermes: 'Hermes', opencode: 'OpenCode' };
+const WAITING = 'Pictures cannot wait on the board. Start it now, or leave them out.';
 const MOST = 300;
 const MOST_DONE = 80;
+const LANES_ENDED: Lane[] = ['hermes', 'opencode', 'done'];
 const titleOf = (text: string): string =>
   clean(
     text
@@ -69,6 +88,12 @@ export class Board {
   #starting = 0;
   /** Jobs whose card moved on or was deleted, and when. They only get a card again if they start running again. */
   #gone = new Map<string, number>();
+  /** When a card is due, and since when this has been running. */
+  #alarm: NodeJS.Timeout | null = null;
+  #ringing = false;
+  #since = Date.now();
+  /** Called when a card could not start at its time. */
+  onMissed: () => void = () => {};
   /** The latest news about requests that have no card yet. */
   #heard = new Map<string, CardStatus>();
 
@@ -82,7 +107,9 @@ export class Board {
     store.subscribe((event) => {
       if (event === 'state') this.#jobs();
     });
-    for (const c of this.#cards) if (c.by === 'hermes' && LIVE.has(c.status)) agents.hermes?.follow?.(c.ref, c.text);
+    // The oldest first, because that is the one Hermes is on.
+    for (const c of this.#cards.toSorted((a, b) => a.moved - b.moved))
+      if (c.by === 'hermes' && LIVE.has(c.status)) agents.hermes?.follow?.(c.ref, c.text);
     this.#show();
   }
 
@@ -117,6 +144,8 @@ export class Board {
             made: Number(c.made) || 0,
             moved: Number(c.moved) || 0,
             note: s(c.note),
+            timing: c.lane === 'todo' ? saved(c.timing) : null,
+            pictures: Number(c.pictures) || 0,
           }));
         this.#gone = new Map(data.gone ?? []);
         for (const c of this.#cards)
@@ -155,11 +184,14 @@ export class Board {
   }
   /** Writes what is still waiting, before the app closes. */
   close(): void {
+    if (this.#alarm) clearTimeout(this.#alarm);
     if (this.#timer) this.#write();
   }
   #show(): void {
-    const done = this.#cards.filter((c) => c.lane === 'done');
-    const drop = new Set(done.slice(MOST_DONE));
+    this.#arm();
+    // The oldest of what has ended, also what failed or was stopped, makes room.
+    const over = this.#cards.filter((c) => c.lane !== 'todo' && !LIVE.has(c.status) && !this.#busy.has(c.id));
+    const drop = new Set(LANES_ENDED.flatMap((lane) => over.filter((c) => c.lane === lane).slice(MOST_DONE)));
     if (drop.size) {
       for (const c of drop) this.#leave(c);
       this.#cards = this.#cards.filter((c) => !drop.has(c));
@@ -177,6 +209,8 @@ export class Board {
         status: c.status,
         moved: c.moved,
         note: clean(c.note, 200),
+        timing: c.timing && { to: c.timing.to, at: c.timing.at, every: c.timing.every },
+        pictures: c.pictures,
         busy: this.#busy.has(c.id),
       })),
     });
@@ -236,9 +270,10 @@ export class Board {
     const { jobs, links, repos } = this.#store.state;
     if (links.opencode !== 'up') return;
     for (const j of jobs) {
-      const status = statusOf(j);
-      if (!status) continue;
       const c = this.#cards.find((x) => x.ref === j.id);
+      // A job that no longer runs and never ended was cut off, for example because OpenCode restarted.
+      const status = statusOf(j) || (c && LIVE.has(c.status) && Date.now() - c.moved > 10_000 ? 'stopped' : '');
+      if (!status) continue;
       if (c) {
         this.#set(c, status);
         continue;
@@ -262,6 +297,8 @@ export class Board {
           made: j.started,
           moved: j.updated,
           note: '',
+          timing: null,
+          pictures: 0,
         },
         lane,
       );
@@ -317,14 +354,17 @@ export class Board {
       made: Date.now(),
       moved: Date.now(),
       note: '',
+      timing: null,
+      pictures: 0,
     };
     this.#place(c, 'todo');
     return c;
   }
   /** A request made in the chat with Hermes gets a card as well, so it can be used again. */
-  attach(text: string, ref: string): void {
+  attach(text: string, ref: string, pictures = 0): void {
     if (this.#cards.length >= MOST) return;
     const c = this.#add(text, '');
+    c.pictures = pictures;
     c.by = 'hermes';
     c.ref = ref;
     c.status = 'queued';
@@ -334,24 +374,27 @@ export class Board {
     this.#show();
   }
 
-  async #launch(c: Card, to: Agent, before = ''): Promise<void> {
+  async #launch(c: Card, to: Agent, before = '', pictures: string[] = []): Promise<void> {
     const agent = this.#ready(to, c.repo);
     this.#leave(c);
     if (to === 'opencode') c.place ||= 'room';
     this.#free(c);
     c.by = to;
     c.status = 'queued';
+    c.timing = null;
+    c.pictures = pictures.length;
     this.#place(c, to, before);
     this.#starting++;
     this.#show();
     try {
       const ref = await agent.act(
         to === 'opencode'
-          ? { type: 'start', repo: c.repo, text: c.text, place: c.place || 'room' }
+          ? { type: 'start', repo: c.repo, text: c.text, place: c.place || 'room', pictures }
           : {
               type: 'say',
               id: 'hermes',
               when: 'next',
+              pictures,
               text: c.repo && !c.text.includes(c.repo) ? `${c.text}\n\nProject: ${c.repo}` : c.text,
             },
       );
@@ -370,6 +413,89 @@ export class Board {
       this.#show();
     }
   }
+  // ------------------------------------------------------------ starting by itself
+  /** Wakes up when the next card is due, and every minute anyway, because a clock can be changed. */
+  #arm(): void {
+    if (this.#alarm) clearTimeout(this.#alarm);
+    this.#alarm = null;
+    const next = Math.min(...this.#cards.map((c) => c.timing?.at ?? Infinity));
+    if (next === Infinity || this.#ringing) return;
+    const left = next - Date.now();
+    this.#alarm = setTimeout(() => void this.#due(), left > 0 ? Math.min(left, 60_000) : RETRY);
+  }
+  async #due(): Promise<void> {
+    this.#ringing = true;
+    try {
+      this.#jobs(); // so what has ended does not count as running
+      for (const c of this.#cards.filter((x) => x.timing && x.timing.at <= Date.now())) await this.#ring(c);
+    } finally {
+      this.#ringing = false;
+      this.#show();
+    }
+  }
+  async #ring(c: Card): Promise<void> {
+    const t = c.timing;
+    const now = Date.now();
+    if (!t || t.at > now || !this.#cards.includes(c) || this.#busy.has(c.id)) return; // changed while another one was started
+    const late = now - t.at > LATE;
+    const again = this.#running(c);
+    let why = again ? 'skipped, because the last one was still running.' : '';
+    if (!why)
+      try {
+        this.#ready(t.to, c.repo);
+        if (late) why = 'missed, because it was more than an hour late.';
+      } catch (e) {
+        if (!late) return; // tried again in a moment
+        why = `missed. ${(e as Error).message}`;
+      }
+    if (late && !again && this.#since > t.at) why = "missed, because Fixer's Booth was not running.";
+    const day = new Intl.DateTimeFormat('en-GB', {
+      timeZone: t.zone,
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(t.at);
+    const next = nextTime(t.at, t.every, t.time, t.zone, now);
+    c.timing = next ? { ...t, at: next } : null;
+    this.#write(); // before it starts, so a restart in the middle cannot start it twice
+    if (!why && !this.#saved && this.#file && existsSync(this.#file))
+      why = 'not started, because the board could not be saved.';
+    c.note = why && `${day}: ${why}`;
+    if (!why)
+      try {
+        await (next ? this.#copy(c, t.to) : this.#launch(c, t.to));
+        return;
+      } catch (e) {
+        c.note = `${day}: could not be started. ${e instanceof Refused ? e.message : ''}`.trim();
+      }
+    if (!again) this.onMissed();
+  }
+  /** Whether the last time of a card that repeats still goes on. */
+  #running(c: Card): boolean {
+    return this.#cards.some((x) => x.id === c.timing?.last && LIVE.has(x.status));
+  }
+  /** Starts a card that repeats: it stays where it is, and each time gets a card of its own. */
+  async #copy(c: Card, to: Agent, before = '', pictures: string[] = []): Promise<void> {
+    if (this.#running(c)) throw new Refused('The last one is still running.');
+    const run = this.#add(c.text, c.repo, c.place);
+    if (c.timing) c.timing.last = run.id;
+    try {
+      await this.#launch(run, to, before, pictures);
+    } catch (e) {
+      this.#cards = this.#cards.filter((x) => x !== run);
+      throw e;
+    }
+  }
+  /** Checks what can be known beforehand. */
+  #timed(t: Timing, repo: string): Card['timing'] {
+    if (!this.#agents[t.to]) throw new Refused(`${NAME[t.to]} is not set up.`);
+    const { repos, links } = this.#store.state;
+    if (t.to === 'opencode' && (!repo || (links.opencode === 'up' && !repos.includes(repo))))
+      throw new Refused('Pick a project from the list.');
+    return { ...t, time: minutes(t.at, t.zone), last: '' };
+  }
+
   /** Stops the work behind a card and waits until it has really ended, so it never runs in two places. */
   async #halt(c: Card): Promise<void> {
     await this.#agents[c.by as Agent]?.halt?.(c.ref);
@@ -377,26 +503,44 @@ export class Board {
     if (LIVE.has(c.status)) throw new Refused('It did not stop in time. Try again in a moment.');
   }
 
+  /** Dealt with, so it no longer asks for attention. */
+  async #seen(c: Card): Promise<void> {
+    if (c.by === 'opencode' && c.ref) await this.#agents.opencode?.act({ type: 'seen', id: c.ref }).catch(() => {});
+  }
+
   async act(a: BoardAction): Promise<void> {
     switch (a.type) {
       case 'card-add': {
-        if (a.to === 'hermes' || a.to === 'opencode') {
+        if ((a.to === 'hermes' || a.to === 'opencode') && !a.timing) {
           this.#ready(a.to, a.repo);
-          await this.#launch(this.#add(a.text, a.repo, a.place), a.to);
+          await this.#launch(this.#add(a.text, a.repo, a.place), a.to, '', a.pictures);
         } else {
-          this.#add(a.text, a.repo, a.place);
+          if (a.pictures?.length) throw new Refused(WAITING);
+          const timing = a.timing ? this.#timed(a.timing, a.repo) : null;
+          this.#add(a.text, a.repo, a.place).timing = timing;
         }
         break;
       }
       case 'card-edit': {
         const c = this.#get(a.card);
         if (LIVE.has(c.status)) throw new Refused('That prompt is already being worked on.');
+        const timing = a.timing && this.#timed(a.timing, a.repo);
         if (a.text !== c.text) {
           c.text = a.text;
           c.title = titleOf(a.text);
         }
         c.repo = a.repo;
         c.place = a.place || c.place;
+        if (timing) {
+          if (c.lane !== 'todo') {
+            void this.#seen(c);
+            this.#leave(c);
+            this.#free(c);
+            this.#place(c, 'todo');
+          }
+          c.timing = { ...timing, last: c.timing?.last ?? '' };
+          c.note = '';
+        } else if (timing === null) c.timing = null;
         break;
       }
       case 'card-remove': {
@@ -418,6 +562,7 @@ export class Board {
         }
         const live = LIVE.has(c.status);
         if (live && !a.stop) throw new Refused('It is still running. Stop it first.');
+        if (a.pictures?.length && a.to !== 'hermes' && a.to !== 'opencode') throw new Refused(WAITING);
         this.#busy.add(c.id);
         this.#show();
         try {
@@ -431,9 +576,9 @@ export class Board {
           if (live) {
             await this.#halt(c);
             if ((c.status as CardStatus) === 'done') throw new Refused('It finished just before it could be stopped.');
-          } else if (c.by === 'opencode' && c.ref)
-            await this.#agents.opencode?.act({ type: 'seen', id: c.ref }).catch(() => {}); // dealt with, so it no longer asks for attention
-          if (agent) await this.#launch(c, agent, a.before);
+          } else await this.#seen(c);
+          if (agent && c.timing?.every) await this.#copy(c, agent, a.before, a.pictures);
+          else if (agent) await this.#launch(c, agent, a.before, a.pictures);
           else if (a.to === 'todo') {
             this.#leave(c);
             await this.text(c.id).catch(() => '');
@@ -441,6 +586,7 @@ export class Board {
             this.#place(c, 'todo', a.before);
           } else {
             c.status ||= 'done';
+            c.timing = null;
             this.#place(c, 'done', a.before);
           }
         } finally {

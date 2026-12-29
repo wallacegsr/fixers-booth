@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { after, before, test } from 'node:test';
 import { fakeHermes } from './fake-hermes.mjs';
-import { sleep, startBridge, until } from './bridge.mjs';
+import { PNG, sleep, startBridge, until } from './bridge.mjs';
 
 const LONG_TEXT = 'One file, and a key: sk-abcdefghijklmnopqrstuvwx';
 let hermes;
@@ -40,7 +40,7 @@ test('a key Hermes does not accept is explained', async () => {
 test('picks up its earlier conversation', async () => {
   assert.deepEqual(
     (await booth.lines('hermes')).map((l) => l.text),
-    ['Earlier request', 'Earlier answer'],
+    ['Earlier request\n[2 pictures]', 'Earlier answer'],
   );
 });
 test('a request runs and finishes', async () => {
@@ -106,6 +106,50 @@ test('stop', async () => {
   await me('idle');
   assert.equal(await last(), 'Stopped');
   assert.equal(booth.state.hermes.finished, finished, 'being stopped is not being done');
+});
+test('a request that waits its turn is shown and can be taken back', async () => {
+  await say('wait for the others');
+  await me('working');
+  await say('stay queued please');
+  await say('stay queued as well', 'now');
+  const { waiting } = await until(() => booth.state.hermes.waiting.length === 2 && booth.state.hermes, 'both to wait');
+  assert.deepEqual(
+    waiting.map((w) => w.text),
+    ['stay queued please', 'stay queued as well'],
+  );
+  await say('this joins in', 'now');
+  await sleep(200);
+  assert.equal(booth.state.hermes.waiting.length, 2, 'what Hermes takes along at once does not wait');
+  const back = await booth.post('/api/act', { type: 'unsay', id: 'hermes', message: waiting[0].id });
+  assert.deepEqual(await back.json(), { ok: true, text: 'stay queued please' });
+  await until(() => booth.state.hermes.waiting.length === 1, 'one to go');
+  assert.equal(await last(), 'Taken back before Hermes read it: stay queued please');
+  assert.equal(booth.state.hermes.status, 'working');
+  await assert.rejects(booth.act({ type: 'unsay', id: 'hermes', message: waiting[0].id }), /already started/);
+  const first = hermes.calls.findLast((c) => /\/v1\/runs\/\w+\/events/.test(c.path)).path.split('/')[3];
+  await assert.rejects(booth.act({ type: 'unsay', id: 'hermes', message: first }), /already started/);
+  await booth.act({ type: 'unsay', id: 'hermes', message: waiting[1].id });
+  await booth.act({ type: 'stop', id: 'hermes' });
+  await me('idle');
+  assert.deepEqual(booth.state.hermes.waiting, []);
+});
+test('pictures go along the way Hermes takes them', async () => {
+  await booth.act({ type: 'say', id: 'hermes', text: 'look at this', when: 'next', pictures: [PNG] });
+  const sent = await until(
+    () => hermes.calls.findLast((c) => c.path === '/v1/runs' && Array.isArray(c.body.input))?.body.input,
+    'the request',
+  );
+  assert.deepEqual(sent, [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'look at this' },
+        { type: 'image_url', image_url: { url: PNG } },
+      ],
+    },
+  ]);
+  assert.ok((await booth.lines('hermes')).some((l) => l.text === 'look at this\n[a picture]'));
+  await me('idle');
 });
 test('a failure is shown until it is seen', async () => {
   await say('break');

@@ -1,4 +1,6 @@
 // What is being shown right now. Backends write to it and browsers get copies.
+import type { Every } from './clock.ts';
+
 export type Status = 'idle' | 'working' | 'needs' | 'paused' | 'error' | 'done';
 export interface Field {
   key: string;
@@ -22,6 +24,11 @@ export interface Ask {
   /** When the agent stops waiting for an answer, if it said so. */
   until: number;
 }
+/** A message that an agent has not read yet. */
+export interface Wait {
+  id: string;
+  text: string;
+}
 /** Where a job belongs: thinking on the street, building in the room, quick orders in the alley. */
 export type Place = 'street' | 'room' | 'alley';
 export const PLACES: readonly Place[] = ['street', 'room', 'alley'];
@@ -39,7 +46,7 @@ export interface Job {
   started: number;
   updated: number;
   helpers: number;
-  queued: number;
+  waiting: Wait[];
   ask: Ask | null;
   seen: boolean;
   /** How it last ended: succeeded, failed, interrupted, or empty while it runs. */
@@ -136,6 +143,7 @@ export interface Hermes {
   now: string;
   tokens: number;
   ask: Ask | null;
+  waiting: Wait[];
   /** How many requests it has finished, which is something else than being idle again. */
   finished: number;
 }
@@ -258,6 +266,13 @@ export const hunks = (patch: string): string => {
 };
 const MOST_PATCH = 60_000;
 
+/** Pictures go to the agent and are not kept here. What was said only tells how many there were. */
+export const pictured = (text: string, n: number): string =>
+  n ? `${text}\n[${n === 1 ? 'a picture' : `${n} pictures`}]`.trim() : text;
+/** What is shown of messages that wait. */
+export const waits = (all: Iterable<[string, string]>): Wait[] =>
+  [...all].slice(0, 20).map(([id, text]) => ({ id, text: clean(text, 300) }));
+
 type Listener = (event: 'state' | 'line' | 'lines' | 'cards', data: string) => void;
 /** The most text shown of something to approve, and of what changes in files. */
 export const MOST_ASKED = 20_000;
@@ -285,7 +300,7 @@ export class Store {
       gauge,
       canPause: false,
       links: { opencode: 'off', hermes: 'off' },
-      hermes: { status: 'idle', now: '', tokens: 0, ask: null, finished: 0 },
+      hermes: { status: 'idle', now: '', tokens: 0, ask: null, waiting: [], finished: 0 },
       jobs: [],
       repos: [],
       projects: [],
@@ -361,8 +376,11 @@ export type Action =
   | { type: 'approve'; id: string; ask: string }
   | { type: 'deny'; id: string; ask: string; why: string }
   | { type: 'reply'; id: string; ask: string; answer: Record<string, string | number | boolean | string[]> }
-  | { type: 'say'; id: string; text: string; when: 'now' | 'next' }
-  | { type: 'start'; repo: string; text: string; place: Place };
+  /** Pictures are data: addresses of images, and nothing else. */
+  | { type: 'say'; id: string; text: string; when: 'now' | 'next'; pictures?: string[] }
+  /** Takes back a message that has not been read yet. */
+  | { type: 'unsay'; id: string; message: string }
+  | { type: 'start'; repo: string; text: string; place: Place; pictures?: string[] };
 export type PlaceAction = {
   type: 'place';
   place: Place;
@@ -372,9 +390,25 @@ export type PlaceAction = {
 export type Agent = 'hermes' | 'opencode';
 export type Lane = 'todo' | Agent | 'done';
 export type CardStatus = '' | 'queued' | 'working' | 'needs' | 'paused' | 'error' | 'stopped' | 'done';
+/** When a card starts by itself, and who gets it. "zone" says whose clock "every day" goes by. */
+export interface Timing {
+  to: Agent;
+  at: number;
+  every: Every;
+  zone: string;
+}
 export type BoardAction =
-  | { type: 'card-add'; text: string; repo: string; to: Lane; place: Place | '' }
-  | { type: 'card-edit'; card: string; text: string; repo: string; place: Place | '' }
+  | {
+      type: 'card-add';
+      text: string;
+      repo: string;
+      to: Lane;
+      place: Place | '';
+      timing?: Timing | null;
+      pictures?: string[];
+    }
+  /** Without a timing it stays as it was, and null takes it away. */
+  | { type: 'card-edit'; card: string; text: string; repo: string; place: Place | ''; timing?: Timing | null }
   | {
       type: 'card-move';
       card: string;
@@ -384,6 +418,7 @@ export type BoardAction =
       place: Place | '';
       stop: boolean;
       again: boolean;
+      pictures?: string[];
     }
   | { type: 'card-remove'; card: string }
   | { type: 'cards-clear' };
@@ -392,7 +427,7 @@ export interface Backend {
   start(): void;
   stop(): void;
   history(id: string): Promise<void>;
-  /** Returns the ID of the work it started, if any. */
+  /** Returns the ID of the work it started, or the text it took back. */
   act(action: Action): Promise<string | void>;
   /** What one step printed or changed. */
   output?(id: string, ref: string): Promise<string>;

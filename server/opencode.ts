@@ -14,7 +14,9 @@ import {
   clean,
   exact,
   hunks,
+  pictured,
   printed,
+  waits,
   type Action,
   type Ask,
   type Backend,
@@ -178,6 +180,11 @@ const placeIn = (metadata: any): Place | '' => {
   const p = metadata?.booth?.place;
   return PLACES.includes(p) ? p : '';
 };
+/** What a person sent, as it is shown. */
+const said = (m: { text?: string; files?: unknown[] }): string => pictured(String(m.text ?? ''), m.files?.length ?? 0);
+/** Only pictures sent along with a prompt end up here, never an address OpenCode would have to open. */
+const attached = (pictures: string[] = []): { files?: object[] } =>
+  pictures.length ? { files: pictures.map((uri, i) => ({ uri, name: `picture-${i + 1}` })) } : {};
 const HOLD = 'booth-hold';
 
 /** One line about a tool call, in plain words. */
@@ -385,7 +392,7 @@ export class OpenCode implements Backend {
         const list = (what: string): Promise<any[]> =>
           this.#api<{ data: any[] }>('GET', `/api/session/${id}/${what}`).then((r) => r.data);
         const [asks, forms, inbox] = await Promise.all([list('permission'), list('form'), list('inbox')]);
-        for (const i of inbox) if (i.type === 'user') s.waiting.set(i.id, i.payload.text);
+        for (const i of inbox) if (i.type === 'user') s.waiting.set(i.id, said(i.payload));
         if (asks.length)
           for (const m of await list('message?type=assistant&limit=3&order=desc'))
             for (const c of m.content ?? []) if (c.type === 'tool') this.#command(s, `${m.id}/${c.id}`, c.state?.input);
@@ -941,7 +948,7 @@ export class OpenCode implements Backend {
         s.tokens = data.tokens;
         break;
       case 'session.inbox.enqueued':
-        if (data.item.type === 'user') s.waiting.set(data.inboxID, data.item.payload.text);
+        if (data.item.type === 'user') s.waiting.set(data.inboxID, said(data.item.payload));
         break;
       case 'session.inbox.delivered': {
         const text = s.waiting.get(data.inboxID);
@@ -1205,7 +1212,7 @@ export class OpenCode implements Backend {
         started: s.created,
         updated: s.updated,
         helpers: busy.filter((x) => x !== s).length,
-        queued: s.waiting.size,
+        waiting: waits(s.waiting),
         ask,
         seen,
         end: busy.length ? '' : s.outcome,
@@ -1226,10 +1233,16 @@ export class OpenCode implements Backend {
     this.#loaded.add(id);
     try {
       const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/message?limit=40&order=desc`);
+      if (!s.running) {
+        // A job that was stopped can still have messages that wait for its next start.
+        const inbox = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/inbox`);
+        s.waiting = new Map(inbox.data.filter((i) => i.type === 'user').map((i) => [i.id, said(i.payload)]));
+        this.#publish();
+      }
       const steps: Line[] = [];
       for (const m of data.reverse()) {
         const t = m.time.created;
-        if (m.type === 'user') steps.push({ t, kind: 'you', text: clean(m.text, LONG) });
+        if (m.type === 'user') steps.push({ t, kind: 'you', text: clean(said(m), LONG) });
         else if (m.type === 'assistant')
           for (const c of m.content ?? []) {
             if (c.type === 'text') steps.push({ t, kind: 'agent', text: clean(c.text, LONG) });
@@ -1340,7 +1353,7 @@ export class OpenCode implements Backend {
   }
   async act(a: Action): Promise<string | void> {
     if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
-    if (a.type === 'start') return this.#begin(a.repo, a.text, a.place);
+    if (a.type === 'start') return this.#begin(a.repo, a.text, a.place, a.pictures);
     const s = this.#sessions.get(a.id);
     if (!s || s.parent) throw new Refused('That job is no longer there.');
     const family = this.#family(s.id);
@@ -1393,8 +1406,19 @@ export class OpenCode implements Backend {
         break;
       }
       case 'say':
-        await this.#api('POST', `${path}/prompt`, { text: a.text, delivery: a.when === 'next' ? 'queue' : 'steer' });
+        await this.#api(
+          'POST',
+          `${path}/prompt`,
+          { text: a.text, delivery: a.when === 'next' ? 'queue' : 'steer', ...attached(a.pictures) },
+          30_000,
+        );
         break;
+      case 'unsay': {
+        const text = s.waiting.get(a.message);
+        if (text === undefined) throw new Refused('That message has already been read.');
+        await this.#api('DELETE', `${path}/inbox/${a.message}`);
+        return text;
+      }
     }
     this.#publish();
   }
@@ -1434,7 +1458,7 @@ export class OpenCode implements Backend {
     const plan = all.find((w) => w.id === 'plan');
     return { ...(plan ? { agent: 'plan' } : {}), permissions: thinking((plan ?? all[0])?.permissions ?? []) };
   }
-  async #begin(repo: string, text: string, place: Place): Promise<string> {
+  async #begin(repo: string, text: string, place: Place, pictures?: string[]): Promise<string> {
     if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');
     const directory = `${this.#config.workspace}/${repo}`;
     const pick = this.#store.state.places[place];
@@ -1450,7 +1474,7 @@ export class OpenCode implements Backend {
       ...(place === 'street' ? await this.#thinker(directory) : {}),
     });
     if (!this.#sessions.has(data.id)) this.#add(data);
-    await this.#api('POST', `/api/session/${data.id}/prompt`, { text });
+    await this.#api('POST', `/api/session/${data.id}/prompt`, { text, ...attached(pictures) }, 30_000);
     return data.id;
   }
 }

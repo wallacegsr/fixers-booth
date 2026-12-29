@@ -75,8 +75,18 @@ Please report security problems [privately](../SECURITY.md).
   you wrote them, so keep passwords out of them.
 - What agents write is neither saved nor logged, and a restart signs everyone out. History
   is read from Hermes when you open it.
-- Anything an agent writes is shown as plain text, never as part of the page. Things that
-  look like keys or passwords are masked, but don't rely on that to catch everything.
+- Nothing an agent writes becomes part of the page's code. Its headings, lists, tables and
+  links are drawn from a fixed set, pictures in it are not loaded, and only links to web and
+  mail addresses can be opened. When a link's words differ from its address, the site is
+  shown behind it.
+- Things that look like keys or passwords are masked, but don't rely on that to catch
+  everything.
+- Pictures you send go to the agent and are not kept here. The page draws each one again
+  first, so what a camera adds, such as the place, stays behind. OpenCode and Hermes keep
+  them with the conversation.
+- A scheduled card starts without you, with the same rules and questions as one you start
+  yourself. In a place where the agent may do much without asking, it may do that at night
+  too.
 - For the usage bars, the plugin keeps only what ChatGPT and Copilot say about limits,
   which comes in a few headers or in a message of its own. It passes over everything else
   and doesn't touch sign-ins or keys. For Claude, Claude Code in the OpenCode container is

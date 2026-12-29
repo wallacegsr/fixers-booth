@@ -33,6 +33,19 @@ export const ago = (t) => {
         : `${Math.floor(m / 1440)} d ago`;
 };
 
+const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
+/** A time to come, the way you would say it. */
+export function soon(t) {
+  const time = new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((midnight(t) - midnight(Date.now())) / 86_400_000);
+  const day =
+    days < 7
+      ? (['today', 'tomorrow'][days] ?? new Date(t).toLocaleDateString('en', { weekday: 'long' }))
+      : new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short' });
+  return `${day} ${time}`;
+}
+export const EVERY = { '': '', day: 'every day', weekday: 'every weekday', week: 'every week' };
+
 /** Copies text. The second way is for pages without HTTPS, where browsers offer no clipboard. */
 async function copy(text) {
   try {

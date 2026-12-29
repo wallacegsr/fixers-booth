@@ -21,6 +21,13 @@ work in its own apps.
 - **Pause, resume and stop** one job or all of them. Pause takes effect before the next
   model call or tool call. A command that is already running finishes first.
 - **Add instructions** at a job's next step, or for when it finishes.
+- **Take a message back** as long as the agent has not read it. Those wait above the box
+  where you type, and one you take back returns to it, so you can change it. Its pictures
+  don't come back with it.
+- **Send pictures along**, such as a screenshot of what went wrong. Paste them, drop them on
+  the panel or press **Add picture**, up to four at once. The page makes large ones smaller,
+  which costs fewer tokens and leaves out where a photo was taken. The model has to be able
+  to see pictures.
 - **Approve something once, deny it, or deny it with a reason** so the job carries on
   another way. You see the whole command, or the lines that would change in a file. There
   is no "always allow".
@@ -37,6 +44,10 @@ work in its own apps.
   [`OPENCODE_PAGE` and `HERMES_PAGE`](install.md#settings) to get them.
 
 ## The activity window
+
+Answers show their headings, lists, tables and links the way the agent meant them. **Copy**
+gives you the text as it was written. A link whose words differ from its address has the
+site behind it, so you can see where it goes.
 
 It works like a terminal. Enter sends and Ctrl+Enter starts a new line. The up arrow brings
 back earlier prompts. Typing or pasting while the output is selected goes to the prompt,
@@ -66,12 +77,35 @@ OpenCode and Done.
   you. Only the prompt goes along, so the other agent starts from the beginning. Changes
   already made stay in the project.
 - **Finished work moves to Done by itself.** Drag it back to an agent to use the prompt
-  again. Failed and stopped work stays where it was.
+  again. Failed and stopped work stays where it was. Each list keeps the last 80 cards that
+  ended.
+- **A card can start by itself.** See below.
 - Everything you ask Hermes and every OpenCode job gets a card, also jobs that Hermes
   starts. **To board** next to an earlier prompt in the activity makes a new card from it.
 
 On a touch screen, press a card for a moment before dragging. Without dragging, the ⋯ on a
 card does the same.
+
+### Start it later, or again and again
+
+Under **New job**, or with ⋯ on a card, set **When** to **Once, later**, **Every day**,
+**Every weekday** or **Every week**, and pick the first time. The card waits under To do
+until then, and starts as if you had moved it yourself: the rules of its place, approvals
+and alerts are the same.
+
+- A card that repeats stays under To do, and each time gets a card of its own. If the last
+  one is still running, or waits for you, that time is skipped and the card says so.
+- Dragging a card that repeats to an agent starts it once more and leaves the schedule as it
+  is. To end the schedule, pick **Nobody yet**, move the card to Done or delete it.
+- Fixer's Booth has to be running at that time, and so does the agent. If one of them is
+  away, the card starts when both are back, up to an hour late. After that it is skipped:
+  the card says why, and [your phone](#alerts) gets an alert if you set that up.
+- The time follows the clock where you were when you set it, also in summer.
+- Every time is a new request and costs tokens like one. With Hermes it joins the
+  conversation that is open then, so that gets longer.
+- Pictures can't wait on the board. They only go along with something you start now.
+
+Schedules you make in Hermes or OpenCode themselves are not shown here.
 
 ## History
 
@@ -102,4 +136,4 @@ phones usually don't show them.
 [set these up once](install.md#alerts-on-your-phone). They wait until nobody has touched the
 page for a minute, and what you answered or saw by then is not sent. Such a message has the
 agent's name and how it stands, such as "KITE needs your approval", and nothing about the
-work.
+work. A scheduled card that could not start sends one too, without saying which card.

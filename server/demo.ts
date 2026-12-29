@@ -3,9 +3,11 @@ import { source, type GitAction, type GitDesk } from './git.ts';
 import { BACK, NEW } from './hermes.ts';
 import {
   Refused,
+  pictured,
   type Action,
   type Ask,
   type Backend,
+  type BoardAction,
   type FileChange,
   type Job,
   type Models,
@@ -101,7 +103,7 @@ const START: [string, string, string, string, Status, Place][] = [
   ['FLINT', 'Rename the settings file', 'demo-app', 'main', 'idle', 'room'],
 ];
 const PLAN =
-  'The checkout asks for the same address twice and waits for three requests in a row. Two changes fix most of it.\n\n1. In `src/checkout/index.ts`, ask for shipping costs and coupons at the same time instead of one after the other.\n2. In `src/checkout/address.ts`, use the shipping address for the bill unless someone changes it.\n3. Add a test for a cart with a coupon and one without.\n\nNothing else needs to change. The payment step stays as it is.';
+  'The checkout asks for the same address twice and waits for three requests in a row. **Two changes fix most of it.**\n\n| Step | Now | After |\n|---|---:|---:|\n| Address | 2 forms | 1 form |\n| Shipping and coupons | 1.9 s | 0.7 s |\n\n### What to do\n\n1. In `src/checkout/index.ts`, ask for shipping costs and coupons at the same time instead of one after the other.\n2. In `src/checkout/address.ts`, use the shipping address for the bill unless someone changes it.\n3. Add a test for a cart with a coupon and one without.\n\nNothing else needs to change. The payment step stays as it is.';
 const MODELS: Models['models'] = [
   ['openai', 'OpenAI', 'gpt-6.1-sol', 'GPT-6.1 Sol', null],
   ['openai', 'OpenAI', 'gpt-6.1-luna', 'GPT-6.1 Luna', null],
@@ -150,12 +152,27 @@ const PROJECT: Project = {
   at: 0,
   trouble: '',
 };
-/** Cards that wait on the demo board. */
-export const IDEAS: [string, string][] = [
-  ['Write release notes for the last two weeks', 'demo-docs'],
-  ['Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.', 'demo-app'],
-  ['Add a dark theme to the settings page', ''],
-];
+/** Cards that wait on the demo board. The last one starts by itself. */
+export function ideas(): BoardAction[] {
+  const at = new Date();
+  at.setHours(31, 0, 0, 0); // tomorrow at 7
+  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  return (
+    [
+      ['Write release notes for the last two weeks', 'demo-docs'],
+      ['Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.', 'demo-app'],
+      ['Add a dark theme to the settings page', ''],
+      ['Check for outdated packages and list what changed in them', 'demo-shop'],
+    ] as const
+  ).map(([text, repo], i) => ({
+    type: 'card-add',
+    text,
+    repo,
+    to: 'todo',
+    place: i === 3 ? 'alley' : '',
+    timing: i === 3 ? { to: 'opencode', at: at.getTime(), every: 'weekday', zone: timeZone } : null,
+  }));
+}
 
 /** Earlier conversations: what it was about, hours ago, how many tokens it is now, and what was said. */
 const TALKS: [string, number, number, [Line['kind'], string][]][] = [
@@ -228,7 +245,7 @@ export class Demo implements Backend {
     s.links = { opencode: 'up', hermes: 'up' };
     s.canPause = true;
     s.repos = ['demo-api', 'demo-app', 'demo-docs', 'demo-shop'];
-    s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null, finished: 0 };
+    s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null, waiting: [], finished: 0 };
     const now = Date.now();
     const hours = (n: number): number => now + n * 3_600_000;
     s.canMeter = true;
@@ -434,7 +451,7 @@ export class Demo implements Backend {
       started: Date.now() - i * 420_000,
       updated: Date.now(),
       helpers: i === 1 ? 1 : 0,
-      queued: 0,
+      waiting: i === 1 ? [{ id: 'demo-wait', text: 'Leave the health check out of the limit.' }] : [],
       ask: null,
       seen: false,
       end: '',
@@ -508,7 +525,7 @@ export class Demo implements Backend {
       j.tokens = 0;
       j.started = Date.now();
       s.jobs.push(j);
-      this.#store.line(j.id, 'you', a.text);
+      this.#store.line(j.id, 'you', pictured(a.text, a.pictures?.length ?? 0));
       this.#set(j, 'working');
       this.#store.changed();
       return j.id;
@@ -534,7 +551,7 @@ export class Demo implements Backend {
         return;
       }
       if (a.type !== 'say') return;
-      this.#store.line('hermes', 'you', a.text);
+      this.#store.line('hermes', 'you', pictured(a.text, a.pictures?.length ?? 0));
       if (this.#run && a.when === 'now') {
         this.#store.changed();
         return;
@@ -552,8 +569,15 @@ export class Demo implements Backend {
     const j = s.jobs.find((x) => x.id === a.id);
     if (!j || a.type === 'new' || a.type === 'continue') throw new Refused('That job is no longer there.');
     if (a.type === 'say') {
-      this.#store.line(j.id, 'you', a.text);
+      const text = pictured(a.text, a.pictures?.length ?? 0);
+      if (a.when === 'next' && j.status === 'working') j.waiting = [...j.waiting, { id: `demo-${++this.#n}`, text }];
+      else this.#store.line(j.id, 'you', text);
       if (j.status !== 'working' && j.status !== 'paused') this.#set(j, 'working');
+    } else if (a.type === 'unsay') {
+      const back = j.waiting.find((w) => w.id === a.message);
+      j.waiting = j.waiting.filter((w) => w !== back);
+      this.#store.changed();
+      return back?.text;
     } else if (a.type === 'seen') {
       j.seen = true;
       if (j.status === 'done' || j.status === 'error') j.status = 'idle';

@@ -115,7 +115,11 @@ export async function fakeHermes(key) {
       return json(200, {
         object: 'list',
         data: [
-          { role: 'user', content: 'Earlier request', timestamp: 1790000000 },
+          {
+            role: 'user',
+            content: 'Earlier request\n\n[Image attached at: /opt/data/cache/a.png]\n[Image attached at: /b.png]',
+            timestamp: 1790000000,
+          },
           { role: 'assistant', content: 'Earlier answer', timestamp: 1790000005 },
           ...kept,
         ],
@@ -131,6 +135,11 @@ export async function fakeHermes(key) {
         session: body.session_id,
       };
       runs.set(run.id, run);
+      // A request that waits its turn, until someone takes it back.
+      if (/stay queued/.test(JSON.stringify(run.input))) {
+        Object.assign(run, { status: 'queued', turn: true });
+        return json(202, { run_id: run.id, status: 'queued', delivery: 'queued' });
+      }
       json(202, { run_id: run.id, status: 'started' });
       if (locked.has(run.session)) {
         emit(run, 'run.failed', { error: 'unknown_execution' });
@@ -245,7 +254,7 @@ export async function fakeHermes(key) {
     }
     if (what === 'cancel') {
       if (run.status !== 'queued') return json(409, { error: 'run_not_cancellable' });
-      run.status = 'cancelled';
+      end(run, 'cancelled');
       return json(200, { run_id: id, status: 'cancelled' });
     }
     if (what === 'events') {
@@ -253,7 +262,8 @@ export async function fakeHermes(key) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(': keepalive\n\n');
       for (const f of run.log) res.write(f);
-      if (['completed', 'failed', 'cancelled', 'queued'].includes(run.status)) return res.end();
+      if (['completed', 'failed', 'cancelled'].includes(run.status) || (run.status === 'queued' && !run.turn))
+        return res.end();
       run.watch.add(res);
       res.on('close', () => run.watch.delete(res));
       return;

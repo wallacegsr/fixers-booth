@@ -6,7 +6,7 @@ import { connect, createServer as listen } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { openCodeRig } from './rig.mjs';
-import { sleep, startBridge, until } from './bridge.mjs';
+import { PNG, sleep, startBridge, until } from './bridge.mjs';
 
 const missing = spawnSync('opencode', ['--version']).status !== 0 && 'OpenCode is not installed here';
 describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
@@ -393,7 +393,7 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
       'the first step',
     );
     await booth.act({ type: 'say', id: j.id, text: 'say after that', when: 'next' });
-    const waited = () => booth.seen.some((s) => s.jobs.some((x) => x.id === j.id && x.queued === 1));
+    const waited = () => booth.seen.some((s) => s.jobs.some((x) => x.id === j.id && x.waiting.length === 1));
     await until(waited, 'the waiting message');
     await booth.is('loop 3', 'done');
     const lines = await until(async () => {
@@ -401,7 +401,58 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
       return l.some((x) => x.text === 'after that') && l;
     }, 'the second answer');
     assert.ok(lines.findIndex((l) => l.text === 'Finished.') < lines.findIndex((l) => l.text === 'say after that'));
-    await until(() => booth.job('loop 3').queued === 0, 'nothing left waiting');
+    await until(() => booth.job('loop 3').waiting.length === 0, 'nothing left waiting');
+  });
+
+  test('a message that waits can be taken back', async () => {
+    await start('loop 8');
+    const j = await until(
+      () => booth.job('loop 8')?.now.startsWith('Running') && booth.job('loop 8'),
+      'the first step',
+    );
+    const long = `say never mind ${'and more '.repeat(60)}password=hunter2hunter2`;
+    await booth.act({ type: 'say', id: j.id, text: long, when: 'next', pictures: [PNG] });
+    await booth.act({ type: 'say', id: j.id, text: 'say this one stays', when: 'next' });
+    const waiting = await until(
+      () => booth.job('loop 8').waiting.length === 2 && booth.job('loop 8').waiting,
+      'both messages',
+    );
+    assert.ok(waiting[0].text.startsWith('say never mind and more') && waiting[0].text.length <= 301);
+    assert.equal(waiting[1].text, 'say this one stays');
+    const back = await booth.post('/api/act', { type: 'unsay', id: j.id, message: waiting[0].id });
+    assert.deepEqual(await back.json(), { ok: true, text: long + '\n[a picture]' }, 'all of it, as it was written');
+    await until(() => booth.job('loop 8').waiting.length === 1, 'one to go');
+    await assert.rejects(booth.act({ type: 'unsay', id: j.id, message: waiting[0].id }), /already been read/);
+    await until(() => calls('this one stays') === 1, 'the other one');
+    await booth.is('loop 8', 'done');
+    assert.equal(calls('never mind'), 0);
+  });
+
+  test('a picture goes along with a prompt, and nothing else can take its place', async () => {
+    await booth.act({ type: 'start', repo: 'demo-shop', text: 'say I see it', pictures: [PNG] });
+    const j = await booth.is('say I see it', 'done');
+    const { data } = await rig.api('GET', `/api/session/${j.id}/message?type=user`);
+    assert.equal(data[0].files.length, 1);
+    assert.equal(data[0].files[0].mime, 'image/png');
+    assert.equal((await booth.lines(j.id))[0].text, 'say I see it\n[a picture]');
+    await booth.act({ type: 'say', id: j.id, text: 'say and these', when: 'now', pictures: [PNG, PNG] });
+    await until(async () => (await booth.lines(j.id)).some((l) => /these\n\[2 pictures\]$/.test(l.text)), 'the two');
+    await until(() => calls('and these') === 1, 'the answer');
+    const act = (pictures) => booth.post('/api/act', { type: 'say', id: j.id, text: 'say no', pictures });
+    for (const bad of [
+      'file:///etc/passwd',
+      'https://example.com/a.png',
+      'media:0000',
+      'data:image/svg+xml;base64,PHN2Zz4=',
+      'data:image/png;base64,PHN2Zz4=',
+      PNG + '\n',
+      'data:text/plain;base64,iVBORw0KGgo=',
+      { uri: PNG },
+    ])
+      assert.equal((await act([bad])).status, 400, String(bad));
+    assert.equal((await act(PNG)).status, 400);
+    assert.equal((await act([PNG, PNG, PNG, PNG, PNG])).status, 400);
+    assert.equal(calls('no'), 0);
   });
 
   test('a helper counts towards its job and is paused with it', async () => {

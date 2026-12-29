@@ -23,6 +23,18 @@ test('an answer is split into text and code', () => {
     [{ code: 'still writing', lang: 'js' }],
     'an answer that is cut off keeps its code',
   );
+  const inside = 'def f():\n    """\n    ```\n    f()\n    ```\n    """';
+  assert.deepEqual(split('```python\n' + inside + '\n```'), [{ code: inside, lang: 'python' }]);
+  assert.deepEqual(split('```npm install``` installs it'), [{ text: '```npm install``` installs it' }]);
+  assert.deepEqual(split('```js title="a.ts"\nx\n``` not yet\n```\nafter'), [
+    { code: 'x\n``` not yet', lang: 'js title="a.ts"' },
+    { text: 'after' },
+  ]);
+  assert.deepEqual(split('1. ```sh\n   npm test\n   ```\n2. Done'), [
+    { text: '1.' },
+    { code: 'npm test', lang: 'sh' },
+    { text: '2. Done' },
+  ]);
 });
 
 test('lines that arrive while the log is being read are neither lost nor doubled', () => {

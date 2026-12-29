@@ -10,7 +10,9 @@ import {
   Refused,
   clean,
   exact,
+  pictured,
   printed,
+  waits,
   type Action,
   type Ask,
   type Backend,
@@ -59,6 +61,24 @@ interface Run {
   admission_id?: string;
   execution_generation?: number;
 }
+/** A request, for as long as it runs. "joined" is set when it only adds to the one before it. */
+interface Sent {
+  text: string;
+  pictures: string[];
+  joined: boolean;
+}
+const input = ({ text, pictures }: Sent): string | object[] =>
+  pictures.length
+    ? [
+        {
+          role: 'user',
+          content: [{ type: 'text', text }, ...pictures.map((url) => ({ type: 'image_url', image_url: { url } }))],
+        },
+      ]
+    : text;
+/** Hermes writes under a message where it keeps the pictures. That is a path in its own container. */
+const ATTACHED = /\n+\[Image attached at: [^\n]*\]/g;
+const said = (text: string): string => pictured(text.replace(ATTACHED, ''), text.match(ATTACHED)?.length ?? 0);
 // Hermes makes its own key on its first start and prefers it to the one in its environment.
 const KEY =
   'Hermes did not accept HERMES_KEY. If API_SERVER_KEY has the same value in the Hermes service, Hermes is using an older key of its own: remove the API_SERVER_KEY line from /opt/data/.env in the Hermes container, then restart Hermes.';
@@ -104,7 +124,7 @@ function linesOf(list: any[], talk: string): Line[] {
   for (const m of list) {
     if (m.display_kind === 'hidden' || (m.role !== 'user' && m.role !== 'assistant')) continue;
     const t = moment(m.timestamp);
-    const text = clean(words(m.content), LONG).trim();
+    const text = clean(m.role === 'user' ? said(words(m.content)) : words(m.content), LONG).trim();
     if (text) lines.push({ t, kind: m.role === 'user' ? 'you' : 'agent', text });
     const calls = parse(m.tool_calls);
     if (Array.isArray(calls))
@@ -153,7 +173,9 @@ export class HermesLink implements Backend {
   #timer: NodeJS.Timeout | null = null;
   #said = '';
   #session = '';
-  #runs = new Set<string>();
+  #runs = new Map<string, Sent>();
+  /** Requests that were taken back before Hermes read them. */
+  #unsaid = new Set<string>();
   #asks = new Map<string, Waiting>();
   #nameless = 0;
   #stopped = new Set<string>();
@@ -350,14 +372,18 @@ export class HermesLink implements Backend {
   /** Hermes works on one request at a time, so the oldest is the one it is on. */
   #tell(): void {
     let first = true;
-    for (const id of this.#runs) {
+    const waiting: [string, string][] = [];
+    for (const [id, sent] of this.#runs) {
       this.#store.onRun(
         id,
         [...this.#asks.values()].some((w) => w.run === id) ? 'needs' : first ? 'working' : 'queued',
         '',
       );
+      if (!first && !sent.joined) waiting.push([id, pictured(sent.text, sent.pictures.length)]);
       first = false;
     }
+    this.#store.state.hermes.waiting = waits(waiting);
+    this.#store.changed();
   }
   #over(id: string, how: CardStatus): void {
     this.#runs.delete(id);
@@ -375,7 +401,7 @@ export class HermesLink implements Backend {
       if (ENDED.has(run.status))
         return this.#over(id, run.status === 'completed' ? 'done' : run.status === 'cancelled' ? 'stopped' : 'error');
       this.#sync(id, run);
-      await this.#follow(id, text);
+      await this.#follow(id, { text, pictures: [], joined: false });
     } catch {
       this.#over(id, 'stopped');
     }
@@ -383,14 +409,7 @@ export class HermesLink implements Backend {
   async halt(id: string): Promise<void> {
     if (!this.#runs.has(id)) return this.#over(id, 'stopped');
     const path = `/v1/runs/${encodeURIComponent(id)}`;
-    if (
-      [...this.#runs][0] !== id &&
-      (await this.#api('POST', path + '/cancel').then(
-        () => true,
-        () => false,
-      ))
-    )
-      return this.#over(id, 'stopped'); // it was still waiting its turn
+    if (this.#first() !== id && (await this.#withdraw(id).catch(() => false))) return; // it was still waiting its turn
     this.#stopped.add(id);
     await this.#api('POST', path + '/stop').catch((e) => {
       this.#stopped.delete(id);
@@ -398,9 +417,29 @@ export class HermesLink implements Backend {
     });
   }
 
+  #first(): string | undefined {
+    return this.#runs.keys().next().value;
+  }
+  /** Takes back a request that Hermes has not started on. Says no when it has. */
+  async #withdraw(id: string): Promise<boolean> {
+    const text = this.#runs.get(id)?.text ?? '';
+    this.#unsaid.add(id); // the news that it ended can be here before the answer
+    try {
+      await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/cancel`);
+    } catch (e) {
+      this.#unsaid.delete(id);
+      if ((e as { status?: number }).status === 409) return false;
+      throw e;
+    }
+    this.#store.line(HERMES, 'note', `Taken back before Hermes read it: ${clean(text.trim().split('\n')[0], 200)}`);
+    this.#over(id, 'stopped');
+    this.#tell();
+    return true;
+  }
+
   /** Follows one request to its end, also when Hermes restarts in the middle of it. */
-  async #follow(id: string, text: string, again = true): Promise<void> {
-    this.#runs.add(id);
+  async #follow(id: string, sent: Sent, again = true): Promise<void> {
+    this.#runs.set(id, sent);
     const session = this.#session;
     let end = '';
     let heard = Date.now();
@@ -446,7 +485,7 @@ export class HermesLink implements Backend {
         }
         if (!end) await new Promise((ok) => setTimeout(ok, 1500));
       }
-      if (end === 'locked') await this.#move(id, text, session, again);
+      if (end === 'locked') await this.#move(id, sent, session, again);
       else if (!end && !this.#abort.signal.aborted) {
         this.#over(id, 'error');
         this.#show('error', 'Lost track of what Hermes is doing');
@@ -460,6 +499,7 @@ export class HermesLink implements Backend {
     } finally {
       this.#runs.delete(id);
       this.#stopped.delete(id);
+      this.#unsaid.delete(id);
       this.#tell();
     }
   }
@@ -478,7 +518,7 @@ export class HermesLink implements Backend {
     this.#finish('idle', 'Ready for a request', id);
   }
   /** The conversation is locked by a reply lost before this app started, so its run is not known here. Goes on in a new conversation. */
-  async #move(id: string, text: string, session: string, again: boolean): Promise<void> {
+  async #move(id: string, sent: Sent, session: string, again: boolean): Promise<void> {
     if (this.#session === session) {
       this.#open(`booth-${randomUUID()}`);
       this.#store.line(
@@ -499,14 +539,9 @@ export class HermesLink implements Backend {
       this.#over(id, 'error');
       return this.#finish('error', 'Please send that again', id);
     }
-    const run = await this.#api<Run>(
-      'POST',
-      '/v1/runs',
-      { input: text, session_id: this.#session, if_busy: 'queue' },
-      { 'idempotency-key': randomUUID() },
-    );
+    const run = await this.#submit(sent, 'queue');
     this.#store.onRun(id, 'queued', run.run_id);
-    void this.#follow(run.run_id, text, false);
+    void this.#follow(run.run_id, sent, false);
   }
   #apply(id: string, type: string, e: any): string {
     const say = (kind: 'agent' | 'tool' | 'note' | 'error', text: unknown, ref = ''): void =>
@@ -583,7 +618,7 @@ export class HermesLink implements Backend {
         return 'failed';
       }
       case 'run.cancelled':
-        say('note', 'Stopped');
+        if (!this.#unsaid.has(id)) say('note', 'Stopped');
         this.#over(id, 'stopped');
         this.#finish('idle', 'Ready for a request', id);
         return 'cancelled';
@@ -591,7 +626,7 @@ export class HermesLink implements Backend {
     return '';
   }
   #finish(status: 'idle' | 'error', now: string, id: string): void {
-    if ([...this.#runs].some((r) => r !== id)) this.#show('working', 'Thinking');
+    if ([...this.#runs.keys()].some((r) => r !== id)) this.#show('working', 'Thinking');
     else this.#show(status, now);
   }
   // ------------------------------------------------------------ what it asks
@@ -768,19 +803,25 @@ export class HermesLink implements Backend {
   }
 
   /** Returns the ID of the request, or nothing when it only adds to the one Hermes is on. */
-  async send(text: string, when: 'now' | 'next'): Promise<string> {
+  async send(text: string, when: 'now' | 'next', pictures: string[] = []): Promise<string> {
     this.#up();
-    const joins = when === 'now' && this.#runs.size > 0;
-    const run = await this.#api<Run>(
+    const busy = this.#runs.size > 0;
+    const sent: Sent = { text, pictures, joined: false };
+    const run = await this.#submit(sent, when === 'now' ? 'steer' : 'queue');
+    // Hermes says where it ended up: a request with pictures waits its turn, also when it was meant for now.
+    sent.joined = when === 'now' && busy && (run.delivery ?? 'steered') === 'steered';
+    this.#store.line(HERMES, 'you', pictured(text, pictures.length));
+    void this.#follow(run.run_id, sent);
+    this.#show('working', 'Thinking');
+    return sent.joined ? '' : run.run_id;
+  }
+  #submit(sent: Sent, how: 'steer' | 'queue'): Promise<Run> {
+    return this.#api<Run>(
       'POST',
       '/v1/runs',
-      { input: text, session_id: this.#session, if_busy: when === 'now' ? 'steer' : 'queue' },
+      { input: input(sent), session_id: this.#session, if_busy: how },
       { 'idempotency-key': randomUUID() },
     );
-    this.#store.line(HERMES, 'you', text);
-    this.#show('working', 'Thinking');
-    void this.#follow(run.run_id, text);
-    return joins ? '' : run.run_id;
   }
   async act(a: Action): Promise<string | void> {
     if (a.type === 'say') {
@@ -788,7 +829,7 @@ export class HermesLink implements Backend {
         throw new Refused(
           'Hermes does not take its own commands from here. To start over, send /new or press New conversation.',
         );
-      return this.send(a.text, a.when);
+      return this.send(a.text, a.when, a.pictures);
     }
     this.#up();
     if (a.type === 'continue') return this.#back(a.talk);
@@ -803,8 +844,14 @@ export class HermesLink implements Backend {
       if (this.#store.state.hermes.status === 'error') this.#show('idle', 'Ready for a request');
       return;
     }
+    if (a.type === 'unsay') {
+      const sent = this.#runs.get(a.message);
+      if (!sent || sent.joined || this.#first() === a.message || !(await this.#withdraw(a.message)))
+        throw new Refused('Hermes has already started on that message.');
+      return pictured(sent.text, sent.pictures.length);
+    }
     if (a.type === 'stop') {
-      for (const id of this.#runs)
+      for (const id of this.#runs.keys())
         if (!this.#stopped.has(id)) {
           this.#stopped.add(id);
           await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/stop`).catch((e) => {
