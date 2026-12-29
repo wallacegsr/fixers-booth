@@ -7,6 +7,23 @@ export const PLACES = {
   alley: { name: 'Neon & Nori', kind: 'the restaurant', short: 'Restaurant', sign: '麺', what: 'Quick order', hint: 'Reviews, tests, docs and small fixes.' },
 };
 export const modelName = (c) => (c ? c.name + (c.variant ? ` (${c.variant})` : '') : 'the model OpenCode usually takes');
+/**
+ * Says what a place is for, under its tab, while you point at it or reach it with the keyboard. It waits a moment first,
+ * so it stays away when you only pass by. "news" gives what goes on there now, as [status, text], or nothing.
+ */
+export function createTip(tip, tabs, news) {
+  let timer = 0; let open = null; let closed = -999;
+  function draw() {
+    const id = open.dataset.place; const p = PLACES[id]; const [status, text] = news(id) ?? []; tip.dataset.id = id; tip.replaceChildren(el('b', {}, p.what), el('small', {}, p.name), el('span', {}, p.hint), text ? el('i', { 'data-status': status }, text) : ''); tip.hidden = false;
+    const tab = open.getBoundingClientRect(); const room = tip.parentElement.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(tab.left - room.left, room.width - tip.offsetWidth - 8)) + 'px'; tip.style.top = tab.bottom - room.top + 6 + 'px';
+  }
+  const hide = () => { clearTimeout(timer); if (open) closed = performance.now(); open = null; tip.hidden = true; }; const show = (tab, wait) => { clearTimeout(timer); timer = setTimeout(() => { open = tab; draw(); }, wait); };
+  for (const tab of tabs) {
+    tab.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') show(tab, open || performance.now() - closed < 300 ? 0 : 350); }); tab.addEventListener('pointerleave', hide); tab.addEventListener('click', hide);
+    tab.addEventListener('focus', () => { if (tab.matches(':focus-visible')) show(tab, 0); }); tab.addEventListener('blur', hide);
+  }
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); }); return { update: () => { if (open) draw(); } };
+}
 const same = (m, c) => m.provider === c.provider && m.id === c.id;
 const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
 

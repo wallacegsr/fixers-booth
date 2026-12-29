@@ -3,7 +3,7 @@ import { createBoard } from './board.js';
 import { LIVE, STATUS, byTouch } from './dom.js';
 import { createHistory } from './history.js';
 import { count, createPanel } from './panel.js';
-import { PLACES, createPlaces } from './places.js';
+import { PLACES, createPlaces, createTip } from './places.js';
 import { createProjects } from './projects.js';
 import { createStage } from './stage.js';
 import { createUsage } from './usage.js';
@@ -31,12 +31,17 @@ function show() {
   const working = state.jobs.filter((j) => j.status === 'working'); const paused = state.jobs.filter((j) => j.status === 'paused'); $('pause-all').hidden = !state.canPause || !working.length; $('resume-all').hidden = !paused.length; $('stop-all').hidden = !(working.length + paused.length + need) && state.hermes.status !== 'working'; $('offline').hidden = online;
 }
 
-/** Marks on the tabs: what goes on in the places you are not looking at. */
+/** What goes on in a place, for the mark on its tab: the most urgent status and how many have it. */
+function news(name) {
+  if (!online || !state || together()) return null; const mine = state.jobs.filter((j) => j.place === name); const top = ['needs', 'error', 'working', 'paused', 'done'].find((k) => mine.some((j) => j.status === k)); if (!top) return null;
+  const n = mine.filter((j) => j.status === top).length; return [top, `${n} ${top === 'needs' ? (n === 1 ? 'needs you' : 'need you') : top === 'error' ? (n === 1 ? 'has an error' : 'have errors') : STATUS[top].toLowerCase()}`, n];
+}
 function marks() {
   for (const [name, p] of Object.entries(PLACES)) {
-    const mine = together() ? [] : state.jobs.filter((j) => j.place === name); const top = online ? ['needs', 'error', 'working', 'paused', 'done'].find((k) => mine.some((j) => j.status === k)) : undefined; const n = mine.filter((j) => j.status === top).length; const b = placeOf(name); const text = `${p.name}, ${p.kind}: ${p.what.toLowerCase()}${top ? `. ${n} ${STATUS[top].toLowerCase()}` : ''}`;
-    if (b.title === text) continue; b.title = text; b.setAttribute('aria-label', text); if (top) b.dataset.status = top; else delete b.dataset.status; b.dataset.n = top === 'needs' ? n : '';
+    const [top, words, n] = news(name) ?? []; const b = placeOf(name); const text = `${p.name}, ${p.kind}. ${p.what}: ${p.hint}${words ? ` ${words}.` : ''}`; if (b.getAttribute('aria-label') === text) continue;
+    b.setAttribute('aria-label', text); if (top) b.dataset.status = top; else delete b.dataset.status; b.dataset.n = top === 'needs' ? n : '';
   }
+  tip.update();
 }
 /** Opens a job, and goes to where it is if you are looking at a scene. */
 function meet(id) { panel.choose(id, true); const j = state.jobs.find((x) => x.id === id); if (j && stage && !together() && $('app').dataset.view === 'scene') travel(j.place); }
@@ -63,7 +68,7 @@ async function start() { try { const me = await call('/api/me'); $('door-name').
 $('door-form').addEventListener('submit', async (e) => { e.preventDefault(); const p = $('password'); $('door-note').textContent = ''; try { await call('/api/login', { password: p.value }); p.value = ''; await start(); } catch (err) { $('door-note').textContent = err.message; p.value = ''; p.focus(); } });
 $('leave').addEventListener('click', async () => { await call('/api/logout', {}).catch(() => {}); location.reload(); });
 function effects(on) { $('effects').setAttribute('aria-pressed', String(on)); save('lite', on); } $('effects').addEventListener('click', () => { const on = $('effects').getAttribute('aria-pressed') !== 'true'; effects(on); stage?.setLite(on, true); }); $('effects').setAttribute('aria-pressed', String(saved('lite')));
-const places = [...document.querySelectorAll('[data-place]')]; const placeOf = (name) => places.find((b) => b.dataset.place === name); const FLAT = new Set(['board', 'projects']); $('gauge').addEventListener('click', () => usage?.show()); function mark(name) { for (const b of places) b.setAttribute('aria-pressed', String(b.dataset.place === name)); }
+const places = [...document.querySelectorAll('[data-place]')]; const placeOf = (name) => places.find((b) => b.dataset.place === name); const tip = createTip($('tip'), Object.keys(PLACES).map(placeOf), news); const FLAT = new Set(['board', 'projects']); $('gauge').addEventListener('click', () => usage?.show()); function mark(name) { for (const b of places) b.setAttribute('aria-pressed', String(b.dataset.place === name)); }
 /** Goes to a place, to the board or to the projects. The scene stops drawing while one of those two is open. */
 function travel(to) { const flat = FLAT.has(to) || !stage; const name = FLAT.has(to) ? to : stage ? stage.go(to) ?? 'street' : 'board'; for (const id of ['view', 'labels', 'effects']) $(id).hidden = flat; $('flat').hidden = flat || !!stage; $('app').dataset.view = flat ? 'flat' : 'scene'; board.open(name === 'board'); projects.open(name === 'projects'); mark(name); keep('place', name); } for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
 const hush = (on) => { $('hide').setAttribute('aria-pressed', String(on)); save('hide', on); panel?.hide(on); board?.hide(on); projects?.hide(on); history?.hide(on); alerts?.hide(on); }; $('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));

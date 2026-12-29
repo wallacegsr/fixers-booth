@@ -18,7 +18,7 @@ Drones are helpers (subagents), and the tank fills with the tokens used by the j
 
 ## The three places
 
-Each place is for one kind of work, with a model of its own. You choose when you start an OpenCode job, and the place you are looking at is already picked.
+Each place is for one kind of work, with a model of its own. You choose when you start an OpenCode job, and the place you are looking at is already picked. Point at a place's tab, or at a door in the scene, to see what it is for.
 
 | Place | For | Rules |
 |---|---|---|
