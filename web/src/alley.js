@@ -9,8 +9,8 @@ import { VIEW } from './views.js';
 
 const STOOLS = [0.35, null, -1.35, 2.05, -3.05]; // counter seats from the middle outwards; the second desk is the shrine
 const POT = [-0.45, -0.47]; const BELT = [-3.6, 2.65, 1.45, -1.04]; const RAMEN = [2.5, 4.3, -1.0]; // the noodle pot, the sushi belt (from, to, height, depth) and the big bowl
-const GATE = 5.72; const DOWN = [6.0, -1.35]; // the way out to the street, and the stairs down to the bar
-const SHRINE = [6.05, 1.8]; const BENCH = [2.45, 3.75, 5.05];
+const GATE = 5.72; const DOWN = [-5.12, 4.1]; // the way out to the street, and at the other end the stairs down to the bar, in the front of the capsule rooms
+const SHRINE = [6.05, 1.8]; const BENCH = [2.2, 3.25, 4.3];
 
 export const alley = { seed: 77, skyPower: 0.44, design(kit) {
   const { b, f, s, r, root, world } = kit;
@@ -63,18 +63,18 @@ export const alley = { seed: 77, skyPower: 0.44, design(kit) {
   for (let k = 0; k < 3; k++) {
     const y = k * 2.35; const o = k === 1 ? 0.2 : 0; const face = -4.4 + o;
     b.box(-5.68 + o, y, 1.6, 2.56, 2.3, 5.0, { tint: ['#4a6a94', '#8a4a6a', '#5a5a94'][k], tex: 'panel' }); b.box(-5.68 + o, y + 2.22, 1.6, 2.62, 0.12, 5.14, { tint: '#2b2547' });
-    P.window(b, face, y + 0.75, 0.1, 1.2, 0.95, 'x', G.WIN + room[k2++], PALETTE[k], r); if (k) P.window(b, -5.7 + o, y + 0.75, 4.1, 1.5, 0.95, 'z', G.WIN + room[k2++], PALETTE[k + 2], r);
+    P.window(b, face, y + 0.75, 0.1, 1.2, 0.95, 'x', G.WIN + room[k2++], PALETTE[k], r); if (k) P.window(b, -5.7 + o, y + (k === 1 ? 1.1 : 0.75), 4.1, 1.5, 0.95, 'z', G.WIN + room[k2++], PALETTE[k + 2], r);
     b.box(face + 0.02, y + 0.05, 2.7, 0.08, 1.8, 0.95, { tint: '#23307a', tex: 'panel' }); b.box(face + 0.1, y + 1.95, 2.7, 0.06, 0.08, 0.95, { tint: k === 1 ? MAG : CY, emit: 1.7, group: G.SIGN2 });
     if (k) { b.box(-3.9, y - 0.08, 2.1, 0.95, 0.1, 3.6, { tint: '#3a3558', tex: 'grate' }); for (let i = 0; i <= 9; i++) b.box(-3.46, y, 0.36 + i * 0.387, 0.05, 0.6, 0.05, { tint: '#211d36' }); b.box(-3.46, y + 0.6, 2.1, 0.07, 0.06, 3.6, { tint: '#aeb9d0' }); }
   }
-  for (let i = 0; i < 15; i++) b.box(-3.7, 0.2 + i * 0.32, 4.15, 0.05, 0.05, 0.46, { tint: '#c9a0b8' }); for (const z of [3.92, 4.38]) b.box(-3.7, 0, z, 0.06, 5.0, 0.06, { tint: '#c9a0b8' });
+  for (let i = 7; i < 15; i++) b.box(-3.7, 0.2 + i * 0.32, 4.15, 0.05, 0.05, 0.46, { tint: '#c9a0b8' }); for (const z of [3.92, 4.38]) b.box(-3.7, 2.2, z, 0.06, 2.8, 0.06, { tint: '#c9a0b8' }); // pulled up, like on any fire escape
   P.tank(b, -6.05, 7.5, 0.15, 0.75); for (const [i, j] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) b.box(-6.05 + i, 7.04, 0.15 + j, 0.12, 0.4, 0.12, { tint: '#8d93ad' }); P.ac(b, -4.85, 7.16, -0.2, true); P.ac(b, -6.2, 7.16, 3.4, false);
   b.box(-5.1, 7.65, 2.5, 3.2, 1.95, 0.2, { tint: '#211d36', tex: 'panel', rot: [0, Math.PI / 4, 0] }); for (const o of [-0.8, 0.8]) b.box(-5.1 + o * 0.7, 7.1, 2.5 - o * 0.7, 0.14, 0.6, 0.14, { tint: '#8d93ad' });
   const board = new Panel(92, 52, { power: 1.25 }); const bp = board.plane(3.0, 1.7); bp.rotation.y = Math.PI / 4; bp.position.set(-5.02, 8.63, 2.58); root.add(bp);
 
-  // ---- finished jobs wait on the bench by the machines
-  P.vending(b, s, -6.2, 4.75, '#1f6f8f'); P.vending(b, s, -4.95, 4.75, '#c0203f');
-  b.box(-2.85, 0.47, 3.75, 0.6, 0.12, 4.0, { tint: '#d8935a', tex: 'plank' }); for (const z of [2.0, 3.75, 5.5]) b.box(-2.85, 0, z, 0.46, 0.47, 0.12, { tint: '#8d93ad', tex: 'panel' }); b.box(-2.54, 0.44, 3.75, 0.03, 0.05, 4.0, { tint: '#5ef08a', emit: 1.1 });
+  // ---- finished jobs wait on the bench
+  P.vending(b, s, -6.42, 4.75, '#1f6f8f'); P.vending(b, s, 4.1, -2.0, '#c0203f');
+  b.box(-2.85, 0.47, 3.25, 0.6, 0.12, 3.15, { tint: '#d8935a', tex: 'plank' }); for (const z of [1.85, 3.25, 4.65]) b.box(-2.85, 0, z, 0.46, 0.47, 0.12, { tint: '#8d93ad', tex: 'panel' }); b.box(-2.54, 0.44, 3.25, 0.03, 0.05, 3.15, { tint: '#5ef08a', emit: 1.1 });
 
   // ---- shrine of servers, the fifth desk
   const red = { tint: '#e0263f', emit: 0.22, lit: true, solid: true }; const own = { group: G.DESK + 1 };
@@ -85,17 +85,17 @@ export const alley = { seed: 77, skyPower: 0.44, design(kit) {
   b.box(5.03, 0.02, 1.8, 0.04, 0.05, 2.6, { tint: '#0d0a18', glow: '#ffffff', emit: 1.2, ...own, ghost: true }); floorCable(b, 1, [[5.0, 1.55], [5.7, 1.55]]); floorCable(b, 1, [[5.0, 2.05], [5.7, 2.05]]);
   P.crate(b, ...SHRINE, 0.72, '#5a2fd0'); b.cable([4.0, 2.2, 0.95], [4.1, 4.9, -2.5], 0.5, { t: 0.08, tint: '#b3122f' }); b.cable([4.0, 2.2, 2.6], [4.3, 4.9, -2.5], 0.8, { t: 0.07, tint: '#1f6f7a' });
 
-  // ---- ways out: the gate to the street, under the line, and the stairs down to the bar
+  // ---- ways out: the gate to the street, under the line, and at the other end of the alley the stairs down to the bar
   for (const x of [GATE - 0.92, GATE + 0.92]) { b.box(x, 0, -4.5, 0.2, 2.72, 0.2, red); b.box(x, 0, -4.5, 0.34, 0.24, 0.34, { tint: '#1a1626' }); } b.box(GATE, 2.72, -4.5, 2.34, 0.18, 0.28, red); b.box(GATE, 2.9, -4.5, 2.5, 0.09, 0.38, { tint: '#1a1626' });
-  s.add(GATE, 1.36, -4.78, 1.68, 2.7, 36, 58, VIEW.street, { group: G.TOWN, power: 1.2 }); f.box(GATE, -0.085, -3.6, 1.7, 0.1, 2.4, { tint: '#7d78a6', tex: 'paver', skip: TOP });
+  s.add(GATE, 1.36, -4.78, 1.68, 2.7, 36, 58, VIEW.street, { group: G.TOWN, power: 1.2 }); f.box(GATE, -0.085, -2.65, 1.7, 0.1, 4.3, { tint: '#7d78a6', tex: 'paver', skip: TOP });
   b.box(GATE + 0.17, 3.02, -4.52, 1.9, 0.66, 0.12, { tint: '#1a1430' }); s.add(GATE + 0.17, 3.35, -4.45, 1.84, 0.58, 58, 18, (c, w, h) => { c.fillStyle = '#081018'; c.fillRect(0, 0, w, h); ink.words(c, 'THE', w / 2, 1, 1, '#5ef0c8'); ink.words(c, 'STEEP END', w / 2, 10, 1, '#ffb45e'); }, { group: G.SIGN2, power: 1.9 });
-  const [DX, DZ] = DOWN; const front = DZ + 0.6; const chrome = { tint: '#b9c4dc', tex: 'panel' }; b.box(DX, 0, DZ - 0.1, 1.7, 2.4, 1.1, chrome); for (const o of [-0.8, 0.8]) b.box(DX + o, 0, front - 0.1, 0.12, 2.4, 0.24, chrome); b.box(DX, 2.4, DZ + 0.06, 1.9, 0.14, 1.42, { tint: '#3a3558', tex: 'panel' });
-  b.box(DX, 2.44, front + 0.18, 1.9, 0.06, 0.03, { tint: MAG, emit: 1.8, group: G.SIGN }); b.box(DX + 0.96, 2.44, DZ + 0.06, 0.03, 0.06, 1.42, { tint: CY, emit: 1.5, group: G.SIGN2 }); for (const o of [-0.72, 0.72]) b.box(DX + o, 0.05, front - 0.03, 0.04, 2.3, 0.04, { tint: o < 0 ? CY : MAG, emit: 1.5, group: G.SIGN });
-  s.add(DX, 1.2, front - 0.13, 1.46, 2.36, 32, 50, VIEW.stairs, { group: G.ON, power: 1.35 }); b.box(DX, 0, front + 0.08, 1.5, 0.05, 0.3, { tint: '#ffcf3a', tex: 'hazard' });
-  b.box(DX, 2.54, DZ + 0.3, 1.72, 0.86, 0.12, { tint: '#1a1430' }); s.add(DX, 2.97, DZ + 0.37, 1.66, 0.8, 43, 20, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, CY); ink.words(c, 'CHROME', w / 2, 2, 1, '#ff5f90'); ink.words(c, '& TONIC', w / 2, 11, 1, ['#ffb45e', CY]); }, { group: G.SIGN, power: 1.9 });
-  b.box(DX + 0.87, 0.95, DZ - 0.1, 0.06, 0.96, 0.96, { tint: '#1a1430' }); s.add(DX + 0.91, 1.43, DZ - 0.1, 0.9, 0.9, 22, 22, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); ink.text(c, '酒', w / 2, h / 2 + 1, 17, '#ff5f90', 800); }, { ry: Math.PI / 2, group: G.SIGN, power: 1.9 });
+  const [DX, DZ] = DOWN; const chrome = { tint: '#b9c4dc', tex: 'panel' }; for (const o of [-0.74, 0.74]) { b.box(DX + o, 0, DZ + 0.12, 0.14, 2.3, 0.26, chrome); b.box(DX + o * 0.88, 0.05, DZ + 0.2, 0.04, 2.2, 0.04, { tint: o < 0 ? CY : MAG, emit: 1.5, group: G.SIGN }); }
+  s.add(DX, 1.16, DZ + 0.03, 1.36, 2.3, 32, 50, VIEW.stairs, { group: G.ON, power: 1.35 }); b.box(DX, 0, DZ + 0.3, 1.36, 0.05, 0.3, { tint: '#ffcf3a', tex: 'hazard' }); f.box(DX, -0.085, DZ + 0.75, 1.5, 0.1, 1.05, { tint: '#7d78a6', tex: 'paver', skip: TOP });
+  b.box(DX, 2.3, DZ + 0.2, 1.72, 0.13, 0.44, { tint: '#3a3558', tex: 'panel' }); b.box(DX + 0.87, 2.34, DZ + 0.2, 0.03, 0.06, 0.44, { tint: CY, emit: 1.5, group: G.SIGN2 });
+  b.box(DX, 2.43, DZ + 0.16, 1.72, 0.84, 0.12, { tint: '#1a1430' }); s.add(DX, 2.85, DZ + 0.23, 1.66, 0.78, 43, 20, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, CY); ink.words(c, 'CHROME', w / 2, 2, 1, '#ff5f90'); ink.words(c, '& TONIC', w / 2, 11, 1, ['#ffb45e', CY]); }, { group: G.SIGN, power: 1.9 });
+  { const [x, z] = [-3.8, 5.15]; b.box(x, 0, z, 0.62, 0.1, 0.62, { tint: '#1a1626' }); b.box(x, 0.1, z, 0.56, 0.76, 0.56, { tint: '#1a1430' }); b.box(x, 0.86, z, 0.62, 0.06, 0.62, { tint: '#1a1626' }); for (const X of [false, true]) s.add(x + (X ? 0.29 : 0), 0.48, z + (X ? 0 : 0.29), 0.54, 0.74, 24, 33, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, MAG); ink.text(c, '酒', w / 2, h / 2 + 1, 19, '#ff8fb0', 700); }, { ry: X ? Math.PI / 2 : 0, group: G.SIGN, power: 1.6 }); } // the lamp on the ground that bars put out
 
-  for (const [x, y, z, w, i] of [[GATE, 2.77, -4.34, 2.0, 0], [DX, 2.28, front + 0.03, 1.44, 1]]) b.box(x, y, z, w, 0.08, 0.04, { tint: '#0d0a18', glow: '#ffffff', emit: 1.6, group: G.PLACE + i }); // how things stand behind each door
+  for (const [x, y, z, w, i] of [[GATE, 2.77, -4.34, 2.0, 0], [DX, 2.33, DZ + 0.44, 1.72, 1]]) b.box(x, y, z, w, 0.08, 0.04, { tint: '#0d0a18', glow: '#ffffff', emit: 1.6, group: G.PLACE + i }); // how things stand behind each door
 
   // ---- signs
   const blade = (x, y, z, w, h, txt, col, group, sz) => { b.box(x, y, z, 0.2, h, w, { tint: '#1a1430', tex: 'panel' }); s.add(x + 0.115, y + h / 2, z, w - 0.08, h - 0.08, Math.round(w * 20), Math.round(h * 20), (c, W, H) => { c.fillStyle = '#0b0614'; c.fillRect(0, 0, W, H); ink.frame(c, W, H, col); ink.vertical(c, txt, W / 2, H / 2 - (txt.length - 1) * sz * 0.52, sz, sz * 1.04, col); }, { ry: Math.PI / 2, group, power: 2 }); };
@@ -108,18 +108,18 @@ export const alley = { seed: 77, skyPower: 0.44, design(kit) {
   // ---- clutter
   P.bulbs(b, [-4.3, 5.5, -1.58], [0.2, 5.5, -1.58], 0.2, 7); P.bulbs(b, [0.2, 5.5, -1.58], [6.8, 5.5, -1.58], 0.25, 9); b.cable([-4.35, 6.8, 0.4], [4.1, 5.5, -1.7], 0.6, { n: 10 });
   P.bike(b, 1.7, 4.4, 0.25, '#e0203a'); P.bag(b, 6.5, 3.5, 0.5);
-  b.box(6.5, 0, -2.25, 0.22, 5.5, 0.22, { tint: '#b06a44' });
+  b.box(4.71, 0, -2.9, 0.18, 5.0, 0.18, { tint: '#5c5480' });
 
   b.light(-2.6, 3.0, -1.5, AMB, 2.3, 6.5).light(0.0, 3.0, -1.5, AMB, 2.4, 6.5).light(2.4, 3.0, -1.5, AMB, 2.0, 6).light(-0.6, 2.7, 1.5, '#ff8a5a', 3.4, 6.5).light(2.2, 2.3, 1.4, '#ff5a4a', 2.2, 5);
-  b.light(4.9, 9, -3.2, MAG, 7, 9).light(0.9, 8.4, -3.4, '#5ef0c8', 3.4, 6).light(5.9, 2.3, 1.8, MAG, 3.6, 6).light(5.0, 1.6, 1.8, CY, 2.4, 4).light(-5.5, 1.5, 5.7, CY, 3.0, 5).light(-3.0, 4.2, 2.2, VIO, 4, 6).light(-1.4, 3.2, 4.0, '#ffc070', 3.2, 6).light(2.4, 2.6, 5.6, '#b9c4ff', 3.0, 5).light(-5.0, 9.6, 1.6, CY, 3.2, 5);
-  b.light(GATE, 1.8, -3.7, AMB, 4, 5.5).light(DX, 1.4, front + 0.8, MAG, 3.2, 4.5);
+  b.light(4.9, 9, -3.2, MAG, 7, 9).light(0.9, 8.4, -3.4, '#5ef0c8', 3.4, 6).light(5.9, 2.3, 1.8, MAG, 3.6, 6).light(5.0, 1.6, 1.8, CY, 2.4, 4).light(-6.5, 1.5, 5.8, CY, 2.6, 4.5).light(-3.0, 4.2, 2.2, VIO, 4, 6).light(-1.4, 3.2, 4.0, '#ffc070', 3.2, 6).light(2.4, 2.6, 5.6, '#b9c4ff', 3.0, 5).light(-5.0, 9.6, 1.6, CY, 3.2, 5);
+  b.light(GATE, 1.8, -3.7, AMB, 4, 5.5).light(DX, 1.4, DZ + 1.0, MAG, 3.2, 4.5).light(4.1, 1.4, -1.0, '#c8dcff', 2.0, 3.5);
   b.light(12, 11, 0, BLU, 50, 24, { soft: 0.8 }).light(-3, 12, 13, '#c04aff', 50, 24, { soft: 0.8 });
   b.light(2.6, 3.8, 0.6, '#fff', 7, 10, { stat: true }).light(-3.9, 9, 3.9, '#fff', 5, 7, { stat: true }).light(-0.8, 2.6, -1.4, '#fff', 1.6, 5, { stat: true });
 
   return {
     view: { w: 19.4, h: 18.4, target: [0, 3.75, 0], focus: [0.4, 1.5, 0.8], yaw: 45, pitch: 29, yawRange: 40 }, env: { wet: 0.55, gloss: 0, rain: 1, clip: 7.02 },
     desks, rest: BENCH.map((z) => ({ x: -2.8, z, ry: Math.PI / 2, drone: [-1.9, 2.7, z] })), hermes: { x: -1.1, z: -1.52, ry: 0.15, y: 0.17, job: 'ramen' },
-    doors: [{ to: 'street', label: 'To The Steep End', at: [GATE, 1.5, -4.5], box: [GATE - 1.05, 0, -4.8, GATE + 1.05, 3.7, -4.3] }, { to: 'room', label: 'Down to Chrome & Tonic', at: [DX, 1.4, front], box: [DX - 0.95, 0, DZ - 0.7, DX + 0.95, 3.4, front + 0.2] }],
+    doors: [{ to: 'street', label: 'To The Steep End', at: [GATE, 1.5, -4.5], box: [GATE - 1.05, 0, -4.8, GATE + 1.05, 3.7, -4.3] }, { to: 'room', label: 'Down to Chrome & Tonic', at: [DX, 1.4, DZ], box: [DX - 0.85, 0, DZ, DX + 0.85, 3.3, DZ + 0.5] }],
     /** The roof screen: what matters most right now, and who it is about. */
     board: { panel: board, draw(c, w, h, rows, mood) {
       const shown = STATUS_COLOR[mood] ? mood : 'idle'; const col = STATUS_COLOR[shown]; const n = rows.filter((j) => j.status === shown).length;
