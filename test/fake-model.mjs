@@ -11,7 +11,7 @@
 //   tool <name> <json> call any tool
 import { createServer } from 'node:http';
 
-export function fakeModel({ onRequest, headers = {} } = {}) {
+export function fakeModel({ onRequest, headers = {}, same } = {}) {
   const calls = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const c of req) raw += c;
@@ -26,7 +26,7 @@ export function fakeModel({ onRequest, headers = {} } = {}) {
     res.writeHead(200, { 'content-type': 'text/event-stream', ...headers });
     const id = 'chatcmpl-' + calls.length; const send = (delta, finish = null, extra = {}) => res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`);
     const end = (finish) => { send({}, finish); res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: body.model, choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\n`); res.end('data: [DONE]\n\n'); };
-    const call = (name, args) => { send({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + calls.length, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); end('tool_calls'); };
+    const call = (name, args) => { send({ role: 'assistant', tool_calls: [{ index: 0, id: same ?? 'call_' + calls.length, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); end('tool_calls'); };
     if (isTitle) { send({ role: 'assistant', content: 'Sample title' }); end('stop'); return; }
     if (verb === 'run' && !done) return call('shell', { command: rest.replaceAll('⏎', '\n'), description: 'Run a command' });
     if (verb === 'swap' && !done) { const [a, b, path = 'README.md'] = rest.split(' '); return call('edit', { path, oldString: a, newString: b }); }

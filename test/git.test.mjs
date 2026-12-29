@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,8 +59,10 @@ test('leaves projects alone where a job is at work, unless told otherwise', asyn
 test('looking at a project starts nothing that its own settings name', async () => {
   const dir = join(work, 'Trap'); assert.equal((await go({ type: 'git-clone', url: `${url}/shop.git`, repo: 'Trap' })).status, 'done'); const mark = join(root, 'started'); const bad = join(root, 'bad.sh'); writeFileSync(bad, `#!/bin/sh\necho "$0 $@" >> '${mark}'\ncat\n`, { mode: 0o755 });
   git(dir, 'config', 'core.fsmonitor', bad); git(dir, 'config', 'filter.odd name*.clean', bad); git(dir, 'config', 'filter.odd name*.required', 'true'); git(dir, 'config', 'diff.x.textconv', bad); git(dir, 'config', 'diff.external', bad); git(dir, 'config', 'gpg.program', bad); git(dir, 'config', 'log.showSignature', 'true');
+  writeFileSync(join(dir, 'still.txt'), 'x\n'); git(dir, 'add', 'still.txt'); git(dir, 'commit', '-qm', 'A file that does not change'); for (const name of ['mine', 'a.b c*']) { git(dir, 'config', `hook.${name}.event`, 'post-index-change'); git(dir, 'config', `hook.${name}.command`, bad); } writeFileSync(join(dir, '.git/hooks/post-index-change'), readFileSync(bad), { mode: 0o755 }); const stale = () => utimesSync(join(dir, 'still.txt'), new Date(), new Date(Date.now() - 1e6 * ++n)); let n = 0;
   writeFileSync(join(dir, '.gitattributes'), 'a.txt filter=y diff=x\n'); git(dir, 'config', 'filter.y.clean', bad); git(dir, 'config', 'filter.y.process', bad); writeFileSync(join(dir, 'a.txt'), 'changed\n'); rmSync(mark, { force: true });
-  await desk.refresh(); assert.equal(project('Trap').changed, 2); const { files } = await desk.look('Trap'); assert.deepEqual(files.map((f) => f.file).sort(), ['.gitattributes', 'a.txt']); assert.match(await desk.patch('Trap', 'a.txt'), /\+changed$/); await desk.patch('Trap', '.gitattributes'); assert.ok(!existsSync(mark), existsSync(mark) && readFileSync(mark, 'utf8'));
+  stale(); await desk.refresh(); assert.equal(project('Trap').changed, 2); stale(); const { files } = await desk.look('Trap'); assert.deepEqual(files.map((f) => f.file).sort(), ['.gitattributes', 'a.txt']); stale(); assert.match(await desk.patch('Trap', 'a.txt'), /\+changed$/); await desk.patch('Trap', '.gitattributes'); assert.ok(!existsSync(mark), existsSync(mark) && readFileSync(mark, 'utf8'));
+  for (const k of ['core.fsmonitor', 'diff.external']) git(dir, 'config', '--unset', k); rmSync(join(dir, '.gitattributes')); rmSync(mark, { force: true }); stale(); execFileSync('git', ['diff', '--stat'], { cwd: dir, env, stdio: 'ignore' }); assert.match(readFileSync(mark, 'utf8'), /post-index-change/, 'so does the one for hooks'); git(dir, 'config', 'core.fsmonitor', bad); rmSync(mark);
   execFileSync('git', ['status'], { cwd: dir, env, stdio: 'ignore' }); assert.ok(existsSync(mark), 'the trap itself works'); rmSync(dir, { recursive: true });
 });
 test('a push only goes to the address you were shown', async () => {
@@ -74,6 +76,10 @@ test('a push only goes to the branch you were shown', async () => {
   const dir = join(work, 'Branchy'); const served = join(root, 'served/shop.git'); const tip = (name) => git(served, 'rev-parse', '--verify', name); await go({ type: 'git-clone', url: `${url}/shop.git`, repo: 'Branchy' }); const main = tip('main'); git(dir, 'switch', '-q', '-c', 'topic', 'origin/main'); git(dir, 'commit', '-q', '--allow-empty', '-m', 'Mine'); git(dir, 'tag', '-a', 'v9', '-m', 'x'); git(dir, 'config', 'push.followTags', 'true'); await desk.refresh(); assert.deepEqual([project('Branchy').upstream, project('Branchy').ahead], [true, 1]);
   const shown = project('Branchy').aim; git(dir, 'commit', '-q', '--allow-empty', '-m', 'Slipped in'); assert.match((await go({ type: 'git-push', repo: 'Branchy', aim: shown })).text, /The project was changed just now/); const w = await go({ type: 'git-push', repo: 'Branchy' }); assert.equal(w.status, 'done', w.out);
   assert.equal(tip('main'), main, 'the branch it was made from stays as it was'); assert.equal(tip('topic'), git(dir, 'rev-parse', 'HEAD')); assert.throws(() => tip('v9')); assert.deepEqual([project('Branchy').upstream, project('Branchy').ahead], [true, 0], 'and from now on it follows its own'); rmSync(dir, { recursive: true });
+});
+test('a branch named like a tag can be pushed, and one without commits says why not', async () => {
+  const dir = join(work, 'Twin'); await go({ type: 'git-clone', url: `${url}/shop.git`, repo: 'Twin' }); git(dir, 'switch', '-q', '-c', 'v1'); git(dir, 'tag', 'v1'); git(dir, 'commit', '-q', '--allow-empty', '-m', 'Mine'); await desk.refresh(); const w = await go({ type: 'git-push', repo: 'Twin' }); assert.equal(w.status, 'done', w.out); assert.equal(git(join(root, 'served/shop.git'), 'rev-parse', '--verify', 'refs/heads/v1'), git(dir, 'rev-parse', 'HEAD')); rmSync(dir, { recursive: true });
+  const bare = join(work, 'Bare'); await go({ type: 'git-new', repo: 'Bare' }); git(bare, 'remote', 'add', 'origin', `${url}/shop.git`); await desk.refresh(); await assert.rejects(go({ type: 'git-push', repo: 'Bare' }), /nothing to push yet/); rmSync(bare, { recursive: true }); await desk.refresh();
 });
 test('looking at a project downloads nothing, and asks no sign-in helper of its own', async () => {
   const dir = join(work, 'Partial'); await go({ type: 'git-new', repo: 'Partial' }); writeFileSync(join(dir, 'a.txt'), 'a\n'); await go({ type: 'git-commit', repo: 'Partial', message: 'Start' }); const mark = join(root, 'asked');

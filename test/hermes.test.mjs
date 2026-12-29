@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { after, before, test } from 'node:test';
 import { fakeHermes } from './fake-hermes.mjs';
-import { startBridge, until } from './bridge.mjs';
+import { sleep, startBridge, until } from './bridge.mjs';
 
 const LONG_TEXT = 'One file, and a key: sk-abcdefghijklmnopqrstuvwx'; let hermes; let booth; const me = (status) => until(() => booth.state.hermes.status === status && booth.state.hermes, 'Hermes to be ' + status); const say = (text, when = 'next') => booth.act({ type: 'say', id: 'hermes', text, when }); const last = async () => (await booth.lines('hermes')).at(-1).text;
 before(async () => { hermes = await fakeHermes('stub-key'); booth = await startBridge({ HERMES_URL: hermes.url, HERMES_KEY: 'stub-key' }); await booth.login(); await booth.watch(); await until(() => booth.state.links.hermes === 'up', 'Hermes'); });
@@ -72,6 +72,10 @@ test('only what can be read in full can be approved', async () => {
 test('a late approval does not count for the next request, even when Hermes gives those no name', async () => {
   await say('nameless'); const first = (await me('needs')).ask; assert.deepEqual([first.detail, first.changes], [['ls -la'], [{ file: 'a.txt', patch: '@@ -1 +1 @@\n-a\n+b' }]]); assert.equal((await reply({ type: 'approve', ask: first.id }))[0], 200); const next = await until(() => booth.state.hermes.ask?.detail[0] === 'rm -rf /srv' && booth.state.hermes.ask, 'the next one');
   assert.notEqual(next.id, first.id); assert.equal((await reply({ type: 'approve', ask: first.id }))[0], 409); await reply({ type: 'deny', ask: next.id }); await until(async () => (await last()) === 'Heard once and deny.', 'the end'); await me('idle');
+});
+test('without names, nothing can be approved once Hermes has asked for something else', async () => {
+  await say('silent swap'); const { ask } = await me('needs'); assert.equal(ask.locked, ''); await sleep(600); assert.equal(booth.state.hermes.ask.locked, '', 'the same request again changes nothing'); await until(() => booth.state.hermes.ask?.locked, 'the lock');
+  const [status, error] = await reply({ type: 'approve', ask: ask.id }); assert.equal(status, 409); assert.match(error, /asked for something else since/); assert.equal((await reply({ type: 'deny', ask: ask.id }))[0], 200); await me('idle');
 });
 test('questions can be answered or skipped', async () => {
   await say('a question'); let h = await me('needs'); assert.deepEqual([h.ask.kind, h.ask.title, h.ask.fields[0].type, h.ask.fields[0].options.map((o) => o.value)], ['question', 'Which colour?', 'one', ['Red', 'Blue']]); assert.ok(h.ask.until > Date.now() && h.ask.until < Date.now() + 95_000);

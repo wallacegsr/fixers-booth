@@ -190,7 +190,11 @@ export class HermesLink implements Backend {
     if (this.#runs.has(run)) this.#wait(run, c);
   }
   #wait(run: string, c: Control): void {
-    const id = String(c.prompt_id ?? c.request_id ?? ''); if (id ? this.#asks.has(id) : [...this.#asks.values()].some((w) => w.run === run && !w.known)) return;
+    const id = String(c.prompt_id ?? c.request_id ?? ''); if (id && this.#asks.has(id)) return; const open = id ? null : [...this.#asks.values()].find((w) => w.run === run && !w.known);
+    if (open) { // without an ID, an answer goes to whatever Hermes waits for by then
+      const now = c.kind === 'clarify' ? this.#question('', c) : this.#approval('', c); const same = (['title', 'detail', 'changes'] as const).every((k) => JSON.stringify(now[k]) === JSON.stringify(open.ask[k]));
+      if (!same && !open.ask.locked) { open.ask.locked = 'Hermes has asked for something else since, and does not say which of the two an answer is for. Answer it in Hermes.'; this.#show('working', 'Thinking'); } return;
+    }
     const key = id || `${run}.${++this.#nameless}`; // so an answer that comes late never counts for the next one
     const ask = c.kind === 'clarify' ? this.#question(key, c) : this.#approval(key, c); this.#asks.set(key, { run, generation: c.execution_generation, known: !!id, ask });
     this.#store.line(HERMES, 'note', this.#words(ask)); this.#show('working', 'Thinking');
@@ -248,12 +252,12 @@ export class HermesLink implements Backend {
     if (a.type === 'seen') { if (this.#store.state.hermes.status === 'error') this.#show('idle', 'Ready for a request'); return; }
     if (a.type === 'stop') { for (const id of this.#runs) if (!this.#stopped.has(id)) { this.#stopped.add(id); await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/stop`).catch((e) => { this.#stopped.delete(id); if (e.status !== 409) throw e; }); } return; }
     if (a.type === 'approve' || a.type === 'deny' || a.type === 'reply') {
-      const ask = this.#asks.get(a.ask)?.ask; if (!ask) throw new Refused('That question has already been answered.'); let said = '';
+      const ask = this.#asks.get(a.ask)?.ask; if (!ask) throw new Refused('That question has already been answered.'); if (ask.locked && a.type !== 'deny') throw new Refused(ask.locked); let said = '';
       if (ask.kind === 'question') {
         if (a.type === 'approve') throw new Refused('That needs an answer.'); const given = a.type === 'reply' ? a.answer.answer : ''; if (a.type === 'reply' && (given === undefined || given === '')) throw new Refused('Write or pick an answer first.');
         await this.#answer(a.ask, 'clarify', { answer: Array.isArray(given) ? JSON.stringify(given) : String(given) }); said = a.type === 'deny' ? 'Skipped' : `Answered: ${Array.isArray(given) ? given.join(', ') : given}`; // an empty answer means: skip this
       } else {
-        if (a.type === 'reply') throw new Refused('That needs a yes or no.'); if (a.type === 'approve' && ask.locked) throw new Refused(ask.locked);
+        if (a.type === 'reply') throw new Refused('That needs a yes or no.');
         await this.#answer(a.ask, 'approval', { choice: a.type === 'approve' ? 'once' : 'deny' }); said = a.type === 'approve' ? 'Approved' : 'Denied';
       }
       this.#store.line(HERMES, 'note', said); this.#show('working', 'Thinking'); return;

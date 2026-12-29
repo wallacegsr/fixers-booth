@@ -18,7 +18,7 @@ interface Info {
 interface Session {
   id: string; parent: string; dir: string; project: string; title: string; tokens: Tokens; created: number; updated: number; idle: number; viewed: number;
   outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>;
-  /** The whole command of each shell step that has not ended yet, and the folder it names, if any. */
+  /** The whole command of each shell step that has not ended yet, and the folder it names, if any. By message and step: some providers number their steps anew in every message. */
   commands: Map<string, string[]>;
   /** When it had last changed at the previous check. */
   checked: number; edited: number; agent: string; model: Ref | null; place: Place | '';
@@ -122,7 +122,7 @@ export class OpenCode implements Backend {
       const s = this.#sessions.get(id) ?? this.#add((await this.#api<{ data: Info }>('GET', `/api/session/${id}`)).data); s.running = true;
       const list = (what: string): Promise<any[]> => this.#api<{ data: any[] }>('GET', `/api/session/${id}/${what}`).then((r) => r.data); const [asks, forms, inbox] = await Promise.all([list('permission'), list('form'), list('inbox')]);
       for (const i of inbox) if (i.type === 'user') s.waiting.set(i.id, i.payload.text);
-      if (asks.length) for (const m of await list('message?type=assistant&limit=3&order=desc')) for (const c of m.content ?? []) if (c.type === 'tool') this.#command(s, c.id, c.state?.input);
+      if (asks.length) for (const m of await list('message?type=assistant&limit=3&order=desc')) for (const c of m.content ?? []) if (c.type === 'tool') this.#command(s, `${m.id}/${c.id}`, c.state?.input);
       for (const a of asks) this.#permission(s, a); for (const f of forms) this.#form(s, f);
     }));
     await this.#checkHold(); await this.#repos(); void this.#plans(); void this.#recall();
@@ -209,12 +209,12 @@ export class OpenCode implements Backend {
     this.#sessions.set(i.id, s); return s;
   }
   #command(s: Session, id: string, input: any): void { if (typeof input?.command === 'string') s.commands.set(id, [input.command, ...(typeof input.workdir === 'string' ? [`In the folder ${input.workdir}`] : [])]); }
-  #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string; metadata?: { input?: unknown; files?: Partial<Diff>[] }; source?: { id?: string } }): void {
+  #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string; metadata?: { input?: unknown; files?: Partial<Diff>[] }; source?: { messageID?: string; id?: string } }): void {
     // OpenCode asks about each command in a line on its own. What will run is the whole line, so that is what you see.
-    const line = s.commands.get(a.source?.id ?? ''); const shell = a.action === 'shell'; const known = Object.hasOwn(VERB, a.action); const more = a.metadata?.input ?? (known ? null : a.metadata); const files = Array.isArray(a.metadata?.files) ? a.metadata.files : [];
-    const parts = shell && line ? [...line] : [...a.resources.filter((r) => (r !== '*' || !more) && !files.some((f) => f.file === r)), ...(line ?? [])]; if (more && typeof more === 'object' && Object.keys(more).length) parts.push(JSON.stringify(more, null, 2)); if (a.message) parts.push(a.message);
+    const line = s.commands.get(`${a.source?.messageID}/${a.source?.id}`); const shell = a.action === 'shell'; const known = Object.hasOwn(VERB, a.action); const more = a.metadata?.input ?? (known ? null : a.metadata); const files = Array.isArray(a.metadata?.files) ? a.metadata.files : [];
+    const parts = shell && line ? [...line] : [...a.resources.filter((r) => (r !== '*' || !more) && !files.some((f) => f.file === r)).map((r) => files.length ? `${r} is moved away. A file that already has the new name is replaced.` : r), ...(line ?? [])]; if (more && typeof more === 'object' && Object.keys(more).length) parts.push(JSON.stringify(more, null, 2)); if (a.message) parts.push(a.message);
     let room = MOST_ASKED; let whole = true; const fit = (text: unknown): string => { const e = exact(text, room); whole &&= e.whole; room -= e.text.length; return e.text; }; const detail = parts.map(fit).filter(Boolean);
-    room += MOST_CHANGED; const changes = files.map((f) => { const patch = String(f.patch ?? ''); const at = patch.search(/^@@ /m); if (f.more || (at < 0 && (f.additions || f.deletions))) whole = false; return { file: fit(f.file) + (f.status === 'deleted' ? ' (deleted)' : f.status === 'added' ? ' (new)' : ''), patch: at < 0 ? '' : fit(patch.slice(at).trimEnd()) }; });
+    room += MOST_CHANGED; const changes = files.map((f) => { const patch = String(f.patch ?? ''); const at = patch.search(/^@@ /m); if (f.more || (at < 0 && (f.additions || f.deletions))) whole = false; return { file: fit(f.file) + (f.status === 'deleted' ? ' (deleted)' : f.status === 'added' ? ' (new, or replaced as a whole)' : ''), patch: at < 0 ? '' : fit(patch.slice(at).trimEnd()) }; });
     if (a.action === 'edit' && !files.length) detail.push('OpenCode does not say what would change.');
     const locked = !whole ? 'This is too long to show here in full. Read it in OpenCode, and approve it there.' : shell && !line ? 'This is only a part of what will run, and OpenCode does not say the rest here. Read it in OpenCode, and approve it there.' : '';
     s.asks.set(a.id, { id: a.id, kind: 'permission', title: known ? VERB[a.action]! : `Wants to use ${clean(a.action, 60).replaceAll('_', ' ')}`, detail, changes, fields: [], locked, until: 0 });
@@ -261,9 +261,9 @@ export class OpenCode implements Backend {
       case 'session.step.started': s.now = 'Thinking'; s.agent = data.agent; s.model = data.model; break;
       case 'session.step.ended': if (data.files?.length) root.edited = created; this.#plan(usage.claude(data.native, created)); break;
       case 'session.tool.input.started': s.tools.set(data.id, data.name); break;
-      case 'session.tool.called': { this.#command(s, data.id, data.input); const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text, `${data.assistantMessageID}/${data.id}`); break; }
-      case 'session.tool.success': s.tools.delete(data.id); s.commands.delete(data.id); break;
-      case 'session.tool.failed': s.tools.delete(data.id); s.commands.delete(data.id); say('error', clean(data.error?.message, 400)); break;
+      case 'session.tool.called': { this.#command(s, `${data.assistantMessageID}/${data.id}`, data.input); const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text, `${data.assistantMessageID}/${data.id}`); break; }
+      case 'session.tool.success': s.tools.delete(data.id); s.commands.delete(`${data.assistantMessageID}/${data.id}`); break;
+      case 'session.tool.failed': s.tools.delete(data.id); s.commands.delete(`${data.assistantMessageID}/${data.id}`); say('error', clean(data.error?.message, 400)); break;
       case 'session.text.ended': say('agent', data.text); break;
       case 'session.retry.scheduled': s.now = `The model did not answer. Trying again (attempt ${data.attempt})`; say('note', `${s.now}: ${clean(data.error?.message, 200)}`); break;
       case 'session.compaction.started': s.now = 'Summarising the conversation to make room'; say('note', s.now); break;

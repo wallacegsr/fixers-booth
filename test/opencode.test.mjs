@@ -73,6 +73,24 @@ test('a tool shows what it was given, and a part of a program cannot be approved
   } finally { await b.stop(); await other.stop(); }
 });
 
+test('the command you see is the one that waits, also when a provider reuses the names of its steps', async () => {
+  const other = await openCodeRig({ same: 'functions.shell:0' }); const about = { OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work }; let b = await startBridge(about);
+  try {
+    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); await b.act({ type: 'start', repo: 'demo-shop', text: 'run ls README.md' }); const { id } = await b.is('run ls README.md', 'done'); await b.act({ type: 'say', id, text: 'run npm --version && touch OTHER', when: 'next' });
+    const shown = async () => { const j = await until(() => b.state.jobs.find((x) => x.id === id && x.ask), 'the question'); assert.deepEqual([j.ask.detail, j.ask.locked], [['npm --version && touch OTHER'], '']); }; await shown(); await b.stop(); b = await startBridge(about); await b.login(); await b.watch(); await shown(); await b.act({ type: 'stop', id });
+  } finally { await b.stop(); await other.stop(); }
+});
+
+test('a patch says which files it moves or replaces', async () => {
+  const other = await openCodeRig({ main: 'gpt-5-rig', permissions: [{ action: '*', resource: '*', effect: 'allow' }, { action: 'edit', resource: '*', effect: 'ask' }] }); const b = await startBridge({ OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work });
+  try {
+    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); for (const f of ['notes.txt', 'config.txt']) writeFileSync(join(other.work, 'demo-shop', f), 'one\ntwo\n');
+    const asked = async (...lines) => { await b.act({ type: 'start', repo: 'demo-shop', text: 'tool patch ' + JSON.stringify({ patchText: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') }) }); const j = await until(() => b.state.jobs.find((x) => x.ask), 'the question'); await b.act({ type: 'stop', id: j.id }); await until(() => !b.state.jobs.some((x) => x.ask), 'the stop'); return j.ask; };
+    let ask = await asked('*** Update File: notes.txt', '*** Move to: config.txt', '@@', '-one', '+ONE'); assert.deepEqual(ask.detail, ['notes.txt is moved away. A file that already has the new name is replaced.']); assert.equal(ask.changes[0].file, 'config.txt'); assert.match(ask.changes[0].patch, /-one\n\+ONE/);
+    ask = await asked('*** Add File: notes.txt', '+new'); assert.deepEqual([ask.detail, ask.changes[0].file], [[], 'notes.txt (new, or replaced as a whole)']);
+  } finally { await b.stop(); await other.stop(); }
+});
+
 test('a question is found even when the live updates have gone silent', async () => {
   const live = new Set(); let silent = false; const to = new URL(rig.url); const relay = createServer((q, s) => { const r = request({ host: to.hostname, port: to.port, path: q.url, method: q.method, headers: q.headers }, (a) => { s.writeHead(a.statusCode, a.headers); if (!q.url.startsWith('/api/event')) return a.pipe(s); live.add(s); s.flushHeaders(); a.on('data', (d) => { if (!silent) s.write(d); }); return a.on('end', () => s.end()); }); r.on('error', () => s.destroy()); s.on('close', () => { live.delete(s); r.destroy(); }); q.pipe(r); });
   const b = await startBridge({ ...env(), OPENCODE_URL: `http://127.0.0.1:${await new Promise((r) => relay.listen(0, '127.0.0.1', () => r(relay.address().port)))}`, BOOTH_CHECK_SECONDS: '1' });

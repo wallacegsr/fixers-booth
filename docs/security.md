@@ -32,7 +32,7 @@ Please report security problems [privately](../SECURITY.md).
 - You see all of what you approve: the whole command, the lines that change in a file, or
   what a tool is given. Characters you could not see are spelled out. Nothing is masked
   here, because a mask could hide what a command does, though Hermes masks keys itself
-  before it asks. What can't be shown in full can only be denied.
+  before it asks. If the page can't show everything, you can only deny it here.
 - At The Steep End, OpenCode takes the editing tools away from the job and its helpers,
   also if your own settings allow everything. Every command needs your approval. The agent
   still reads and searches files with tools of its own.

@@ -48,11 +48,11 @@ const IN = `${SETUP}${OFF}cd -- "$1" || exit 1\n`;
 /**
  * Only for looking: turns off the filters in a project's own Git settings, and anything over the network. An agent that may edit
  * files but has to ask before it runs a command could otherwise put a command there, and opening Projects would run it. The same
- * goes for "core.fsmonitor", and for a sign-in helper when Git tries to download something that is missing.
+ * goes for "core.fsmonitor", for hooks, and for a sign-in helper when Git tries to download something that is missing.
  */
 const CALM = [
-  'export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none; tab=$(printf "\\t")', 'calm() { set -f; IFS="', // the line break is the separator
-  '"; for l in $(git config --show-scope --name-only --get-regexp "^filter\\..*\\.(clean|smudge|process|required)$" 2>/dev/null); do case $l in local*|worktree*) off "${l#*"$tab"}" "";; esac; done; unset IFS; set +f; }', ''].join('\n');
+  'export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none; off core.hooksPath /dev/null; off hook.post-index-change.enabled false; tab=$(printf "\\t")', 'calm() { set -f; IFS="', // the line break is the separator
+  '"; for l in $(git config --show-scope --name-only --get-regexp "^(filter\\..*\\.(clean|smudge|process|required)|hook\\..*\\.(event|command))$" 2>/dev/null); do case $l in *"$tab"hook.*) l=${l#*"$tab"}; off "${l%.*}.enabled" false;; local*|worktree*) off "${l#*"$tab"}" "";; esac; done; unset IFS; set +f; }', ''].join('\n');
 const BASE = 'base=HEAD; git rev-parse -q --verify HEAD >/dev/null || base=$(git hash-object -t tree /dev/null)\n';
 /** Between the parts of an answer. No name in Git can hold these characters in this order, so no file can pass for the end of a part. */
 const NEXT = '\0\0\u001e\0'; const MARK = "printf '\\0\\0\\036\\0'";
@@ -67,7 +67,7 @@ const PATCH = `${IN}${CALM}calm\n${BASE}if [ "$3" = new ]; then git diff --no-ex
  * Sends one commit to one branch at the addresses that were shown, and to nothing else. On the server the branch gets the name it
  * has here, also when it was made from another one there: that name is what you saw.
  */
-const PUSH = `${IN}b=$(git symbolic-ref --short -q HEAD) || { echo 'No branch is checked out'; exit 1; }
+const PUSH = `${IN}b=$(git symbolic-ref -q HEAD) || { echo 'No branch is checked out'; exit 1; }; b=\${b#refs/heads/}
 to=$(git remote get-url --push --all origin 2>/dev/null) || { echo 'No configured push destination'; exit 1; }
 [ "$to" = "$2" ] && [ "$b" = "$3" ] && [ "$(git rev-parse -q --verify HEAD)" = "$4" ] || { echo 'The project has changed'; exit 1; }
 r=$(git config "branch.$b.remote"); [ "\${r:-origin}" = origin ] || { echo 'This branch follows another remote'; exit 1; }
@@ -155,7 +155,7 @@ export class Git implements GitDesk {
     if (a.type === 'git-new') { this.#free(a.repo); void this.#start('git-new', a.repo, [a.repo], 30, true); return; }
     this.#known(a.repo); this.#free(a.repo);
     const live = this.#store.state.jobs.filter((j) => j.repo === a.repo && ['working', 'needs', 'paused'].includes(j.status)); if (live.length && a.type !== 'git-push' && !a.anyway) throw new Refused(`${live.map((j) => j.code).join(', ')} ${live.length > 1 ? 'are' : 'is'} still at work in this project.`);
-    if (a.type === 'git-push') { const g = this.#goals.get(a.repo); if (!g || g.aim !== a.aim) throw new Refused('This project has changed since you looked at it. Check where the push goes, then try again.'); void this.#start(a.type, a.repo, [a.repo, g.to, g.branch, g.commit], 300, true); return; }
+    if (a.type === 'git-push') { const g = this.#goals.get(a.repo); if (!g || g.aim !== a.aim) throw new Refused('This project has changed since you looked at it. Check where the push goes, then try again.'); if (g.commit === '(initial)') throw new Refused('There is nothing to push yet. Commit something first.'); void this.#start(a.type, a.repo, [a.repo, g.to, g.branch, g.commit], 300, true); return; }
     void (a.type === 'git-commit' ? this.#start(a.type, a.repo, [a.repo, a.message], 120, true) : a.type === 'git-switch' ? this.#start(a.create ? 'git-branch' : a.type, a.repo, [a.repo, a.branch], 60, true) : this.#start(a.type, a.repo, [a.repo], 300, true));
   }
   #free(repo: string): void { if (this.#busy.has(repo)) throw new Refused('Git is still busy in this project.'); }
