@@ -9,9 +9,9 @@
 
 ## Starting a job
 
-Start a job through Hermes, or straight in OpenCode in a project you pick, as thinking,
-building or a quick order. [The three places](places.md#what-each-place-is-for) explains
-those, and how to pick a model for each.
+Start a job through Hermes, or straight in OpenCode in a project you pick, to plan, build
+or review. [The three places](places.md#what-each-place-is-for) explains those, and how to
+pick a model for each.
 
 Start a **New conversation** with Hermes, or send `/new`. Its other slash commands only
 work in its own apps.
@@ -71,8 +71,8 @@ OpenCode and Done.
 
 - **To do** is for prompts nobody has yet. Nothing is sent until you move them.
 - **Drag a card to Hermes or OpenCode** to give it that prompt. OpenCode needs a project,
-  and asks for one if the card has none. The job goes to Chrome & Tonic unless you pick
-  another kind of work on the card, with ⋯.
+  and asks for one if the card has none. The job goes to Build unless you
+  pick another kind of work on the card, with ⋯.
 - **Drag work that is under way** to the other agent and it is stopped first, after asking
   you. Only the prompt goes along, so the other agent starts from the beginning. Changes
   already made stay in the project.

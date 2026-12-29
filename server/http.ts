@@ -335,7 +335,7 @@ export function serve(
         ['/', 'index.html', 'text/html; charset=utf-8'],
         ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
         ['/style.css', 'style.css', 'text/css; charset=utf-8'],
-        ['/icon.svg', 'icon.svg', 'image/svg+xml'],
+        ...['icon', 'plan', 'build', 'review'].map((n) => [`/${n}.svg`, `${n}.svg`, 'image/svg+xml'] as const),
       ] as const
     ).map(([path, name, type]) => {
       const body = readFileSync(join(dist, name));
@@ -411,9 +411,12 @@ export function serve(
     const parts: Buffer[] = [];
     for await (const c of req as AsyncIterable<Buffer>) {
       size += c.length;
-      if (size > most) throw new Bad(413, 'That is too long.');
-      parts.push(c);
+      if (size <= most) parts.push(c);
+      else parts.length = 0;
+      // Hanging up in the middle would hide the reason, so a bit too much is read to its end and thrown away.
+      if (size > most * 4) break;
     }
+    if (size > most) throw new Bad(413, 'That is too long.');
     let v: unknown = null;
     try {
       v = JSON.parse(Buffer.concat(parts).toString('utf8'));

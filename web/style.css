@@ -253,14 +253,18 @@ button:disabled {
 }
 #places {
   display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   margin-left: auto;
   align-self: center;
   background: rgba(26, 19, 53, 0.92);
   clip-path: var(--cut);
 }
 #places button {
+  flex: none;
   min-height: 36px;
-  padding: 0 15px;
+  padding: 0 12px;
 }
 #places button:hover {
   background: #33265f;
@@ -273,10 +277,8 @@ button:disabled {
   align-items: center;
   gap: 7px;
 }
-#places i {
-  font-style: normal;
-  font-size: 14px;
-  color: var(--dim);
+#places img {
+  flex: none;
 }
 #places [data-status]::after {
   content: '';
@@ -297,20 +299,6 @@ button:disabled {
 #top .full {
   display: none;
 }
-@container (min-width:1160px) {
-  #places .full {
-    display: inline;
-  }
-  #places .short {
-    display: none;
-  }
-  #places button {
-    padding: 0 9px;
-  }
-  #places button {
-    gap: 6px;
-  }
-}
 @container (min-width:1360px) {
   #demo .full {
     display: inline;
@@ -327,8 +315,25 @@ button:disabled {
     vertical-align: 3px;
   }
   #places button {
-    padding: 0 10px;
+    gap: 4px;
+    padding: 0 6px;
   }
+  #places img {
+    width: 18px;
+    height: 18px;
+  }
+}
+@container (max-width:380px) {
+  #places img {
+    display: none;
+  }
+}
+/* Who is waiting comes on a line of its own, or the tabs would move aside every time. */
+#top::before {
+  content: '';
+  order: 1;
+  flex-basis: 100%;
+  margin-bottom: -4px;
 }
 #alert {
   order: 1;
@@ -414,7 +419,7 @@ button:disabled {
 }
 .who {
   display: grid;
-  grid-template-columns: 78px 15px minmax(0, 1fr) auto;
+  grid-template-columns: 78px 18px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: baseline;
   width: 100%;
@@ -446,8 +451,13 @@ button:disabled {
   color: var(--c);
 }
 .who small {
-  font-size: 14px;
-  color: var(--dim);
+  align-self: center;
+  height: 18px;
+}
+.who small img {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 #detail {
   flex: 1;
@@ -810,9 +820,6 @@ textarea {
   #top {
     padding: 10px 12px;
     gap: 2px 7px;
-  }
-  #places button {
-    padding: 0 11px;
   }
   #top h1 {
     font-size: 19px;
@@ -2344,16 +2351,12 @@ dd button:hover {
   place-items: center;
   align-self: start;
   height: 44px;
-  font-size: 25px;
-  color: var(--cyan);
   background: var(--raise);
   clip-path: var(--cut);
 }
-#places-box [data-id='room'] .sign {
-  color: #ff6fae;
-}
-#places-box [data-id='alley'] .sign {
-  color: #ffb45e;
+#places-box .sign img {
+  width: 24px;
+  height: 24px;
 }
 #places-box h3 {
   display: flex;
@@ -2393,12 +2396,8 @@ dd button:hover {
   margin-right: 24px;
 }
 @media (max-width: 860px) {
-  #places i,
   #places-set {
     display: none;
-  }
-  #places button {
-    gap: 6px;
   }
   #places-box {
     padding: 16px;

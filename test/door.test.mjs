@@ -160,10 +160,12 @@ test('the page has a strict policy and nothing else is served', async () => {
   assert.ok(!/unsafe|https?:|\*/.test(csp));
   assert.ok(!/<script(?![^>]*src=)|\sstyle=|\son\w+=/i.test(await r.text()));
   assert.equal(r.headers.get('access-control-allow-origin'), null);
-  const icon = await booth.get('/icon.svg');
-  assert.equal(icon.status, 200);
-  assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
-  assert.ok(!/<script|\son\w+=|href=/i.test(await icon.text()));
+  for (const name of ['icon', 'plan', 'build', 'review']) {
+    const icon = await booth.get(`/${name}.svg`);
+    assert.equal(icon.status, 200);
+    assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+    assert.ok(!/<script|\son\w+=|href=/i.test(await icon.text()));
+  }
   for (const p of ['/../package.json', '/%2e%2e/package.json', '/server/main.ts', '/.env', '/app.js.map'])
     assert.equal((await booth.get(p)).status, 404);
 });
@@ -185,7 +187,8 @@ test('signing in, bad input and signing out', async () => {
     { type: 'reply', id: ID, ask: 'a', answer: { a: { b: 1 } } },
   ])
     assert.equal((await booth.post('/api/act', a)).status, 400, JSON.stringify(a)?.slice(0, 60));
-  assert.equal((await booth.post('/api/act', { type: 'say', id: ID, text: 'x'.repeat(6_300_000) })).status, 413);
+  for (const n of [6_300_000, 12_000_000])
+    assert.equal((await booth.post('/api/act', { type: 'say', id: ID, text: 'x'.repeat(n) })).status, 413);
   assert.equal((await booth.post('/api/act', { type: 'stop', id: ID })).status, 409);
   for (const bad of ['null', '5', '"x"', '{']) assert.equal((await booth.post('/api/act', bad)).status, 400, bad);
   const open = await booth.get('/api/stream?key=' + booth.live);

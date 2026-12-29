@@ -30,11 +30,14 @@ left.
 Each place is for one kind of work, with a model of its own. You choose when you start an
 OpenCode job, and the place you are looking at is already picked.
 
-| Place | For | Rules |
-|---|---|---|
-| 茶 **The Steep End**, the café out front | **Think**: plans, research and questions | Has no editing tools, and every command asks you first. Reading and searching files is free |
-| 酒 **Chrome & Tonic**, the bar inside | **Build**: features and fixes | Your own OpenCode rules |
-| 麺 **Neon & Nori**, the ramen and sushi place in the alley | **Quick orders**: reviews, tests, docs and small fixes | Your own OpenCode rules |
+| | For | Where | Rules |
+|---|---|---|---|
+| <img src="../web/plan.svg" width="24" height="24" alt=""> **Plan** | Plans, research and questions | **The Steep End**, the café out front | Has no editing tools, and every command asks you first. Reading and searching files is free |
+| <img src="../web/build.svg" width="24" height="24" alt=""> **Build** | Features and fixes | **Chrome & Tonic**, the bar inside | Your own OpenCode rules |
+| <img src="../web/review.svg" width="24" height="24" alt=""> **Review** | Reviews, tests, docs and small fixes | **Neon & Nori**, the ramen and sushi place in the alley | Your own OpenCode rules |
+
+The buttons at the top have these names and icons, and the list of agents shows the icon of
+the place each one is in.
 
 **Build this**, on a job at The Steep End, puts its last answer in a new job for Chrome &
 Tonic. You can change the text before you start it. The conversation behind the plan

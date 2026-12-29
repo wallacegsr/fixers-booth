@@ -395,13 +395,12 @@ export function createPanel(
           r.place
             ? el(
                 'small',
-                {
-                  role: 'img',
-                  lang: 'ja',
-                  title: `${PLACES[r.place].name}: ${PLACES[r.place].what}`,
-                  'aria-label': PLACES[r.place].name,
-                },
-                PLACES[r.place].sign,
+                {},
+                el('img', {
+                  src: PLACES[r.place].icon,
+                  alt: PLACES[r.place].what,
+                  title: `${PLACES[r.place].what}, at ${PLACES[r.place].name}`,
+                }),
               )
             : el('small', {}),
           el('span', {}, say(r.sub)),

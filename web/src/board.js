@@ -129,7 +129,7 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
           'small',
           {},
           [
-            (c.timing?.to ?? c.by) !== 'hermes' && PLACES[c.place]?.short,
+            (c.timing?.to ?? c.by) !== 'hermes' && PLACES[c.place]?.what,
             c.repo && say(c.repo),
             !c.timing && ago(c.moved),
           ]

@@ -1,13 +1,13 @@
 {
   "name": "fixers-booth",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "build": "esbuild web/src/main.js --bundle --minify --format=iife --target=es2022 --outfile=web/dist/app.js && cp web/index.html web/style.css web/icon.svg web/dist/",
+    "build": "esbuild web/src/main.js --bundle --minify --format=iife --target=es2022 --outfile=web/dist/app.js && cp web/index.html web/style.css web/*.svg web/dist/",
     "start": "node server/main.ts",
     "demo": "npm run build && BOOTH_DEMO=true node server/main.ts",
     "check": "tsc -p tsconfig.json",

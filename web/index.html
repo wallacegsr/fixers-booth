@@ -31,7 +31,7 @@
       <p class="link" id="link-opencode"><b>OpenCode</b> <span></span></p>
       <button type="button" id="gauge"><b id="total">0</b> tokens</button>
       <p id="demo" hidden>Demo<span class="full"> with made-up data</span></p>
-      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false"><i aria-hidden="true" lang="ja">茶</i><span class="full">The Steep End</span><span class="short">Café</span></button><button type="button" data-place="room" aria-pressed="false"><i aria-hidden="true" lang="ja">酒</i><span class="full">Chrome &amp; Tonic</span><span class="short">Bar</span></button><button type="button" data-place="alley" aria-pressed="false"><i aria-hidden="true" lang="ja">麺</i><span class="full">Neon &amp; Nori</span><span class="short">Restaurant</span></button><button type="button" data-place="board" aria-pressed="false">Board</button><button type="button" data-place="projects" aria-pressed="false">Projects</button></div>
+      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false"><img src="plan.svg" alt="" width="24" height="24">Plan</button><button type="button" data-place="room" aria-pressed="false"><img src="build.svg" alt="" width="24" height="24">Build</button><button type="button" data-place="alley" aria-pressed="false"><img src="review.svg" alt="" width="24" height="24">Review</button><button type="button" data-place="board" aria-pressed="false">Board</button><button type="button" data-place="projects" aria-pressed="false">Projects</button></div>
       <p id="alert" role="status" hidden><button type="button" title="Go to who is waiting"></button></p>
       <button type="button" id="usage" title="How much of your subscriptions is used. Click for details" hidden></button>
     </header>
@@ -71,9 +71,9 @@
       </fieldset>
       <p class="hint" id="via-hint"></p>
       <fieldset id="where" hidden><legend>What kind of work is it?</legend>
-        <label class="pick"><input type="radio" name="place" value="street"><span>Think</span></label>
+        <label class="pick"><input type="radio" name="place" value="street"><span>Plan</span></label>
         <label class="pick"><input type="radio" name="place" value="room" checked><span>Build</span></label>
-        <label class="pick"><input type="radio" name="place" value="alley"><span>Quick order</span></label>
+        <label class="pick"><input type="radio" name="place" value="alley"><span>Review</span></label>
         <p class="hint"><span id="where-hint"></span> <button type="button" id="where-models">Change model</button></p>
       </fieldset>
       <div id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>

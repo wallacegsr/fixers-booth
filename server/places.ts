@@ -1,5 +1,5 @@
 // The three places, each for one stage of the work: thinking on the street, building in the bar and
-// quick orders in the alley. Each can have a model of its own. Those choices are kept in one file.
+// reviews and small jobs in the alley. Each can have a model of its own. Those choices are kept in one file.
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLACES, Refused, type Backend, type Choice, type Place, type PlaceAction, type Store } from './store.ts';

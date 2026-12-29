@@ -5,25 +5,25 @@ export const PLACES = {
   street: {
     name: 'The Steep End',
     kind: 'the café',
-    short: 'Café',
     sign: '茶',
-    what: 'Think',
+    icon: 'plan.svg',
+    what: 'Plan',
     hint: "Plans, research and questions. Can't edit files.",
   },
   room: {
     name: 'Chrome & Tonic',
     kind: 'the bar',
-    short: 'Bar',
     sign: '酒',
+    icon: 'build.svg',
     what: 'Build',
     hint: 'Features and fixes.',
   },
   alley: {
     name: 'Neon & Nori',
     kind: 'the restaurant',
-    short: 'Restaurant',
     sign: '麺',
-    what: 'Quick order',
+    icon: 'review.svg',
+    what: 'Review',
     hint: 'Reviews, tests, docs and small fixes.',
   },
 };
@@ -207,7 +207,7 @@ export function createPlaces(box, { load, set, together, onTogether }) {
         return el(
           'section',
           { 'data-id': id },
-          el('span', { class: 'sign', lang: 'ja', 'aria-hidden': 'true' }, p.sign),
+          el('span', { class: 'sign' }, el('img', { src: p.icon, alt: '' })),
           el(
             'div',
             {},

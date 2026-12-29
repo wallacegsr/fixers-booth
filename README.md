@@ -57,11 +57,11 @@ Each job is a person at a desk, and the lights around them show how it's going.
 
 ## The three places
 
-| | For | Rules |
-|---|---|---|
-| 茶 **The Steep End**, the café out front | **Think**: plans, research and questions | Can't edit files, and asks before every command |
-| 酒 **Chrome & Tonic**, the bar inside | **Build**: features and fixes | Your own OpenCode rules |
-| 麺 **Neon & Nori**, the ramen and sushi place in the alley | **Quick orders**: reviews, tests, docs and small fixes | Your own OpenCode rules |
+| | For | Where | Rules |
+|---|---|---|---|
+| <img src="web/plan.svg" width="24" height="24" alt=""> **Plan** | Plans, research and questions | **The Steep End**, the café out front | Can't edit files, and asks before every command |
+| <img src="web/build.svg" width="24" height="24" alt=""> **Build** | Features and fixes | **Chrome & Tonic**, the bar inside | Your own OpenCode rules |
+| <img src="web/review.svg" width="24" height="24" alt=""> **Review** | Reviews, tests, docs and small fixes | **Neon & Nori**, the ramen and sushi place in the alley | Your own OpenCode rules |
 
 <table>
   <tr>

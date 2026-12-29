@@ -148,7 +148,7 @@ function marks() {
   for (const [name, p] of Object.entries(PLACES)) {
     const [top, words, n] = news(name) ?? [];
     const b = placeOf(name);
-    const text = `${p.name}, ${p.kind}. ${p.what}: ${p.hint}${words ? ` ${words}.` : ''}`;
+    const text = `${p.what}: ${p.hint} At ${p.name}, ${p.kind}.${words ? ` ${words}.` : ''}`;
     if (b.getAttribute('aria-label') === text) continue;
     b.setAttribute('aria-label', text);
     if (top) b.dataset.status = top;
