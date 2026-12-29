@@ -1,5 +1,5 @@
 // Things that turn up in more than one place.
-import { G } from './kit.js';
+import { G, ink } from './kit.js';
 
 export const MAG = '#ff2a66'; export const CY = '#22f0e0'; export const VIO = '#8a4dff'; export const AMB = '#ff9a3c'; export const BLU = '#4a80ff'; export const YEL = '#ffe11a';
 export const TOP = [0, 1, 3, 4, 5]; // keeps only the upper side of a floor box
@@ -84,6 +84,10 @@ export const P = {
     b.cyl(x, y, z, r * 0.5, r * 0.12, 8, o); [[0.62, 0.12, 0.2], [0.8, 0.32, 0.26], [0.93, 0.58, 0.3], [1, 0.88, 0.3]].forEach(([k, up, h]) => b.cyl(x, y + r * up, z, r * k, r * h, 8, o)); b.cyl(x, y + r * 1.18, z, r * 0.88, r * 0.02, 8, { tint: tea, emit: 0.6, lit: true, group: G.WARM });
     const c = Math.cos(ry); const s = Math.sin(ry); const part = (u, up, w, h) => b.box(x + u * c * r, y + up * r, z - u * s * r, w * r, h * r, 0.16 * r, { ...o, rot: [0, ry, 0], bottom: true }); part(1.16, 0.94, 0.42, 0.14); part(1.35, 0.5, 0.14, 0.58); part(1.12, 0.42, 0.46, 0.14);
   },
+  /** A short curtain in a doorway, with one character on it and slits to walk through. */
+  noren(s, x, y, z, w, h, tint, colour, ch, o) { const at = Math.round(w * 22); const high = Math.round(h * 22); s.add(x, y, z, w, h, at, high, (c, W, H) => { c.fillStyle = tint; c.fillRect(0, 0, W, H); c.fillStyle = '#1a1020'; c.fillRect(0, 0, W, 2); ink.text(c, ch, W / 2, H * 0.52, Math.round(H * 0.72), colour, 800); for (const k of [0.25, 0.5, 0.75]) c.clearRect(Math.round(W * k), Math.round(H * 0.78), 1, H); }, o); },
+  /** A round paper lantern that hangs from y. */
+  lantern(b, x, y, z, tint, k = 1) { b.box(x, y - 0.12 * k, z, 0.03, 0.12 * k, 0.03, { tint: '#1a1626' }); for (const o of [-0.6, -0.17]) b.cyl(x, y + o * k, z, 0.1 * k, 0.05 * k, 6, { tint: '#1a1626' }); b.cyl(x, y - 0.55 * k, z, 0.17 * k, 0.38 * k, 8, { tint, emit: 1.1, lit: true, cell: 9, group: G.LANTERN }); },
   /** A screen in a frame, facing +z before it is turned by ry. */
   terminal({ b, screen }, desk, x, y, z, ry, w = 0.95, h = 0.62, tilt = -0.08) {
     b.box(x - Math.sin(ry) * 0.1, y, z - Math.cos(ry) * 0.1, w + 0.12, h + 0.12, 0.14, { tint: '#3a3558', tex: 'panel', rot: [tilt, ry, 0], ghost: true }); screen(desk, x, y + h / 2 + 0.06, z, w, h, ry, tilt);

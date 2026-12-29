@@ -4,6 +4,7 @@ import { Builder, G, ICON, ink, rng } from './kit.js';
 import { Panel, hologram, materials, rain, shaft, steam } from './engine.js';
 import { STATUS_COLOR, STATUS_ICON } from './cast.js';
 import { AMB, BLU, CY, MAG, P, PALETTE, TOP, VIO, YEL, floorCable, slab } from './props.js';
+import { VIEW } from './views.js';
 
 const SEATS = [['bar', -1.8], ['booth', -1.15], ['bar', -3.6], ['booth', -2.5], ['bar', -5.4]]; // counter stools and net booths, taking turns
 const BENCH = [0.5, 1.7, 2.9]; const POND = [5.95, -5.35];
@@ -100,10 +101,7 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
 
   // ---- the gate to the alley, and the arcade beside it
   b.box(2.95, 0, -5.5, 2.7, 3.9, 3.0, { tint: '#4f4a78', tex: 'brick' }); b.box(2.95, 3.9, -5.5, 2.8, 0.14, 3.1, { tint: '#3a3558', tex: 'panel' });
-  s.add(2.95, 1.5, -3.97, 2.2, 3.0, 44, 60, (c, w, h) => { // looking down the alley
-    c.fillStyle = '#0c0820'; c.fillRect(0, 0, w, h); const pr = rng(3); for (let i = 0; i < 6; i++) { const k = i / 6; const x = Math.round(k * 17); const top = Math.round(k * 20); c.fillStyle = ['#241450', '#2c1a5e', '#38206e', '#48287e', '#5e308c', '#7a3a96'][i]; c.fillRect(x, top, 4, h - top - Math.round((1 - k) * 2)); c.fillRect(w - x - 4, top, 4, h - top); c.fillStyle = [MAG, CY, AMB, VIO, MAG, AMB][i]; if (i < 5) { c.fillRect(i % 2 ? w - x - 3 : x + 1, top + 12 + ((pr() * 8) | 0), 2, 7); } }
-    const g = c.createLinearGradient(0, 22, 0, h); g.addColorStop(0, '#ff9a5a'); g.addColorStop(0.5, '#d04a7a'); g.addColorStop(1, '#40206a'); c.fillStyle = g; c.fillRect(18, 22, 8, h - 24); c.fillStyle = '#2a1440'; for (let y = 0; y < 18; y++) c.fillRect(18 - y, h - 18 + y, 8 + y * 2, 1); c.fillStyle = '#ffb45e'; c.fillRect(20, h - 22, 4, 3); c.fillStyle = '#ff5a88'; for (let i = 0; i < 5; i++) c.fillRect(8 + i * 7, 12 + (i % 2) * 3, 2, 3); c.fillStyle = '#8a5a9a'; for (let i = 0; i < 6; i++) c.fillRect(20 - i * 2, h - 15 + i * 3, 4 + i * 4, 1);
-  }, { group: G.TOWN, power: 1.15 });
+  s.add(2.95, 1.5, -3.97, 2.2, 3.0, 44, 60, VIEW.alley, { group: G.TOWN, power: 1.15 });
   const red = { tint: '#e0263f', emit: 0.2, lit: true, solid: true }; for (const x of [1.98, 3.95]) { b.box(x, 0, -3.72, 0.24, 3.1, 0.24, red); b.box(x, 0, -3.72, 0.38, 0.26, 0.38, { tint: '#1a1626' }); } b.box(2.96, 3.1, -3.72, 2.66, 0.22, 0.34, red); b.box(2.96, 3.32, -3.72, 2.8, 0.1, 0.44, { tint: '#1a1626' }); b.box(2.96, 2.68, -3.72, 1.9, 0.14, 0.18, red);
   b.box(2.96, 3.44, -3.72, 1.98, 1.0, 0.14, { tint: '#1a1430' }); s.add(2.96, 3.94, -3.64, 1.9, 0.92, 41, 20, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, VIO); ink.words(c, 'NEON', w / 2, 2, 1, '#ff7aa0'); ink.words(c, '& NORI', w / 2, 11, 1, '#5ef0c8'); }, { group: G.SIGN, power: 1.9 });
   b.box(5.9, 0, -5.35, 3.2, 3.3, 3.3, { tint: '#4f4a78', tex: 'corr' }); b.box(5.9, 3.3, -5.35, 3.2, 0.18, 3.4, { tint: '#3a3558', tex: 'panel' }); P.vending(b, s, 5.15, -3.25, '#c0203f'); P.vending(b, s, 6.5, -3.25, '#1f6f8f');

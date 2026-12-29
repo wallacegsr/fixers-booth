@@ -2,11 +2,13 @@
 import * as THREE from 'three';
 import { Builder, DESKS, G, ICON, ink } from './kit.js';
 import { Panel, hologram, materials, shaft, steam } from './engine.js';
-import { AMB, BLU, CY, MAG, P, PALETTE, TOP, YEL, floorCable, slab } from './props.js';
+import { AMB, BLU, CY, MAG, P, PALETTE, TOP, VIO, YEL, floorCable, slab } from './props.js';
 import { names } from './place.js';
+import { VIEW } from './views.js';
 
 // Chair position, and whether the desk is on the chair's left (facing the window) or behind it (facing the bar).
 const SEATS = [[4.3, 1.7, false], [-3.9, 0.2, true], [-3.9, 3.6, true], [0.3, 5.3, false], [4.3, 5.0, false]];
+const CAFE = 5.35; const BACK = -3.9; // where the two ways out are, along the left wall
 const STOOLS = [-3.0, -1.4, 0.2, 1.8]; const BALL = [-1.75, 4.8, -0.45, 0.5]; // the mirror ball: x, y, z and its radius
 
 export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world, screen }) {
@@ -41,8 +43,18 @@ export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world,
     c.fillStyle = 'rgba(190,220,255,.75)'; for (let i = 0; i < 46; i++) c.fillRect(r() * w | 0, r() * h | 0, 1, 2 + r() * 3 | 0);
   }, { ry: Math.PI / 2, group: G.ON, power: 0.85 });
   for (const z of [-0.6, 1.1, 2.8]) b.box(-7.36, 1.4, z, 0.08, 2.9, 0.08, { tint: '#2b2547' }); b.box(-7.36, 2.8, 1.1, 0.08, 0.08, 5, { tint: '#2b2547' }); b.box(-7.25, 1.25, 1.1, 0.5, 0.12, 5.4, { tint: '#8d87ad', tex: 'concrete' });
-  s.add(-7.4, 3.3, -4.2, 1.9, 1.9, 30, 30, (c, w, h) => { ink.text(c, '酒', w / 2, h / 2 + 1, 27, '#ff4a7d', 800); }, { ry: Math.PI / 2, group: G.SIGN, power: 2.4 });
+  s.add(-7.4, 3.5, -5.65, 1.6, 1.6, 30, 30, (c, w, h) => { ink.text(c, '酒', w / 2, h / 2 + 1, 27, '#ff4a7d', 800); }, { ry: Math.PI / 2, group: G.SIGN, power: 2.4 });
   b.box(1.35, 4.02, -6.38, 1.5, 0.85, 0.1, { tint: '#1a1430' }); s.add(1.35, 4.44, -6.31, 1.4, 0.76, 28, 15, (c, w, h) => { c.fillStyle = YEL; c.fillRect(0, 0, w, h); ink.text(c, '呼出', 10, 8, 11, '#17110a', 800); ink.bits(c, ICON.bang, 19, 4, 1, '#17110a'); }, { group: G.ALERT, power: 1.9 });
+
+  // ---- ways out: through a curtain to the café, and under the shutter to the alley
+  const turned = { ry: Math.PI / 2 }; const wood = { tint: '#c07a44', tex: 'plank' }; const steel = { tint: '#8d93ad', tex: 'panel' };
+  for (const o of [-0.87, 0.87]) b.box(-7.36, 0, CAFE + o, 0.3, 2.62, 0.2, wood); b.box(-7.34, 2.62, CAFE, 0.4, 0.16, 2.1, wood); b.box(-7.3, 0, CAFE, 0.36, 0.07, 1.54, { tint: '#6b3f28', tex: 'plank' }); f.box(-6.6, -0.085, CAFE, 0.95, 0.1, 1.5, { tint: '#2a9c80', tex: 'tile', skip: TOP });
+  s.add(-7.385, 1.33, CAFE, 1.54, 2.56, 34, 56, VIEW.cafe, { ...turned, group: G.WARM, power: 1.35 }); P.noren(s, -7.2, 2.12, CAFE, 1.54, 1.0, '#1f8f76', '#fff3d8', '茶', { ...turned, group: G.WARM, power: 1.1 });
+  b.box(-7.45, 2.84, CAFE + 0.12, 0.12, 0.66, 2.1, { tint: '#1a1430' }); s.add(-7.38, 3.17, CAFE + 0.12, 2.0, 0.6, 58, 18, (c, w, h) => { c.fillStyle = '#081018'; c.fillRect(0, 0, w, h); ink.words(c, 'THE', w / 2, 1, 1, '#5ef0c8'); ink.words(c, 'STEEP END', w / 2, 10, 1, '#ffb45e'); }, { ...turned, group: G.SIGN2, power: 1.9 }); P.lantern(b, -7.05, 2.6, CAFE - 1.12, '#ffc070', 1.1);
+  for (const o of [-0.9, 0.9]) { b.box(-7.36, 0, BACK + o, 0.3, 2.5, 0.18, steel); b.box(-7.2, 0.05, BACK + o, 0.03, 2.35, 0.05, { tint: '#ff4a3a', emit: 1.4, group: G.SIGN }); } b.box(-7.29, 2.44, BACK, 0.44, 0.4, 2.1, steel); b.box(-7.34, 2.02, BACK, 0.1, 0.46, 1.62, { tint: '#b9c4dc', tex: 'shutter' }); b.box(-7.33, 1.94, BACK, 0.14, 0.09, 1.62, { tint: '#ffcf3a', tex: 'hazard' });
+  s.add(-7.385, 1.0, BACK, 1.62, 2.1, 44, 60, VIEW.alley, { ...turned, group: G.TOWN, power: 1.9 }); for (const o of [-1.16, 1.16]) P.lantern(b, -7.1, 2.5, BACK + o, '#ff4a3a');
+  b.box(-7.45, 2.92, BACK, 0.12, 0.86, 1.78, { tint: '#1a1430' }); s.add(-7.38, 3.35, BACK, 1.7, 0.8, 41, 20, (c, w, h) => { c.fillStyle = '#12061c'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, VIO); ink.words(c, 'NEON', w / 2, 2, 1, '#ff7aa0'); ink.words(c, '& NORI', w / 2, 11, 1, '#5ef0c8'); }, { ...turned, group: G.SIGN, power: 1.9 });
+  b.box(-7.45, 4.0, BACK, 0.12, 0.5, 1.5, { tint: '#1a1430' }); s.add(-7.38, 4.25, BACK, 1.42, 0.44, 45, 14, (c, w, h) => { c.fillStyle = '#0f9c5a'; c.fillRect(0, 0, w, h); ink.text(c, '非常口', 28, 7.5, 11, '#ffffff', 800); ink.bits(c, ['....##..', '....##..', '..###...', '.#.##.#.', '...####.', '...##...', '..#..##.', '.#....#.', '#.......'], 2, 3, 1, '#ffffff'); }, { ...turned, group: G.ON, power: 1 }); // the sign for an emergency exit
 
   // ---- desks
   const desks = SEATS.map(([x, z, side], i) => {
@@ -61,24 +73,26 @@ export const room = { seed: 44, skyPower: 0.4, design({ b, f, s, r, root, world,
   // Lit floor cables from the servers to each desk, in the desk's status colour.
   [[[4.9, -5.5], [4.9, 0.05]], [[4.5, -5.5], [4.5, -1.4], [-5.05, -1.4], [-5.05, -1.1]], [[4.3, -5.5], [4.3, -1.65], [-5.95, -1.65], [-5.95, 3.6], [-5.55, 3.6]],
     [[4.7, -5.5], [4.7, -1.0], [2.3, -1.0], [2.3, 4.15], [1.6, 4.15]], [[5.1, -5.5], [5.1, -2.3], [6.1, -2.3], [6.1, 3.85], [5.6, 3.85]]].forEach((path, i) => floorCable(b, i, path));
-  b.box(-7.38, 3.5, 4.6, 0.2, 0.8, 1.2, { tint: '#3a3558', tex: 'tech' }); b.box(6.2, 4.35, -6.4, 1.2, 0.6, 0.2, { tint: '#3a3558', tex: 'tech' });
-  [['#b3122f', 0, 0.9], ['#1f8f8a', 0.35, 1.3], ['#5a2fd0', -0.35, 1.7]].forEach(([tint, o, sag]) => { b.cable([-7.35, 3.9, 4.6 + o], [-5.4, 1.4, 3.6 + o], sag * 0.7, { n: 12, t: 0.065, tint }); b.cable([6.2 + o, 4.3, -6.35], [4.3 + o, 1.4, 0.2], sag, { n: 12, t: 0.065, tint }); });
+  b.box(-7.38, 3.45, 4.0, 0.2, 0.75, 0.9, { tint: '#3a3558', tex: 'tech' }); b.box(6.2, 4.35, -6.4, 1.2, 0.6, 0.2, { tint: '#3a3558', tex: 'tech' });
+  [['#b3122f', 0, 0.9], ['#1f8f8a', 0.35, 1.3], ['#5a2fd0', -0.35, 1.7]].forEach(([tint, o, sag]) => { b.cable([-7.3, 3.6, 4.0 + o * 0.7], [-5.4, 1.4, 3.6 + o], sag * 0.7, { n: 12, t: 0.065, tint }); b.cable([6.2 + o, 4.3, -6.35], [4.3 + o, 1.4, 0.2], sag, { n: 12, t: 0.065, tint }); });
 
   // ---- table, servers, token tank, clutter
   b.cyl(0.2, 0, 1.4, 0.75, 0.7, 10, { tint: '#3a3558', tex: 'tech' }); b.cyl(0.2, 0.7, 1.4, 1.05, 0.12, 10, { tint: '#8d93ad', tex: 'panel' }); b.cyl(0.2, 0.82, 1.4, 0.9, 0.02, 10, { tint: '#14808a', emit: 0.5, group: G.SCREEN });
   for (const x of [5.2, 6.35]) P.rack(b, x, -5.95, r); P.tank(b, 6.4, 0.15, -3.4, 0.62); b.cable([6.4, 2.9, -3.4], [5.2, 2.8, -5.6], 0.4, { t: 0.08, tint: '#b3122f' });
-  b.box(-6.85, 0, 5.4, 0.9, 1.0, 1.1, { tint: '#5a2fd0', tex: 'panel' }); b.box(-7.0, 1.0, 5.4, 0.6, 1.2, 1.1, { tint: '#5a2fd0', tex: 'panel' }); screen(DESKS, -6.69, 1.55, 5.4, 0.85, 0.65, Math.PI / 2, 0); b.box(-6.7, 1.0, 5.4, 0.6, 0.06, 1.0, { tint: MAG, emit: 0.9 }); b.box(-6.72, 2.05, 5.4, 0.1, 0.14, 1.0, { tint: AMB, emit: 0.8 });
-  P.crate(b, -6.6, -5.5, 0.9, '#5a6fb0'); P.crate(b, -6.55, -5.5, 0.7, '#c77b3a', 0.72, 0.3); P.crate(b, 6.8, 5.8, 0.8, '#5a6fb0', 0, 0.2);
-  for (let i = 0; i < 26; i++) b.box(-6.9 + r() * 0.8, 0.55 + r() * 1.3, -2.9 + r() * 0.8 - 0.4, 0.26, 0.26, 0.26, { tint: r() < 0.5 ? '#1f9c8a' : '#2fc7a0' }); b.box(-6.6, 0, -3.0, 0.6, 0.55, 0.6, { tint: '#b3122f', tex: 'panel' });
+  { const [x, z] = [6.65, 4.9]; const violet = { tint: '#5a2fd0', tex: 'panel' }; b.box(x, 0, z, 1.1, 1.0, 0.9, violet); b.box(x, 1.0, z - 0.15, 1.1, 1.2, 0.6, violet); screen(DESKS, x, 1.55, z + 0.16, 0.85, 0.65, 0, 0); b.box(x, 1.0, z + 0.15, 1.0, 0.06, 0.6, { tint: MAG, emit: 0.9 }); b.box(x, 2.05, z + 0.13, 1.0, 0.14, 0.1, { tint: AMB, emit: 0.8 }); } // an arcade machine
+  P.crate(b, 6.85, 3.6, 0.8, '#5a6fb0', 0, 0.2);
+  for (let i = 0; i < 26; i++) b.box(-6.9 + r() * 0.8, 0.55 + r() * 1.3, -5.9 + r() * 0.8 - 0.1, 0.26, 0.26, 0.26, { tint: r() < 0.5 ? '#1f9c8a' : '#2fc7a0' }); b.box(-6.6, 0, -5.7, 0.6, 0.55, 0.6, { tint: '#b3122f', tex: 'panel' });
 
   b.light(-3.2, 2.9, -3.0, AMB, 3.4, 6).light(-1.0, 2.9, -3.0, AMB, 3.4, 6).light(1.2, 2.9, -3.0, AMB, 3.4, 6).light(-1.6, 2.6, -5.2, AMB, 2.6, 5);
   b.light(-6.2, 3.3, -4.0, MAG, 5, 7).light(-6.0, 2.9, 1.1, '#c44dff', 6, 8).light(0.2, 1.9, 1.4, CY, 2.4, 5).light(5.8, 2.2, -4.4, CY, 3.2, 6).light(3.4, 3.0, -5.2, CY, 1.8, 4);
+  b.light(-6.3, 1.7, CAFE, AMB, 3.6, 5).light(-6.2, 1.2, BACK, '#ff7a8a', 2.2, 4.5);
   b.light(9, 9, 1, BLU, 30, 22, { soft: 0.8 }).light(0, 9, 10, '#c04aff', 32, 22, { soft: 0.8 });
   b.light(0.4, 4.2, -4.6, '#fff', 6, 9, { stat: true }).light(-3.4, 3.6, 2.4, '#fff', 4, 7, { stat: true }).light(3.8, 3.6, 3.0, '#fff', 4, 7, { stat: true });
 
   return {
     view: { w: 21.6, h: 17, target: [0.1, 2.15, 0.1], focus: [0.1, 1.6, 0.6], yaw: 45, pitch: 31, yawRange: 38 }, env: { wet: 0, gloss: 0.2, rain: 0, clip: 99 },
     desks, rest: STOOLS.map((x) => ({ x, z: -2.3, ry: Math.PI, seat: 0.09, drone: [x, 2.7, -2.3] })), hermes: { x: -1.0, z: -4.25, ry: 0.45, job: 'bar' },
+    doors: [{ to: 'street', label: 'To The Steep End', at: [-7.2, 1.4, CAFE], box: [-7.6, 0, CAFE - 1.05, -6.95, 3.5, CAFE + 1.05] }, { to: 'alley', label: 'Out to Neon & Nori', at: [-7.2, 1.3, BACK], box: [-7.6, 0, BACK - 1.0, -6.95, 3.8, BACK + 1.0] }],
     board: { panel: board, draw(c, w, h, rows) { c.fillStyle = '#081414'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, CY); ink.text(c, '注文', w / 2, 10, 13, '#ffb45e', 800); c.fillStyle = '#1f5a5c'; c.fillRect(4, 18, w - 8, 1); names(c, rows, 5, 22, 9, 5); } },
     /** The table shows one tower per project, taller with more jobs. */
     projects(list) {
