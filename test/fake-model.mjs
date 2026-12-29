@@ -2,7 +2,7 @@
 // The last user message decides what it does:
 //   say <text>        reply with text
 //   run <command>     one shell call, then a short reply (⏎ stands for a line break)
-//   swap <a> <b>      replace a with b in README.md, then a short reply
+//   swap <a> <b> [f]  replace a with b in README.md or in f, then a short reply
 //   loop <n>          n shell calls one after another
 //   delegate <text>   start a subagent with that prompt
 //   slow <seconds>    trickle a reply out
@@ -28,7 +28,7 @@ export function fakeModel({ onRequest, headers = {} } = {}) {
     const call = (name, args) => { send({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_' + calls.length, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }); end('tool_calls'); };
     if (isTitle) { send({ role: 'assistant', content: 'Sample title' }); end('stop'); return; }
     if (verb === 'run' && !done) return call('shell', { command: rest.replaceAll('⏎', '\n'), description: 'Run a command' });
-    if (verb === 'swap' && !done) { const [a, b] = rest.split(' '); return call('edit', { path: 'README.md', oldString: a, newString: b }); }
+    if (verb === 'swap' && !done) { const [a, b, path = 'README.md'] = rest.split(' '); return call('edit', { path, oldString: a, newString: b }); }
     if (verb === 'loop' && done < Number(rest)) return call('shell', { command: `sleep 0.3 && echo step ${done + 1}`, description: `Step ${done + 1}` });
     if (verb === 'delegate' && !done) { const t = body.tools.find((x) => x.function.name === 'subagent'); return call('subagent', { agent: 'general', description: 'Helper job', prompt: rest, ...(t?.function.parameters.properties.background ? { background: false } : {}) }); }
     if (verb === 'ask' && !done) return call('question', { questions: [{ question: rest, header: 'Choice', options: [{ label: 'Left', description: 'Go left' }, { label: 'Right', description: 'Go right' }] }] });

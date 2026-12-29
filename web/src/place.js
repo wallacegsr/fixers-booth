@@ -1,7 +1,7 @@
 // What every place has in common: people come and go, screens and lights follow their jobs.
 // A place only says what it looks like and where the spots are.
 import * as THREE from 'three';
-import { Builder, DESKS, G, Grid, ICON, Signs, ink, lin, rng } from './kit.js';
+import { Builder, DESKS, Grid, ICON, Signs, ink, lin, rng } from './kit.js';
 import { Panel, U, materials, signMaterial } from './engine.js';
 import { LOOKS, STATUS_COLOR, STATUS_ICON, drone, fixer, runner } from './cast.js';
 import { CY, YEL } from './props.js';

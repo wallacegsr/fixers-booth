@@ -32,7 +32,7 @@ export class Board {
     if (raw) try {
       const data = JSON.parse(raw) as { cards: Card[]; gone: [string, number][] }; const s = (v: unknown): string => (typeof v === 'string' ? v : '');
       this.#cards = data.cards.filter((c) => /^c_[a-f0-9]{16}$/.test(c.id) && LANES.has(c.lane)).map((c) => ({ id: c.id, text: s(c.text), title: s(c.title), repo: s(c.repo), place: PLACES.includes(c.place as Place) ? c.place : '', lane: c.lane, by: c.by === 'hermes' || c.by === 'opencode' ? c.by : '', ref: s(c.ref), status: s(c.status) as CardStatus, made: Number(c.made) || 0, moved: Number(c.moved) || 0, note: s(c.note) }));
-      this.#gone = new Map(data.gone ?? []); for (const c of this.#cards) if (LIVE.has(c.status) && !c.ref) Object.assign(c, { lane: 'todo', by: '', status: '', note: 'Fixer\'s Booth restarted before this could start.' });
+      this.#gone = new Map(data.gone ?? []); for (const c of this.#cards) if (LIVE.has(c.status) && !c.ref) { this.#free(c, 'Fixer\'s Booth restarted before this could start.'); c.lane = 'todo'; }
     } catch { const aside = this.#file.replace(/json$/, `unreadable-${Date.now()}.json`); console.error('The board could not be read. It was set aside as', aside); try { renameSync(this.#file, aside); } catch { /* the check below says so */ } }
     this.#saved = true; this.#write();
   }
@@ -52,6 +52,8 @@ export class Board {
   // ------------------------------------------------------------ following the agents
   /** Puts a card before another one, at the top, or with "end" at the bottom. */
   #place(c: Card, lane: Lane, before = ''): void { this.#cards = this.#cards.filter((x) => x !== c); const at = before ? this.#cards.findIndex((x) => x.id === before) : 0; this.#cards.splice(at < 0 ? this.#cards.length : at, 0, c); if (c.lane !== lane) c.moved = Date.now(); c.lane = lane; }
+  /** Nobody has this card any more. */
+  #free(c: Card, note = ''): void { c.by = ''; c.ref = ''; c.status = ''; c.note = note; }
   #leave(c: Card): void { if (c.ref) { this.#gone.delete(c.ref); this.#gone.set(c.ref, Date.now()); } }
   #set(c: Card, status: CardStatus): void {
     if (c.status === status) return; c.status = status; c.note = '';
@@ -85,11 +87,11 @@ export class Board {
   attach(text: string, ref: string): void { if (this.#cards.length >= MOST) return; const c = this.#add(text, ''); c.by = 'hermes'; c.ref = ref; c.status = 'queued'; this.#place(c, 'hermes'); this.#set(c, this.#heard.get(ref) ?? 'queued'); this.#heard.delete(ref); this.#show(); }
 
   async #launch(c: Card, to: Agent, before = ''): Promise<void> {
-    const agent = this.#ready(to, c.repo); this.#leave(c); if (to === 'opencode') c.place ||= 'room'; Object.assign(c, { by: to, ref: '', status: 'queued', note: '' }); this.#place(c, to, before); this.#starting++; this.#show();
+    const agent = this.#ready(to, c.repo); this.#leave(c); if (to === 'opencode') c.place ||= 'room'; this.#free(c); c.by = to; c.status = 'queued'; this.#place(c, to, before); this.#starting++; this.#show();
     try {
       const ref = await agent.act(to === 'opencode' ? { type: 'start', repo: c.repo, text: c.text, place: c.place || 'room' } : { type: 'say', id: 'hermes', when: 'next', text: c.repo && !c.text.includes(c.repo) ? `${c.text}\n\nProject: ${c.repo}` : c.text });
       c.ref = ref || ''; if (to === 'hermes') { this.#set(c, this.#heard.get(c.ref) ?? c.status); this.#heard.delete(c.ref); }
-    } catch (e) { Object.assign(c, { by: '', status: '', note: 'It could not be started.' }); this.#place(c, 'todo'); throw e; } finally { this.#starting--; this.#jobs(); this.#show(); }
+    } catch (e) { this.#free(c, 'It could not be started.'); this.#place(c, 'todo'); throw e; } finally { this.#starting--; this.#jobs(); this.#show(); }
   }
   /** Stops the work behind a card and waits until it has really ended, so it never runs in two places. */
   async #halt(c: Card): Promise<void> {
@@ -113,7 +115,7 @@ export class Board {
           if (live) { await this.#halt(c); if ((c.status as CardStatus) === 'done') throw new Refused('It finished just before it could be stopped.'); }
           else if (c.by === 'opencode' && c.ref) await this.#agents.opencode?.act({ type: 'seen', id: c.ref }).catch(() => {}); // dealt with, so it no longer asks for attention
           if (agent) await this.#launch(c, agent, a.before);
-          else if (a.to === 'todo') { this.#leave(c); await this.text(c.id).catch(() => ''); Object.assign(c, { by: '', ref: '', status: '', note: '' }); this.#place(c, 'todo', a.before); }
+          else if (a.to === 'todo') { this.#leave(c); await this.text(c.id).catch(() => ''); this.#free(c); this.#place(c, 'todo', a.before); }
           else { c.status ||= 'done'; this.#place(c, 'done', a.before); }
         } finally { this.#busy.delete(c.id); this.#show(); }
       }

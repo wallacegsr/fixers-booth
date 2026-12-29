@@ -1,20 +1,26 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
 import { createChanges } from './changes.js';
-import { LIVE, STATUS, byTouch, copyButton, el, sendOnEnter, readable } from './dom.js';
+import { LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable } from './dom.js';
 import { createLog } from './log.js';
 import { PLACES, modelName } from './places.js';
-
-const ORDER = { needs: 0, error: 1, working: 2, paused: 3, done: 4, idle: 5 };
+import { ORDER } from './seats.js';
 
 export const count = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(n < 10_000 ? 1 : 0) + 'k' : String(n));
 const span = (ms) => { const m = Math.floor(ms / 60_000); return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 
 export function createPanel(root, { act, onChoose, onPlace, here, lines, prompt, moveCard, sure, onHistory, fold, onFold, output, changes: listOf, patch }) {
-  let state = null; let chosen = 'hermes'; let hidden = false; let view = 'agent'; let card = null; let plan = null; let whole = ''; const drafts = new Map(); const logs = new Map(); const keys = {};
+  let state = null; let chosen = 'hermes'; let hidden = false; let view = 'agent'; let card = null; let plan = null; let whole = ''; const drafts = new Map(); const logs = new Map(); const reading = new Map(); const keys = {};
   const $ = (id) => root.querySelector('#' + id); const say = (text) => (hidden ? 'Hidden' : text);
   const list = $('list'); const detail = $('detail'); const fresh = $('fresh'); const input = $('say'); const note = $('note');
-  /** Rebuilds a section only when what it shows has changed, so typing and focus survive updates. */
-  const section = (id, data, build) => { const key = JSON.stringify([data, hidden]); if (keys[id] === key) return; keys[id] = key; $(id).replaceChildren(...[build()].flat().filter(Boolean)); };
+  /** Rebuilds a section only when what it shows has changed, so typing survives updates. */
+  function section(id, data, build) {
+    const key = JSON.stringify([data, hidden]); if (keys[id] === key) return; keys[id] = key;
+    const box = $(id); const had = box.contains(document.activeElement) && document.activeElement !== box ? document.activeElement : null;
+    box.replaceChildren(...[build()].flat().filter(Boolean)); if (!had) return;
+    // Whoever uses the keyboard stays where they were: on the same agent or button, or on the one that took its place (Pause becomes Resume).
+    const all = [...box.querySelectorAll('button, a, input')]; const same = all.find((n) => (had.dataset.id ? n.dataset.id === had.dataset.id : n.textContent === had.textContent && n.name === had.name && n.value === had.value));
+    (same ?? (id === 'acts' ? all.find((n) => !n.matches('.stop')) : null))?.focus({ preventScroll: true });
+  }
   const agent = () => (chosen === 'hermes' ? { id: 'hermes', code: 'HERMES', title: 'Takes requests and hands out jobs', repo: '', branch: '', helpers: 0, queued: 0, cached: 0, started: 0, seen: false, ...state.hermes } : state.jobs.find((j) => j.id === chosen));
   const link = () => state.links[chosen === 'hermes' ? 'hermes' : 'opencode'];
 
@@ -27,16 +33,25 @@ export function createPanel(root, { act, onChoose, onPlace, here, lines, prompt,
   async function run(action, after, beside) { if (busy && !beside) return false; if (!beside) { busy = true; root.dataset.busy = ''; } note.hidden = true; try { await act(action); after?.(); return true; } catch (e) { warn(e.message); return false; } finally { if (!beside) { busy = false; delete root.dataset.busy; } } }
   const button = (text, kind, action, off) => el('button', { type: 'button', class: 'act ' + kind, disabled: !!off, onclick: () => (typeof action === 'function' ? action() : run(action)) }, text);
 
-  function choose(id, focus) { drafts.set(chosen, input.value); chosen = id; view = 'agent'; card = plan = null; back = -1; input.value = drafts.get(id) ?? ''; delete keys.ask; note.hidden = true; onChoose(id); void load(id); render(); if (focus) detail.scrollIntoView({ block: 'nearest' }); }
-  async function load(id) { try { logs.set(id, await lines(id)); } catch { /* new lines still arrive on their own */ } if (id === chosen) { showLog(); render(); } }
-  function addLine(id, line) { const l = logs.get(id); if (!l) return; l.push(line); if (l.length > 120) l.shift(); if (id === chosen) log.add(line); }
-  function setLines(id, all) { logs.set(id, all); if (id === chosen) showLog(); }
-  const showLog = () => log.show(logs.get(chosen) ?? [], chosen === 'hermes' ? 'Nothing yet. Ask Hermes for something below.' : 'Nothing yet.');
+  function choose(id, focus) { drafts.set(chosen, input.value); chosen = id; view = 'agent'; card = plan = null; back = -1; input.value = drafts.get(id) ?? ''; delete keys.ask; note.hidden = true; onChoose(id); void load(id); showLog(); render(); if (focus) detail.scrollIntoView({ block: 'nearest' }); }
+  /** Reads what an agent did so far. What it does meanwhile arrives by itself, and is added if the answer does not have it yet. */
+  async function load(id) {
+    const late = []; reading.set(id, late); let got = null; try { got = await lines(id); } catch { /* new lines still arrive on their own */ }
+    if (reading.get(id) !== late) return; reading.delete(id); // asked again, or replaced by something newer
+    const same = (l) => JSON.stringify([l.kind, l.ref, l.text]); const before = JSON.stringify(logs.get(id)); if (got) { const has = new Set(got.map(same)); logs.set(id, [...got, ...late.filter((l) => !has.has(same(l)))]); }
+    if (id === chosen) { if (!before || JSON.stringify(logs.get(id)) !== before) showLog(); render(); }
+  }
+  function addLine(id, line) { reading.get(id)?.push(line); const l = logs.get(id); if (!l) return; l.push(line); if (l.length > 120) l.shift(); if (id === chosen) log.add(line); }
+  function setLines(id, all) { reading.delete(id); logs.set(id, all); if (id === chosen) showLog(); }
+  const showLog = () => log.show(logs.get(chosen) ?? [], reading.has(chosen) ? 'Reading…' : chosen === 'hermes' ? 'Nothing yet. Ask Hermes for something below.' : 'Nothing yet.');
 
   function askBox(a) {
-    const q = a.ask; if (!q) return []; const why = () => input.value.trim(); const head = [el('h3', {}, say(q.title)), ...q.detail.map((d) => el('pre', {}, say(d)))];
+    const q = a.ask; if (!q) return []; const why = () => input.value.trim(); const change = (d) => d.startsWith('@@ '); const app = a.id === 'hermes' ? 'Hermes' : 'OpenCode';
+    const head = [el('h3', {}, say(q.title)), ...q.detail.map((d) => el('pre', { class: change(d) ? 'change' : '' }, !hidden && change(d) ? diff(d) : say(d))), q.until > 0 && el('p', { class: 'hint' }, `${app} waits for an answer until ${new Date(q.until).toLocaleTimeString([], { timeStyle: 'short' })}.`)];
     if (q.kind === 'elsewhere') return [...head, el('div', { class: 'row' }, button('Skip the question', 'stop', { type: 'deny', id: a.id, ask: q.id }))];
-    if (q.kind === 'permission') return [...head, el('div', { class: 'row' }, button('Approve once', 'main', { type: 'approve', id: a.id, ask: q.id }, hidden), button('Deny', 'stop', () => run({ type: 'deny', id: a.id, ask: q.id, why: a.id === 'hermes' ? '' : why() }, () => { input.value = ''; }))),
+    // The next request can turn up in the same spot while you are still clicking, so approving starts to work a moment later.
+    const yes = q.kind === 'permission' && button('Approve once', 'main', { type: 'approve', id: a.id, ask: q.id }, true); if (yes && !hidden && !q.locked) setTimeout(() => { yes.disabled = false; }, 700);
+    if (yes) return [...head, q.locked && !hidden && el('p', { class: 'locked' }, q.locked), el('div', { class: 'row' }, yes, button('Deny', 'stop', () => run({ type: 'deny', id: a.id, ask: q.id, why: a.id === 'hermes' ? '' : why() }, () => { input.value = ''; }))),
       el('p', { class: 'hint' }, hidden ? 'Show details to approve this.' : a.id === 'hermes' ? '' : 'Deny stops the job. To let it carry on another way, write why below, then press Deny.')];
     const form = el('form', { class: 'question', onsubmit: (e) => {
       e.preventDefault(); const answer = {};
@@ -51,7 +66,7 @@ export function createPanel(root, { act, onChoose, onPlace, here, lines, prompt,
   function render() {
     if (!state) return; if (chosen !== 'hermes' && !state.jobs.some((j) => j.id === chosen)) { choose('hermes'); return; }
     const jobs = [...state.jobs].sort((a, z) => ORDER[a.status] - ORDER[z.status] || z.started - a.started); const rows = [{ id: 'hermes', code: 'HERMES', status: state.hermes.status, sub: state.links.hermes === 'off' ? 'Not set up' : state.links.hermes === 'down' ? 'Not connected' : state.hermes.now || 'Ready for a request' }, ...jobs.map((j) => ({ id: j.id, code: j.code, status: j.status, sub: j.title, place: j.place }))];
-    section('list', [rows, chosen, view], () => rows.map((r) => el('button', { type: 'button', class: 'who', 'data-status': r.status, 'aria-pressed': String(view === 'agent' && r.id === chosen), onclick: () => choose(r.id, true) }, el('b', {}, r.code), r.place ? el('small', { role: 'img', lang: 'ja', title: `${PLACES[r.place].name}: ${PLACES[r.place].what}`, 'aria-label': PLACES[r.place].name }, PLACES[r.place].sign) : el('small', {}), el('span', {}, say(r.sub)), el('i', {}, STATUS[r.status]))));
+    section('list', [rows, chosen, view], () => rows.map((r) => el('button', { type: 'button', class: 'who', 'data-id': r.id, 'data-status': r.status, 'aria-pressed': String(view === 'agent' && r.id === chosen), onclick: () => choose(r.id, true) }, el('b', {}, r.code), r.place ? el('small', { role: 'img', lang: 'ja', title: `${PLACES[r.place].name}: ${PLACES[r.place].what}`, 'aria-label': PLACES[r.place].name }, PLACES[r.place].sign) : el('small', {}), el('span', {}, say(r.sub)), el('i', {}, STATUS[r.status]))));
     fresh.hidden = view !== 'new'; detail.hidden = view === 'new'; const way = view === 'new' ? 'Back' : 'New job'; if ($('new').textContent !== way) $('new').textContent = way; if (view === 'new') return renderNew();
     const a = agent(); const up = link() === 'up'; const live = ['working', 'needs', 'paused'].includes(a.status);
     section('head', [a.code, a.status, a.title, a.now, !!a.ask], () => [

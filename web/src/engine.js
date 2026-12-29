@@ -178,7 +178,7 @@ export class Post {
     tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
     this.quad = new THREE.Mesh(tri); this.quad.frustumCulled = false; this.scene.add(this.quad);
-    const rt = (samples = 0, near = false) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, depthBuffer: samples > 0 || near,
+    const rt = (samples = 0, near = false) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, depthBuffer: samples > 0 || near, resolveDepthBuffer: false,
       magFilter: near ? THREE.NearestFilter : THREE.LinearFilter, minFilter: near ? THREE.NearestFilter : THREE.LinearFilter });
     this.main = rt(4); this.refl = rt(0, true); this.a = rt(); this.b = rt(); this.c = rt(); this.d = rt();
     U.uRefl.value = this.refl.texture;
@@ -200,7 +200,9 @@ export class Post {
         o=vec4(pow(clamp(c,0.,1.),vec3(1./2.2)),1.); }`,
       { t: { value: null }, b1: { value: null }, b2: { value: null }, uR: U.uRes, uBloom: { value: 1 }, uGlitch: { value: 0 }, uSat: { value: 1 }, uT: { value: 0 }, uHaze: { value: new THREE.Vector3(0.5, 0.2, 0.9) } });
   }
-  size(w, h) {
+  /** Smooth edges are the most expensive part of the picture, so there are fewer samples where they add little. */
+  size(w, h, samples) {
+    if (this.main.samples !== samples) { this.main.dispose(); this.main.samples = samples; }
     U.uRes.value.set(w, h); this.main.setSize(w, h);
     const s = (t, k) => t.setSize(Math.max(2, Math.round(w / k)), Math.max(2, Math.round(h / k)));
     s(this.refl, 4); s(this.a, 4); s(this.b, 4); s(this.c, 9); s(this.d, 9);

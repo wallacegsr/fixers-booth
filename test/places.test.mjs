@@ -4,20 +4,21 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { thinking } from '../server/places.ts';
+import { fits, thinking } from '../server/places.ts';
 import { startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
 const all = { action: '*', resource: '*', effect: 'allow' }; const shell = (resource, effect) => ({ action: 'shell', resource, effect });
 /** What the rules say about a command: the last one that fits counts, as in OpenCode. */
-const asks = (own, command) => thinking(own).findLast((r) => r.action === 'shell' && new RegExp(`^${r.resource.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replace(/ \.\*$/, '( .*)?')}$`, 's').test(command))?.effect;
+const asks = (own, command) => thinking(own).findLast((r) => r.action === 'shell' && fits(r.resource, command))?.effect;
 
 test('thinking: looking is free, anything else asks', () => {
-  for (const c of ['ls', 'git log --oneline -5', 'rg total src', 'cat README.md', 'find . -name x']) assert.equal(asks([all], c), 'allow', c);
-  for (const c of ['npm test', 'rm -r x', 'git push', 'git checkout x', 'ls > x', 'cat <<X', 'cat $(touch x)', 'cat `touch x`', 'git diff --output=x', 'find . -delete', 'find . -exec rm {} +', 'rg --pre sh x', 'X=1 git diff']) assert.equal(asks([all], c), 'ask', c);
+  for (const c of ['ls', 'git log --oneline -5', 'git log --oneline -20', 'git diff', 'git status --short', 'grep -rn "a b" src', 'cat README.md']) assert.equal(asks([all], c), 'allow', c);
+  for (const c of ['npm test', 'rm -r x', 'git push', 'git checkout x', 'ls > x', 'cat <<X', 'cat $(touch x)', 'cat `touch x`', 'git diff --output=x', 'find . -delete', 'find . -exec rm {} +', 'rg --pre sh x', 'X=1 git diff', 'find README.md -e\\xec touch x \\;', 'find x "-ex""ec" touch x \\;', 'git diff --no-index --o\\utput=x /dev/null README.md', 'git log --oneline --out"put"=x', 'echo $OPENCODE_PASSWORD', 'cat /proc/self/environ', 'jq -n env', 'ls <(touch x)']) assert.equal(asks([all], c), 'ask', c);
   assert.deepEqual(thinking([all]).at(-1), { action: 'edit', resource: '*', effect: 'deny' });
 });
 test('thinking: never looser than your own rules', () => {
+  const strict = [all, shell('rm *', 'deny'), shell('git *', 'allow'), shell('cat docs*', 'allow')]; for (const c of ['rm x', 'rm -rf x > y', 'rm $HOME/x', 'rm `ls`']) assert.equal(asks(strict, c), 'deny', c); assert.equal(asks(strict, 'git status > x'), 'ask'); assert.equal(asks(strict, 'cat docs/a > x'), 'ask');
   assert.equal(asks([], 'ls'), 'ask', 'nothing known, so everything asks'); assert.equal(asks([{ ...all, effect: 'ask' }], 'ls'), 'ask'); assert.equal(asks([all, shell('*', 'deny')], 'ls'), 'deny'); assert.equal(asks([all, shell('cat *', 'deny')], 'cat x'), 'deny'); assert.equal(asks([all, shell('git *', 'ask')], 'git log'), 'ask');
   const picky = [{ ...all, effect: 'ask' }, shell('git *', 'allow'), shell('ls', 'allow'), shell('npm *', 'allow')]; assert.equal(asks(picky, 'git log -1'), 'allow'); assert.equal(asks(picky, 'git push'), 'ask'); assert.equal(asks(picky, 'ls'), 'allow'); assert.equal(asks(picky, 'ls -la'), 'ask', 'only the bare command was allowed'); assert.equal(asks(picky, 'npm test'), 'ask'); assert.equal(asks(picky, 'cat x'), 'ask');
   assert.equal(asks([shell('*', 'deny'), all], 'ls'), 'allow', 'a later general rule replaces the earlier ones');

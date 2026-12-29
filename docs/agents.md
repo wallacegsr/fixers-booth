@@ -21,8 +21,11 @@ work in its own apps.
 - **Pause, resume and stop** one job or all of them. Pause takes effect before the next
   model call or tool call. A command that is already running finishes first.
 - **Add instructions** at a job's next step, or for when it finishes.
-- **Approve a command once, deny it, or deny it with a reason** so the job carries on
-  another way. There is no "always allow".
+- **Approve something once, deny it, or deny it with a reason** so the job carries on
+  another way. You see the whole command, or the lines that would change in a file. There
+  is no "always allow".
+- **Answer questions** from both agents. Hermes doesn't wait for long, so its questions say
+  until when.
 - **Hide details** hides all titles, text and commands when someone is looking over your
   shoulder.
 - **Open in OpenCode** and **Open in Hermes**, a link on each job, take you to their own

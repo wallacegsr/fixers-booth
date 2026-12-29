@@ -4,6 +4,7 @@ import { Builder, G, ICON, ink, rng } from './kit.js';
 import { Panel, hologram, materials, rain, shaft, steam } from './engine.js';
 import { STATUS_COLOR, STATUS_ICON } from './cast.js';
 import { AMB, BLU, CY, MAG, P, PALETTE, TOP, VIO, YEL, floorCable, slab } from './props.js';
+import { URGENT } from './seats.js';
 import { VIEW } from './views.js';
 
 const SEATS = [['bar', -1.8], ['booth', -1.15], ['bar', -3.6], ['booth', -2.5], ['bar', -5.4]]; // counter stools and net booths, taking turns
@@ -129,7 +130,7 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
     /** The roof screen counts every job by status, with the most urgent status on the left. */
     board: { panel: board, draw(c, w, h, rows, mood, jobs) {
       const shown = STATUS_COLOR[mood] ? mood : 'idle'; const col = STATUS_COLOR[shown]; c.fillStyle = '#070b16'; c.fillRect(0, 0, w, h); ink.frame(c, w, h, col); c.fillStyle = col; c.fillRect(34, 5, 1, h - 10); ink.bits(c, STATUS_ICON[shown], 6, 14, 3, col);
-      const some = ['needs', 'error', 'working', 'paused', 'done', 'idle'].map((k) => [k, jobs.filter((j) => j.status === k).length]).filter(([, n]) => n); if (!some.length) { ink.text(c, '休憩中', 63, 26, 14, '#7d8cff', 800); return; } // on a break
+      const some = URGENT.map((k) => [k, jobs.filter((j) => j.status === k).length]).filter(([, n]) => n); if (!some.length) { ink.text(c, '休憩中', 63, 26, 14, '#7d8cff', 800); return; } // on a break
       const wide = some.length < 4; c.font = `800 ${wide ? 14 : 11}px ui-monospace, Menlo, Consolas, monospace`; c.textAlign = 'left'; c.textBaseline = 'middle'; const y0 = [20, 12, 4][Math.min(3, some.length) - 1];
       some.forEach(([k, n], i) => { const x = wide ? 46 : 38 + Math.floor(i / 3) * 27; const y = y0 + (i % 3) * 16; ink.bits(c, STATUS_ICON[k], x, y + 1, 1, STATUS_COLOR[k]); c.fillStyle = '#e4f4ff'; c.fillText(String(n), x + (wide ? 13 : 10), y + 6); });
     } },

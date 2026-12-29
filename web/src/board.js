@@ -67,5 +67,5 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
   root.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false }); root.addEventListener('contextmenu', (e) => { if (drag || press?.touch) e.preventDefault(); }); root.addEventListener('dragstart', (e) => e.preventDefault());
   setInterval(render, 30_000);
 
-  return { update(data, next) { if (data) { cards = data.cards; off.hidden = data.saved; } state = next; render(); }, open(on) { root.hidden = !on; if (on) { shown = ''; render(); } else drop(false); }, hide(on) { hidden = on; render(); }, move, find: (id) => cards.find((c) => c.id === id) };
+  return { update(data, next) { if (data) { cards = data.cards; off.hidden = data.saved; } state = next; render(); }, open(on) { root.hidden = !on; if (on) { shown = ''; render(); } else drop(false); }, hide(on) { hidden = on; render(); }, move };
 }

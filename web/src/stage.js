@@ -5,6 +5,7 @@ import { Post, U } from './engine.js';
 import { STATUS_COLOR } from './cast.js';
 import { createPlace } from './place.js';
 import { el as make } from './dom.js';
+import { URGENT } from './seats.js';
 import { PLACES as ABOUT } from './places.js';
 import { alley } from './alley.js';
 import { room } from './room.js';
@@ -22,7 +23,7 @@ const MOODS = {
 };
 
 const DARK = [0.012, 0.014, 0.04];
-const URGENT = ['needs', 'error', 'working', 'paused', 'done', 'idle'];
+const MOST_PIXELS = 5_000_000; // in very large windows the picture gets a little softer instead of ever more expensive
 
 export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLite }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
@@ -30,11 +31,15 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
   const calm = matchMedia('(prefers-reduced-motion: reduce)'); const post = new Post(renderer); const scene = new THREE.Scene(); const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 120);
   const built = {}; let place = null; let view = null; let where = ''; let shown = null;
   let mood = 'idle'; let level = 0; let lite = false; let chosen = null; let over = null; let leaving = 0; let time = 0; let speed = 1; let awake = 0; let last = 0; let size = [1, 1]; const cur = {}; const tags = new Map();
-  const cam = {}; const lamps = Object.keys(ABOUT).map((id) => ({ id, status: '', c: [0, 0, 0] })); const wake = (ms = 900) => { awake = Math.max(awake, performance.now() + ms); };
+  const cam = {}; const lamps = Object.keys(ABOUT).map((id) => ({ id, status: '', c: [0, 0, 0] }));
+  // Frames are only asked for when there is something to draw: not behind the board, not once a paused picture stands still, and not all the time when little moves.
+  let timer = 0; let planned = false; let rested = false; let seen = 0;
+  const plan = (ms = 0) => { if (planned) return; planned = true; if (ms > 40) timer = setTimeout(() => { timer = 0; requestAnimationFrame(loop); }, ms - 20); else requestAnimationFrame(loop); };
+  const wake = (ms = 900) => { awake = Math.max(awake, performance.now() + ms); if (timer) { clearTimeout(timer); timer = 0; planned = false; } plan(); };
 
   function layout() {
-    const { clientWidth: w, clientHeight: h } = canvas.parentElement; if (!w || !h) return; const dpr = Math.min(devicePixelRatio || 1, lite ? 1 : 1.75); size = [w, h];
-    renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); post.size(Math.round(w * dpr), Math.round(h * dpr)); wake();
+    const { clientWidth: w, clientHeight: h } = canvas.parentElement; if (!w || !h) return; seen = devicePixelRatio; const dpr = Math.min(seen || 1, lite ? 1 : 1.75, Math.sqrt(MOST_PIXELS / (w * h))); size = [w, h];
+    renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); post.size(Math.round(w * dpr), Math.round(h * dpr), lite ? 0 : seen >= 1.5 ? 2 : 4); wake();
   }
   function frame() {
     const [w, h] = size; const top = Math.min(64, h * 0.12); const bottom = Math.min(56, h * 0.1); // room for the bars over the picture
@@ -64,17 +69,18 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
     }
     const way = place.doors.find((q) => q.id === over); if (sign.hidden === !!way) sign.hidden = !way; if (way) { const [status, now] = news(way.to) ?? []; const key = `${way.label} ${status} ${now}`; if (sign.dataset.key !== key) { sign.dataset.key = key; const p = ABOUT[way.to]; sign.replaceChildren(way.label, make('small', {}, `${p.what}: ${p.hint[0].toLowerCase()}${p.hint.slice(1)}`), now ? make('i', { 'data-status': status }, now) : ''); } v.set(...way.at).project(camera); const half = sign.offsetWidth / 2 + 8; sign.style.transform = `translate(${Math.max(half, Math.min(size[0] - half, (v.x * 0.5 + 0.5) * size[0])).toFixed(1)}px, ${((0.5 - v.y * 0.5) * size[1]).toFixed(1)}px) translate(-50%, -50%)`; }
   }
-  let news = () => null; let names = new Map(); const perf = { n: 0, since: performance.now(), slow: 0, chosen: false };
+  let news = () => null; let stood = ''; let names = new Map(); const perf = { n: 0, since: performance.now(), slow: 0, chosen: false };
   function loop(now) {
-    requestAnimationFrame(loop); if (document.hidden || canvas.closest('[hidden]')) { last = now; perf.n = 0; perf.since = now; return; }
-    const frozen = mood === 'paused' && speed === 0 && now > awake; const fps = now < awake ? Math.max(30, MOODS[mood].fps) : MOODS[mood].fps;
-    if (frozen) last = now; else if (now - last >= 1000 / fps - 3) {
+    planned = false; if (rested || now - last > 3000) { rested = false; last = now; perf.n = 0; perf.since = now; }
+    if (canvas.closest('[hidden]') || (mood === 'paused' && speed === 0 && now > awake)) { rested = true; return; } if (devicePixelRatio !== seen) layout(); // it moved to another screen, or the page was zoomed
+    const fps = now < awake ? Math.max(30, MOODS[mood].fps) : MOODS[mood].fps; const due = now - last >= 1000 / fps - 3; plan(1000 / fps - (due ? 0 : now - last));
+    if (due) {
       const dt = Math.min(0.1, (now - last) / 1000); last = now; speed += ((mood === 'paused' ? 0 : 1) - speed) * (1 - Math.exp(-dt * 4)); if (speed < 0.004) speed = 0; const step = dt * speed * (calm.matches ? 0.35 : 1); time += step; U.uTime.value = time;
       const ease = 1 - Math.exp(-dt * 10); cam.yaw += (cam.tYaw - cam.yaw) * ease; cam.pitch += (cam.tPitch - cam.pitch) * ease; cam.zoom += (cam.tZoom - cam.zoom) * ease; const aim = cam.aim ?? view.focus; cam.at = cam.at && cam.zoom > 1.05 ? cam.at.map((v0, i) => v0 + (aim[i] - v0) * ease) : aim;
       frame(); light(dt); place.tick(time, dt, camera.quaternion, calm.matches); label(); renderer.info.reset(); post.render(scene, camera, place.root, lite); perf.n++;
     }
     if (now - perf.since > 1000) { // a weak or missing GPU gets the light version without being asked
-      perf.slow = !frozen && perf.n > 1 && (perf.n * 1000) / (now - perf.since) < fps * 0.6 ? perf.slow + 1 : 0; perf.n = 0; perf.since = now; if (perf.slow >= 4 && !lite && !perf.chosen) { api.setLite(true); onLite(true); }
+      perf.slow = perf.n > 1 && (perf.n * 1000) / (now - perf.since) < fps * 0.6 ? perf.slow + 1 : 0; perf.n = 0; perf.since = now; if (perf.slow >= 4 && !lite && !perf.chosen) { api.setLite(true); onLite(true); }
     }
   }
 
@@ -90,6 +96,7 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.tZoom *= Math.exp(-e.deltaY * 0.0014); clamp(); }, { passive: false });
   canvas.addEventListener('keydown', (e) => { const m = { ArrowLeft: () => { cam.tYaw -= 8; }, ArrowRight: () => { cam.tYaw += 8; }, ArrowUp: () => { cam.tPitch += 5; }, ArrowDown: () => { cam.tPitch -= 5; }, '+': () => { cam.tZoom *= 1.2; }, '=': () => { cam.tZoom *= 1.2; }, '-': () => { cam.tZoom /= 1.2; } }[e.key]; if (m) { e.preventDefault(); m(); clamp(); } });
   new ResizeObserver(layout).observe(canvas.parentElement); calm.addEventListener('change', () => wake());
+  canvas.addEventListener('webglcontextrestored', () => { renderer.setClearColor(0x000000, 0); wake(); }); // three.js forgets this one, and the haze behind the scene would stay black
 
   /** Looks at someone from close by. */
   function visit(id) { const at = place.spot(id); if (!at) return; cam.aim = at; cam.tZoom = 2; if (calm.matches) { cam.zoom = 2; cam.at = at; } wake(900); }
@@ -100,12 +107,13 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
   const api = {
     /** Goes to a place, through the door when there is one, and up to someone there if you say who. Returns the place's name. */
     go(name, who = '') {
-      const next = Object.hasOwn(PLACES, name ?? '') ? name : 'street'; clearTimeout(leaving); if (who && next === where) { visit(who); return next; } const way = place?.doors.find((q) => q.to === next);
+      const next = Object.hasOwn(PLACES, name ?? '') ? name : 'street'; clearTimeout(leaving); wake(); if (who && next === where) { visit(who); return next; } const way = place?.doors.find((q) => q.to === next);
       if (way && !calm.matches) { cam.aim = way.at; cam.tZoom = 3.4; wake(900); leaving = setTimeout(() => arrive(next, who), 380); } else arrive(next, who); return next;
     },
     /** "look" says for a place which jobs are in it, and its mood. "tell" gives its most urgent status, with words, or null when there is nothing to tell. "mixed" is true when every place shows all jobs. */
-    update(state, look, nextLevel, tell, mixed) { shown = [state, look, nextLevel, tell, mixed]; news = tell; for (const l of lamps) l.status = tell(l.id)?.[0] ?? ''; const here = look(where); mood = here.mood; level = nextLevel; names = new Map(state.jobs.map((j) => [j.id, j.code])); place.setMood(mood); place.setHermes(state.hermes.status); place.setJobs(here.jobs, state.jobs, mixed ? null : Object.fromEntries(lamps.map((l) => [l.id, l.status]))); wake(1500); },
+    update(state, look, nextLevel, tell, mixed) { shown = [state, look, nextLevel, tell, mixed]; news = tell; for (const l of lamps) l.status = tell(l.id)?.[0] ?? ''; const here = look(where); mood = here.mood; level = nextLevel; names = new Map(state.jobs.map((j) => [j.id, j.code])); place.setMood(mood); place.setHermes(state.hermes.status); place.setJobs(here.jobs, state.jobs, mixed ? null : Object.fromEntries(lamps.map((l) => [l.id, l.status])));
+      const now = JSON.stringify([where, mood, state.hermes.status, here.jobs.map((j) => [j.id, j.status, j.helpers]), lamps.map((l) => l.status)]); if (now !== stood) { stood = now; wake(1500); } }, // most news changes nothing here, so it gets no extra frames
     choose(id) { chosen = id; place.choose(id); wake(300); }, setLite(on, byHand = false) { lite = on; perf.chosen ||= byHand; layout(); }, stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, mood, speed, lite, where, zoom: cam.tZoom, near: place.people().filter((p) => cam.aim && place.spot(p.id)?.join() === cam.aim.join()).map((p) => p.id)[0] ?? '', windows: place.windows() }),
   };
-  api.go(start); layout(); requestAnimationFrame((n) => { last = n; loop(n); }); return api;
+  api.go(start); layout(); return api;
 }

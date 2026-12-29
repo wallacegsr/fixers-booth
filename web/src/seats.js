@@ -1,5 +1,6 @@
 // Who gets which seat and which window. No drawing here.
-export const ORDER = { needs: 0, error: 1, working: 2, paused: 3, done: 4, idle: 5 };
+/** What matters most comes first. */
+export const URGENT = ['needs', 'error', 'working', 'paused', 'done', 'idle']; export const ORDER = Object.fromEntries(URGENT.map((s, i) => [s, i]));
 const urgent = (a, z) => ORDER[a.status] - ORDER[z.status];
 
 /** The first few of a list. The chosen job is always among them, if it is in the list at all. */

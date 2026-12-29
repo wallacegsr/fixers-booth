@@ -20,20 +20,42 @@ Please report security problems [privately](../SECURITY.md).
   who keep guessing can't lock you out. It is recognised by a cookie that opens nothing by
   itself and stops working when you change the password. Behind a reverse proxy, the address
   comes from the `X-Forwarded-For` header the proxy adds.
+- The sign-in cookie opens nothing by itself. Browsers send cookies to every port of a
+  host, so a web server that an agent starts on the same machine could get to see it. The
+  page also sends a key that browsers keep apart for each port.
 - The links to OpenCode and Hermes carry no password. Those pages have a sign-in of their
   own, so check that it is on before you make them reachable.
 
 ## What agents may do
 
 - There is no "always allow". Every approval counts once.
+- You see all of what you approve: the whole command, or the lines that change in a file.
+  Characters you could not see are spelled out, and what follows words like `token=` is
+  not masked here, because that could hide a command. What is too long to show can only be
+  denied.
 - At The Steep End, OpenCode takes the editing tools away from the job and its helpers,
-  also if your own settings allow everything. Commands that can write or start something
-  else need your approval, and what your settings refuse stays refused. This guards against
-  mistakes, not against an agent that is set on getting around it. Tools from MCP servers
-  and plugins follow your own OpenCode rules.
+  also if your own settings allow everything. A short list of commands that only look is
+  free. Everything else needs your approval, also `find`, `rg` and most forms of `git log`
+  and `git diff`, because the right option makes those write files or start programs. What
+  your settings refuse stays refused. Tools from MCP servers and plugins follow your own
+  OpenCode rules.
 - Git commands are fixed. What you type goes along as separate text that is never run as a
   command. Addresses with a password or token in them are refused, because Git would save
   them readable in the project.
+- Looking at a project starts nothing that its own Git settings name, and a push only goes
+  to the address you were shown. Committing, switching and getting updates do use the
+  project's hooks and filters, as Git does anywhere.
+- An agent that may edit files but has to ask before it runs a command can put a command
+  in the `.git` folder, where Git runs it later. To prevent that, add this at the end of
+  `permissions` in your OpenCode settings:
+
+  ```json
+  { "action": "edit", "resource": "*.git/*", "effect": "deny" }
+  ```
+
+- Whoever can run commands in the OpenCode container can also read `OPENCODE_PASSWORD`
+  there, and answer their own questions with it. Rules that ask help with an agent that
+  means well. To contain one that doesn't, limit what the container itself can reach.
 - A Git or Claude sign-in in the OpenCode container can be used by the agents that run
   there. Give a token [only the repositories you need](install.md#let-git-sign-in).
 

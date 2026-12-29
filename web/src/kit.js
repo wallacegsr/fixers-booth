@@ -22,7 +22,7 @@ export const lin = (hex) => {
 // Brightness channels the page can change per frame without touching geometry.
 export const G = {
   ON: 0, SIGN: 1, SIGN2: 2, WARM: 3, WIN: 4, TANK: 10, ALERT: 18, BLINK: 19,
-  SCREEN: 20, LANTERN: 21, TRAIN: 22, STATUS: 24, TOWN: 25, COUNT: 26,
+  SCREEN: 20, LANTERN: 21, STATUS: 24, TOWN: 25, COUNT: 26,
   DESK: 40, // 40 and up take a whole colour instead of a brightness: one per desk,
   PLACE: 45, // and then one per place, in the order of PLACES
 };
@@ -413,6 +413,4 @@ export const ICON = {
   check: ['........', '.......#', '......##', '#....##.', '##..##..', '.####...', '..##....', '........'],
   code: ['........', '..#...#.', '.#..#..#', '#...#...', '#..#....', '.#.#...#', '..#...#.', '........'],
   rest: ['####....', '..#.....', '.#......', '####.###', '.......#', '......#.', '.....###', '........'],
-  skull: ['.######.', '########', '#..##..#', '#..##..#', '########', '.######.', '.#.##.#.', '.#.##.#.'],
-  bolt: ['....##..', '...##...', '..##....', '.######.', '....##..', '...##...', '..##....', '.##.....'],
 };

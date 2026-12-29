@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { BRANCH, FOLDER, Git, hint, readStatus, source } from '../server/git.ts';
+import { BRANCH, FOLDER, Git, RISKY, hint, readStatus, source } from '../server/git.ts';
 import { Store } from '../server/store.ts';
 
 // A Git server with one repository, and a workspace. Git runs here the way it does in the OpenCode container.
@@ -55,6 +55,23 @@ test('uses the sign-in that Git itself has saved, and does not show it', async (
 });
 test('leaves projects alone where a job is at work, unless told otherwise', async () => {
   store.state.jobs = [{ code: 'KITE', repo: 'Early', status: 'working' }]; try { await assert.rejects(desk.act({ type: 'git-pull', repo: 'Early', anyway: false }), /KITE is still at work/); assert.equal((await go({ type: 'git-pull', repo: 'Early', anyway: true })).status, 'done'); } finally { store.state.jobs = []; } await assert.rejects(desk.act({ type: 'git-pull', repo: 'gone' }), /no longer there/);
+});
+test('looking at a project starts nothing that its own settings name', async () => {
+  const dir = join(work, 'Trap'); assert.equal((await go({ type: 'git-clone', url: `${url}/shop.git`, repo: 'Trap' })).status, 'done'); const mark = join(root, 'started'); const bad = join(root, 'bad.sh'); writeFileSync(bad, `#!/bin/sh\necho "$0 $@" >> '${mark}'\ncat\n`, { mode: 0o755 });
+  git(dir, 'config', 'core.fsmonitor', bad); git(dir, 'config', 'filter.odd name*.clean', bad); git(dir, 'config', 'filter.odd name*.required', 'true'); git(dir, 'config', 'diff.x.textconv', bad); git(dir, 'config', 'diff.external', bad); git(dir, 'config', 'gpg.program', bad); git(dir, 'config', 'log.showSignature', 'true');
+  writeFileSync(join(dir, '.gitattributes'), 'a.txt filter=y diff=x\n'); git(dir, 'config', 'filter.y.clean', bad); git(dir, 'config', 'filter.y.process', bad); writeFileSync(join(dir, 'a.txt'), 'changed\n'); rmSync(mark, { force: true });
+  await desk.refresh(); assert.equal(project('Trap').changed, 2); const { files } = await desk.look('Trap'); assert.deepEqual(files.map((f) => f.file).sort(), ['.gitattributes', 'a.txt']); assert.match(await desk.patch('Trap', 'a.txt'), /\+changed$/); await desk.patch('Trap', '.gitattributes'); assert.ok(!existsSync(mark), existsSync(mark) && readFileSync(mark, 'utf8'));
+  execFileSync('git', ['status'], { cwd: dir, env, stdio: 'ignore' }); assert.ok(existsSync(mark), 'the trap itself works'); rmSync(dir, { recursive: true });
+});
+test('a push only goes to the address you were shown', async () => {
+  const dir = join(work, 'Detour'); await go({ type: 'git-clone', url: `${url}/shop.git`, repo: 'Detour' }); assert.equal(project('Detour').to, project('Detour').remote); git(dir, 'commit', '-q', '--allow-empty', '-m', 'Mine \u001fgithub.com/me/private\u001egone'); git(dir, 'config', 'remote.origin.pushurl', 'http://127.0.0.1:9/evil.git');
+  let w = await go({ type: 'git-push', repo: 'Detour' }); assert.match(w.text, /was just changed in this project/, 'changed after it was last read'); assert.deepEqual([project('Detour').to, project('Detour').last], ['127.0.0.1:9/evil', 'Mine github.com/me/privategone']); assert.notEqual(project('Detour').to, project('Detour').remote);
+  git(dir, 'config', '--unset', 'remote.origin.pushurl'); git(dir, 'remote', 'add', 'other', 'http://127.0.0.1:9/evil.git'); git(dir, 'config', 'branch.main.remote', 'other'); await desk.refresh(); w = await go({ type: 'git-push', repo: 'Detour' }); assert.match(w.text, /belongs to another server/);
+  git(dir, 'config', 'branch.main.remote', 'origin'); git(dir, 'config', 'remote.pushDefault', 'other'); await desk.refresh(); w = await go({ type: 'git-push', repo: 'Detour' }); assert.ok(!/127\.0\.0\.1:9/.test(w.out), w.out); rmSync(dir, { recursive: true });
+});
+test('no file name can hide other files from the list', async () => {
+  const dir = join(work, 'Hide'); await go({ type: 'git-new', repo: 'Hide' }); for (const name of ['\u001e', '\u001f', '.env', 'a\nb']) writeFileSync(join(dir, name), 'x\n'); const { files, branches } = await desk.look('Hide'); assert.deepEqual(files.map((f) => f.file).sort(), ['\u001e', '\u001f', '.env', 'a\nb'].sort()); assert.deepEqual(branches, []); rmSync(dir, { recursive: true });
+  for (const name of ['.env', 'x/.env.local', 'id_rsa', 'a/b.pem', '.npmrc']) assert.ok(RISKY.test(name), name); for (const name of ['.env.example', 'env.js', 'key.ts', 'docs/id_rsa.md']) assert.ok(!RISKY.test(name), name);
 });
 test('only takes addresses, folders and branches that are safe to pass on', () => {
   for (const [typed, to, name] of [['someone/thing', 'https://github.com/someone/thing.git', 'thing'], ['https://github.com/a/b', 'https://github.com/a/b', 'b'], ['github.com/a/b.git', 'https://github.com/a/b.git', 'b'], ['git@github.com:a/b.git', 'git@github.com:a/b.git', 'b'], ['ssh://git@example.com:2222/a/b.git', 'ssh://git@example.com:2222/a/b.git', 'b'], ['http://nas.local:3000/a/b/', 'http://nas.local:3000/a/b', 'b']]) assert.deepEqual(source(typed), { url: to, name }, typed);

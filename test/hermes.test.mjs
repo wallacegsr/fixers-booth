@@ -53,3 +53,28 @@ test('shows earlier conversations of its own and goes on in one', async () => {
   await say('wait here'); await me('working'); assert.equal((await booth.post('/api/act', { type: 'continue', id: 'hermes', talk: 'booth-long' })).status, 409, 'not in the middle of a reply'); assert.equal((await get('/api/talk?id=booth-long'))[0], 200, 'reading is fine'); await booth.act({ type: 'stop', id: 'hermes' }); await me('idle');
   const before = sent().length; await booth.act({ type: 'continue', id: 'hermes', talk: 'booth-long' }); assert.equal(sent().length, before, 'nothing is sent yet'); const lines = await booth.lines('hermes'); assert.equal(lines[0].text, 'What is in the folder?'); assert.match(lines.at(-1).text, /You are back/); assert.equal((await get('/api/talks'))[1].talks.find((t) => t.current).id, 'booth-long'); await say('go on'); await until(async () => (await last()) === 'All done.', 'the answer'); assert.equal(sent().at(-1), 'booth-long');
 });
+
+// ---- what it asks, in the way the current Hermes does
+const reply = async (body) => { const r = await booth.post('/api/act', { id: 'hermes', ...body }); return [r.status, (await r.json()).error ?? '']; };
+const answers = (what) => hermes.calls.filter((c) => c.path.endsWith('/' + what)).at(-1).body;
+test('two approvals at once: each answer goes to the command that was shown', async () => {
+  await say('two at once'); let h = await me('needs'); assert.deepEqual([h.ask.id, h.ask.detail], ['appr_a', ['ls -la']]); await until(async () => (await booth.lines('hermes')).some((l) => l.ref === 'call_beside'), 'the step beside it');
+  assert.equal(booth.state.hermes.status, 'needs', 'work that goes on beside it does not hide the question'); assert.equal((await reply({ type: 'approve', ask: 'appr_a' }))[0], 200); assert.deepEqual(answers('approval'), { request_id: 'appr_a', execution_generation: 7, choice: 'once' });
+  h = await until(() => booth.state.hermes.ask?.id === 'appr_b' && booth.state.hermes, 'the second one'); assert.deepEqual([h.status, h.ask.detail], ['needs', ['rm -rf /srv']]); await reply({ type: 'deny', ask: 'appr_b' }); await until(async () => (await last()) === 'Heard appr_a=once and appr_b=deny.', 'the end'); await me('idle');
+});
+test('only what can be read in full can be approved', async () => {
+  for (const [text, id, why] of [['too long', 'appr_long', /too long to show here in full/], ['pick jobs', 'appr_jobs', /only works in Hermes itself/]]) {
+    await say(text); const h = await me('needs'); assert.match(h.ask.locked, why); const [status, error] = await reply({ type: 'approve', ask: id }); assert.equal(status, 409); assert.match(error, why);
+    await reply({ type: 'deny', ask: id }); await until(async () => (await last()) === `Heard ${id}=deny.`, 'the end'); await me('idle');
+  }
+});
+test('questions can be answered or skipped', async () => {
+  await say('a question'); let h = await me('needs'); assert.deepEqual([h.ask.kind, h.ask.title, h.ask.fields[0].type, h.ask.fields[0].options.map((o) => o.value)], ['question', 'Which colour?', 'one', ['Red', 'Blue']]); assert.ok(h.ask.until > Date.now() && h.ask.until < Date.now() + 95_000);
+  assert.equal((await reply({ type: 'approve', ask: 'clar_1' }))[0], 409); assert.equal((await reply({ type: 'reply', ask: 'clar_1', answer: {} }))[0], 409); await reply({ type: 'reply', ask: 'clar_1', answer: { answer: 'Blue' } }); assert.deepEqual(answers('clarify'), { request_id: 'clar_1', execution_generation: 7, answer: 'Blue' }); await until(async () => (await last()) === 'Heard clar_1=Blue.', 'the end'); await me('idle');
+  await say('a question with several'); h = await me('needs'); assert.equal(h.ask.fields[0].type, 'many'); await reply({ type: 'reply', ask: 'clar_1', answer: { answer: ['Red', 'Blue'] } }); assert.equal(answers('clarify').answer, '["Red","Blue"]'); await until(async () => /Heard clar_1=\[/.test(await last()), 'the end'); await me('idle');
+  await say('an open question'); h = await me('needs'); assert.equal(h.ask.fields[0].type, 'text'); await reply({ type: 'deny', ask: 'clar_1' }); assert.equal(answers('clarify').answer, ''); await until(async () => (await last()) === 'Heard clar_1=.', 'the end'); await me('idle');
+});
+test('a question that was answered elsewhere or ran out goes away', async () => {
+  await say('a question'); await me('needs'); hermes.expire('clar_1'); await me('working'); await booth.act({ type: 'stop', id: 'hermes' }); await me('idle');
+  await say('a question'); await me('needs'); hermes.expire('clar_1', true); const [status, error] = await reply({ type: 'reply', ask: 'clar_1', answer: { answer: 'Red' } }); assert.equal(status, 409); assert.match(error, /no longer waits/); await me('working'); await booth.act({ type: 'stop', id: 'hermes' }); await me('idle');
+});

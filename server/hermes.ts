@@ -2,10 +2,14 @@
 // of its own; chats from other apps belong to those apps and are not shown here.
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.ts';
-import { sse } from './sse.ts';
-import { LONG, Refused, clean, printed, type Action, type Backend, type CardStatus, type Line, type Store, type Talk, type TalkText } from './store.ts';
+import { sse, whole } from './sse.ts';
+import { LONG, MOST_ASKED, Refused, clean, exact, printed, type Action, type Ask, type Backend, type Field, type CardStatus, type Line, type Store, type Talk, type TalkText } from './store.ts';
 
-interface Run { run_id: string; status: string; output?: string; error?: unknown; usage?: { total_tokens?: number }; pending_controls?: { prompt_id?: string; request_id?: string; execution_generation?: number }[]; delivery?: string; admission_id?: string; execution_generation?: number }
+/** Something Hermes waits for: your approval, or an answer to a question. */
+interface Control { kind?: string; prompt_id?: string; request_id?: string; execution_generation?: number; command?: string; description?: string; why?: string; runs_on?: string; file_diff?: { path?: string; diff?: string; partial?: boolean };
+  jobs?: { name?: string; summary?: string }[]; question?: string; choices?: string[] | null; multi_select?: boolean; deadline_at?: number; preview?: string; tool?: string }
+interface Waiting { run: string; generation: number | undefined; known: boolean; ask: Ask }
+interface Run { run_id: string; status: string; output?: string; error?: unknown; usage?: { total_tokens?: number }; pending_controls?: Control[]; approval?: Control; delivery?: string; admission_id?: string; execution_generation?: number }
 // Hermes makes its own key on its first start and prefers it to the one in its environment.
 const KEY = "Hermes did not accept HERMES_KEY. If API_SERVER_KEY has the same value in the Hermes service, Hermes is using an older key of its own: remove the API_SERVER_KEY line from /opt/data/.env in the Hermes container, then restart Hermes.";
 const ENDED = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
@@ -43,7 +47,7 @@ function unwrap(content: unknown): string {
 
 export class HermesLink implements Backend {
   #config: Config; #store: Store; #abort = new AbortController(); #timer: NodeJS.Timeout | null = null;
-  #said = ''; #session = ''; #runs = new Set<string>(); #generation = new Map<string, number>(); #asking = ''; #stopped = new Set<string>(); #earlier = new Map<string, string>();
+  #said = ''; #session = ''; #runs = new Set<string>(); #asks = new Map<string, Waiting>(); #stopped = new Set<string>(); #earlier = new Map<string, string>();
   /** Steps that can be opened: the conversation they are in and, once they are done, how their output starts. */
   #steps = new Map<string, { session: string; start: string | null }>();
 
@@ -56,7 +60,7 @@ export class HermesLink implements Backend {
     return fetch(this.#config.hermes.url + path, { method, headers: { authorization: `Bearer ${this.#config.hermes.key}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.any(signals) });
   }
   async #api<T = any>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
-    const r = await this.#fetch(method, path, body, headers); const text = await r.text();
+    const r = await this.#fetch(method, path, body, headers); const text = await whole(r);
     if (!r.ok) { const e = new Error(`Hermes answered ${r.status} to ${method} ${path.split('?')[0]}`) as Error & { status?: number }; e.status = r.status; throw e; }
     return (text ? JSON.parse(text) : null) as T;
   }
@@ -68,7 +72,7 @@ export class HermesLink implements Backend {
     try {
       const { features = {} } = await this.#api<{ features?: Record<string, boolean> }>('GET', '/v1/capabilities');
       if (!features.run_submission || !features.run_events_sse) throw new Error('this Hermes version has no runs API');
-      if (!this.#session) await this.#resume(); links.hermes = 'up'; this.#say('Hermes is connected.'); for (const [id, text] of this.#earlier) { this.#earlier.delete(id); void this.#pickUp(id, text); }
+      if (!this.#session) await this.#resume(); links.hermes = 'up'; this.#say('Hermes is connected.'); for (const id of new Set([...this.#asks.values()].map((w) => w.run))) void this.#look(id); for (const [id, text] of this.#earlier) { this.#earlier.delete(id); void this.#pickUp(id, text); }
     } catch (e) { this.#say((e as { status?: number }).status === 401 ? KEY : `Hermes is not reachable: ${(e as Error).message}`); links.hermes = 'down'; }
     if (was !== links.hermes) this.#store.changed();
   }
@@ -105,16 +109,19 @@ export class HermesLink implements Backend {
   }
   async history(): Promise<void> { /* loaded when the link comes up */ }
 
-  #show(status: 'idle' | 'working' | 'needs' | 'error', now: string): void { const h = this.#store.state.hermes; h.status = status; h.now = clean(now, 400); if (status !== 'needs') h.ask = null; this.#store.changed(); this.#tell(); }
+  /** Shows how it stands. As long as it waits for an answer, that comes first, whatever else goes on beside it. */
+  #show(status: 'idle' | 'working' | 'error', now: string): void {
+    const h = this.#store.state.hermes; const [first] = this.#asks.values(); h.ask = first?.ask ?? null; h.status = first ? 'needs' : status; h.now = clean(first ? this.#words(first.ask) : now, 400); this.#store.changed(); this.#tell();
+  }
   /** Hermes works on one request at a time, so the oldest is the one it is on. */
-  #tell(): void { let first = true; for (const id of this.#runs) { this.#store.onRun(id, this.#store.state.hermes.status === 'needs' && id === this.#asking ? 'needs' : first ? 'working' : 'queued', ''); first = false; } }
-  #over(id: string, how: CardStatus): void { this.#runs.delete(id); this.#store.onRun(id, how, ''); }
+  #tell(): void { let first = true; for (const id of this.#runs) { this.#store.onRun(id, [...this.#asks.values()].some((w) => w.run === id) ? 'needs' : first ? 'working' : 'queued', ''); first = false; } }
+  #over(id: string, how: CardStatus): void { this.#runs.delete(id); for (const [k, w] of this.#asks) if (w.run === id) this.#asks.delete(k); this.#store.onRun(id, how, ''); }
   follow(ref: string, text: string): void { this.#earlier.set(ref, text); }
   /** A request from before a restart. What it said is already in the conversation, so only how it stands is read. */
   async #pickUp(id: string, text: string): Promise<void> {
     try {
       const run = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(id)}`); if (run.status === 'unknown') return await this.#release(id, run);
-      if (ENDED.has(run.status)) return this.#over(id, run.status === 'completed' ? 'done' : run.status === 'cancelled' ? 'stopped' : 'error'); await this.#follow(id, text);
+      if (ENDED.has(run.status)) return this.#over(id, run.status === 'completed' ? 'done' : run.status === 'cancelled' ? 'stopped' : 'error'); this.#sync(id, run); await this.#follow(id, text);
     } catch { this.#over(id, 'stopped'); }
   }
   async halt(id: string): Promise<void> {
@@ -134,12 +141,12 @@ export class HermesLink implements Backend {
             heard = Date.now(); let e: any; try { e = JSON.parse(data); } catch { continue; } const type = String(e.event ?? event);
             end = type === 'run.failed' && LOCKED.test(String(e.error?.message ?? e.error)) ? 'locked' : this.#apply(id, type, e) || end; if (end) break;
           }
-          if (!end) { const run = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(id)}`); heard = Date.now(); if (run.status === 'unknown') { await this.#release(id, run); end = 'lost'; } else if (ENDED.has(run.status)) end = this.#apply(id, `run.${run.status}`, run); }
+          if (!end) { const run = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(id)}`); heard = Date.now(); if (run.status === 'unknown') { await this.#release(id, run); end = 'lost'; } else if (ENDED.has(run.status)) end = this.#apply(id, `run.${run.status}`, run); else this.#sync(id, run); }
         } catch (e) { const status = (e as { status?: number }).status ?? 0; if (this.#abort.signal.aborted || (status && status < 500)) throw e; this.#show('working', 'Waiting for Hermes to come back'); }
         if (!end) await new Promise((ok) => setTimeout(ok, 1500));
       }
       if (end === 'locked') await this.#move(id, text, session, again); else if (!end && !this.#abort.signal.aborted) { this.#over(id, 'error'); this.#show('error', 'Lost track of what Hermes is doing'); }
-    } catch (e) { if (!this.#abort.signal.aborted) { console.error('Hermes run:', (e as Error).message); this.#over(id, 'error'); this.#show('error', 'Lost the connection to Hermes'); } } finally { this.#runs.delete(id); this.#stopped.delete(id); this.#generation.delete(id); this.#tell(); }
+    } catch (e) { if (!this.#abort.signal.aborted) { console.error('Hermes run:', (e as Error).message); this.#over(id, 'error'); this.#show('error', 'Lost the connection to Hermes'); } } finally { this.#runs.delete(id); this.#stopped.delete(id); this.#tell(); }
   }
   /** After a restart Hermes cannot know how far a reply got, and locks the conversation until someone accepts that it is lost. This accepts it; nothing runs again. */
   async #release(id: string, run: Run): Promise<void> {
@@ -164,8 +171,8 @@ export class HermesLink implements Backend {
       case 'message.interim': say('agent', e.text); break;
       case 'subagent.start': say('note', 'Helper started'); break;
       case 'subagent.complete': say('note', `Helper finished${e.summary ? `: ${clean(e.summary, 300)}` : ''}`); break;
-      case 'approval.request': void this.#approval(id, e); break;
-      case 'approval.responded': case 'approval.resolved': this.#show('working', 'Thinking'); break;
+      case 'approval.request': case 'clarify.request': void this.#asked(id, type.startsWith('clarify') ? { ...e, kind: 'clarify' } : e); break;
+      case 'approval.responded': case 'approval.resolved': case 'approval.settled': case 'clarify.settled': this.#settled(id, String(e.prompt_id ?? e.request_id ?? '')); break;
       case 'run.completed': { const n = Number(e.usage?.total_tokens ?? 0); this.#store.state.hermes.tokens += Number.isFinite(n) ? n : 0; say('agent', e.output); full(e.output); this.#over(id, 'done'); this.#finish('idle', 'Ready for a request', id); return 'completed'; }
       case 'run.failed': case 'run.interrupted': { const text = clean(typeof e.error === 'string' ? e.error : e.error?.message, 400) || 'Hermes stopped with an error'; say('error', text); full(text); this.#over(id, 'error'); this.#finish('error', text, id); return 'failed'; }
       case 'run.cancelled': say('note', 'Stopped'); this.#over(id, 'stopped'); this.#finish('idle', 'Ready for a request', id); return 'cancelled';
@@ -173,13 +180,49 @@ export class HermesLink implements Backend {
     return '';
   }
   #finish(status: 'idle' | 'error', now: string, id: string): void { if ([...this.#runs].some((r) => r !== id)) this.#show('working', 'Thinking'); else this.#show(status, now); }
-  /** Reads the exact approval to answer from the run itself, as Hermes asks clients to. */
-  async #approval(id: string, e: any): Promise<void> {
-    let ask = String(e.request_id ?? e.prompt_id ?? '');
-    try { const run = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(id)}`); const c = run.pending_controls?.[0]; if (c) { ask = String(c.prompt_id ?? c.request_id ?? ask); if (c.execution_generation !== undefined) this.#generation.set(id, c.execution_generation); } } catch { /* fall back to the event */ }
-    const text = clean(e.command ?? e.preview ?? e.description ?? e.tool, 1200); this.#asking = id;
-    this.#store.state.hermes.ask = { id: ask || id, kind: 'permission', title: 'Wants your approval', detail: [text, clean(e.command ? e.description : '', 400)].filter(Boolean), fields: [] };
-    this.#store.line(HERMES, 'note', `Wants your approval: ${text}`); this.#show('needs', `Wants your approval: ${text}`);
+  // ------------------------------------------------------------ what it asks
+  #words(a: Ask): string { return a.kind === 'question' ? `Asks: ${a.title}` : `${a.title}: ${a.detail[0] ?? ''}`; }
+  /** Hermes names what it waits for. An older one leaves that to the run, which is only clear while there is just one. */
+  async #asked(run: string, c: Control): Promise<void> {
+    if (!c.prompt_id && !c.request_id) try {
+      const { pending_controls: list = [] } = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(run)}`); const fresh = list.filter((x) => !this.#asks.has(String(x.prompt_id ?? x.request_id))); if (fresh.length === 1) c = { ...c, ...fresh[0] };
+    } catch { /* it can still be answered when it is the only one */ }
+    if (this.#runs.has(run)) this.#wait(run, c);
+  }
+  #wait(run: string, c: Control): void {
+    const id = String(c.prompt_id ?? c.request_id ?? ''); const key = id || run; if (this.#asks.has(key)) return;
+    const ask = c.kind === 'clarify' ? this.#question(key, c) : this.#approval(key, c); this.#asks.set(key, { run, generation: c.execution_generation, known: !!id, ask });
+    this.#store.line(HERMES, 'note', this.#words(ask)); this.#show('working', 'Thinking');
+  }
+  #approval(id: string, c: Control): Ask {
+    let room = MOST_ASKED; let whole = true; const detail: string[] = []; const put = (label: string, v: unknown): void => { if (typeof v !== 'string' || !v.trim()) return; const e = exact(v, room); whole &&= e.whole; room -= e.text.length; detail.push(label + e.text); };
+    put('', c.command || c.preview || c.description || c.tool); if (c.command) put('', c.description); put('Why it asks: ', c.why); put('Runs on: ', c.runs_on); for (const j of c.jobs ?? []) put('', `${j.name ?? 'Job'}: ${j.summary ?? ''}`);
+    if (typeof c.file_diff?.diff === 'string') { const at = c.file_diff.diff.search(/^@@ /m); const e = exact(at < 0 ? '' : c.file_diff.diff.slice(at), room); if (e.text) detail.push(e.text + (e.whole ? '' : '\n[ The rest of this change does not fit here. ]')); }
+    const locked = c.jobs?.length ? 'This has several parts to choose from. That only works in Hermes itself.' : whole ? '' : 'This is too long to show here in full. Read it in Hermes, and approve it there.';
+    return { id, kind: 'permission', title: 'Wants your approval', detail, fields: [], locked, until: moment(c.deadline_at) };
+  }
+  #question(id: string, c: Control): Ask {
+    const choices = (Array.isArray(c.choices) ? c.choices : []).slice(0, 30).map(String); const title = clean(c.question, 600) || 'Has a question for you';
+    const field: Field = { key: 'answer', label: title, hint: title, type: !choices.length ? 'text' : c.multi_select ? 'many' : 'one', required: true, free: choices.length > 0 && !c.multi_select, options: choices.map((v) => ({ value: v, label: clean(v, 300), hint: '' })) };
+    return { id, kind: 'question', title, detail: [], fields: [field], locked: '', until: moment(c.deadline_at) };
+  }
+  /** Answered here, somewhere else, or too late. */
+  #settled(run: string, id: string): void {
+    for (const [k, w] of this.#asks) if (w.run === run && (!id || k === id || !w.known)) this.#asks.delete(k);
+    if (!id) void this.#look(run); this.#show('working', 'Thinking');
+  }
+  /** Compares with what the run says it waits for, in case news about that was missed. An older Hermes only tells the last approval. */
+  #sync(run: string, r: Run): void {
+    const list = r.pending_controls ?? (r.approval ? [r.approval] : r.status === 'running' ? [] : null); if (!Array.isArray(list)) return; const ids = new Set(list.map((c) => String(c.prompt_id ?? c.request_id)));
+    for (const [k, w] of this.#asks) if (w.run === run && w.known && !ids.has(k)) this.#settled(run, k); for (const c of list) this.#wait(run, c);
+  }
+  async #look(run: string): Promise<void> { try { const r = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(run)}`); if (this.#runs.has(run)) this.#sync(run, r); } catch { /* the next check tries again */ } }
+  /** Sends exactly these fields, because Hermes refuses an answer with anything else in it. */
+  async #answer(id: string, what: 'approval' | 'clarify', answer: Record<string, string>): Promise<void> {
+    const w = this.#asks.get(id); if (!w) throw new Refused('That question has already been answered.');
+    await this.#api('POST', `/v1/runs/${encodeURIComponent(w.run)}/${what}`, { ...(w.known ? { request_id: id } : {}), ...(w.generation === undefined ? {} : { execution_generation: w.generation }), ...answer })
+      .catch((e) => { if (e.status !== 409) throw e; this.#asks.delete(id); this.#show('working', 'Thinking'); void this.#look(w.run); throw new Refused('Hermes no longer waits for that. It may have been answered elsewhere, or too late.'); });
+    this.#asks.delete(id);
   }
 
   /** Reads what a step printed from the conversation. Until Hermes has written it there, only the start of it is known. */
@@ -203,10 +246,16 @@ export class HermesLink implements Backend {
     if (a.type === 'new') { if (this.#runs.size) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); this.#open(`booth-${randomUUID()}`); this.#store.restart(HERMES, NEW); this.#show('idle', 'Ready for a request'); return; }
     if (a.type === 'seen') { if (this.#store.state.hermes.status === 'error') this.#show('idle', 'Ready for a request'); return; }
     if (a.type === 'stop') { for (const id of this.#runs) if (!this.#stopped.has(id)) { this.#stopped.add(id); await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/stop`).catch((e) => { this.#stopped.delete(id); if (e.status !== 409) throw e; }); } return; }
-    if (a.type === 'approve' || a.type === 'deny') {
-      if (this.#store.state.hermes.ask?.id !== a.ask) throw new Refused('That question has already been answered.'); const generation = this.#generation.get(this.#asking);
-      await this.#api('POST', `/v1/runs/${encodeURIComponent(this.#asking)}/approval`, { request_id: a.ask, ...(generation === undefined ? {} : { execution_generation: generation }), choice: a.type === 'approve' ? 'once' : 'deny' });
-      this.#store.line(HERMES, 'note', a.type === 'approve' ? 'Approved' : 'Denied'); this.#show('working', 'Thinking'); return;
+    if (a.type === 'approve' || a.type === 'deny' || a.type === 'reply') {
+      const ask = this.#asks.get(a.ask)?.ask; if (!ask) throw new Refused('That question has already been answered.'); let said = '';
+      if (ask.kind === 'question') {
+        if (a.type === 'approve') throw new Refused('That needs an answer.'); const given = a.type === 'reply' ? a.answer.answer : ''; if (a.type === 'reply' && (given === undefined || given === '')) throw new Refused('Write or pick an answer first.');
+        await this.#answer(a.ask, 'clarify', { answer: Array.isArray(given) ? JSON.stringify(given) : String(given) }); said = a.type === 'deny' ? 'Skipped' : `Answered: ${Array.isArray(given) ? given.join(', ') : given}`; // an empty answer means: skip this
+      } else {
+        if (a.type === 'reply') throw new Refused('That needs a yes or no.'); if (a.type === 'approve' && ask.locked) throw new Refused(ask.locked);
+        await this.#answer(a.ask, 'approval', { choice: a.type === 'approve' ? 'once' : 'deny' }); said = a.type === 'approve' ? 'Approved' : 'Denied';
+      }
+      this.#store.line(HERMES, 'note', said); this.#show('working', 'Thinking'); return;
     }
     throw new Refused('Hermes cannot do that.');
   }

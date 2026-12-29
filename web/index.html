@@ -54,7 +54,7 @@
   </section>
 
   <aside id="side" aria-label="Agents">
-    <div id="grip" role="separator" aria-orientation="vertical" aria-label="Width of this panel" tabindex="0" title="Drag to resize, double-click to reset"></div>
+    <div id="grip" role="separator" aria-orientation="vertical" aria-label="Width of this panel" aria-valuenow="380" aria-valuemin="300" tabindex="0" title="Drag to resize, double-click to reset"></div>
     <div id="listbar"><h2>Agents</h2><button type="button" id="new">New job</button></div>
     <div id="list"></div>
 
@@ -102,7 +102,7 @@
 <dialog id="usage-box" aria-label="Usage"></dialog>
 <dialog id="history-box" aria-label="History"></dialog>
 <dialog id="places-box" aria-label="Places"></dialog>
-<dialog id="sure"><h2></h2><p></p><div class="row"><button type="button" class="act stop" value="yes"></button><button type="button" class="act" value="">Cancel</button></div></dialog>
+<dialog id="sure" aria-labelledby="sure-what" aria-describedby="sure-why"><h2 id="sure-what"></h2><p id="sure-why"></p><div class="row"><button type="button" class="act stop" value="yes"></button><button type="button" class="act" value="" autofocus>Cancel</button></div></dialog>
 <script src="app.js"></script>
 </body>
 </html>

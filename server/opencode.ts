@@ -2,9 +2,10 @@
 // the person asks for; it never talks to a model itself.
 import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
-import { sse } from './sse.ts';
+import { MOST_OUT } from './git.ts';
+import { sse, whole } from './sse.ts';
 import { thinking, type Rule } from './places.ts';
-import { LONG, PLACES, Refused, clean, hunks, printed, type Action, type Ask, type Backend, type Field, type FileChange, type Job, type Line, type Models, type Place, type Plan, type Spent, type Store } from './store.ts';
+import { LONG, MOST_ASKED, PLACES, Refused, clean, exact, hunks, printed, type Action, type Ask, type Backend, type Field, type FileChange, type Job, type Line, type Models, type Place, type Plan, type Spent, type Store } from './store.ts';
 import * as usage from './usage.ts';
 
 interface Tokens { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
@@ -16,7 +17,9 @@ interface Info {
 }
 interface Session {
   id: string; parent: string; dir: string; project: string; title: string; tokens: Tokens; created: number; updated: number; idle: number; viewed: number;
-  outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>; edited: number; agent: string; model: Ref | null; place: Place | '';
+  outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>;
+  /** The whole command of each shell step that has not ended yet. */
+  commands: Map<string, string>; edited: number; agent: string; model: Ref | null; place: Place | '';
 }
 interface Diff { file: string; patch: string; additions: number; deletions: number; status: string; more?: boolean }
 interface Event { type: string; created: number; location?: { directory: string }; data: Record<string, any> }
@@ -31,7 +34,7 @@ const hash = (s: string): number => { let h = 2166136261; for (const c of s) h =
 const none = (): Tokens => ({ input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
 /** The place a job was started for goes along with it, so it is still known after a restart. */
 const placeIn = (metadata: any): Place | '' => { const p = metadata?.booth?.place; return PLACES.includes(p) ? p : ''; };
-const HOLD = 'booth-hold'; const MOST_BYTES = 32_000_000;
+const HOLD = 'booth-hold';
 
 /** One line about a tool call, in plain words. */
 export function describe(tool: string, input: Record<string, any>, dir = ''): string {
@@ -53,7 +56,7 @@ const VERB: Record<string, string> = { shell: 'Wants to run a command', edit: 'W
 
 export class OpenCode implements Backend {
   #config: Config; #store: Store; #sessions = new Map<string, Session>(); #projects = new Map<string, string>(); #names = new Map<string, string>(); #held = new Set<string>(); #gated = new Set<string>();
-  #said = ''; #abort = new AbortController(); #loaded = new Set<string>(); #backlog: Event[] | null = null; #poll: NodeJS.Timeout | null = null; #auth: string; #line = new AbortController(); #diff: { id: string; at: number; files: Diff[] } | null = null; #limits = 0;
+  #said = ''; #abort = new AbortController(); #loaded = new Set<string>(); #backlog: Event[] | null = null; #poll: NodeJS.Timeout | null = null; #auth: string; #line = new AbortController(); #diff: { id: string; at: number; files: Diff[] } | null = null; #limits = 0; #checking = false; #missed = 0;
 
   constructor(config: Config, store: Store) {
     this.#config = config; this.#store = store; this.#auth = 'Basic ' + Buffer.from(`${config.opencode.user}:${config.opencode.password}`).toString('base64');
@@ -66,7 +69,7 @@ export class OpenCode implements Backend {
       method, headers: { authorization: this.#auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(timeout)]),
     });
-    const parts: Uint8Array[] = []; let size = 0; for await (const c of response.body ?? []) { size += c.length; if (size > MOST_BYTES) throw new Refused('That is too large to show here.'); parts.push(c); } const text = Buffer.concat(parts).toString('utf8');
+    const text = await whole(response);
     if (!response.ok) { const e = new Error(`OpenCode answered ${response.status} to ${method} ${path.split('?')[0]}`) as Error & { status?: number }; e.status = response.status; throw e; }
     return (text ? JSON.parse(text) : null) as T;
   }
@@ -115,8 +118,10 @@ export class OpenCode implements Backend {
     for (const i of page.data) { const s = this.#add(i); s.branch = known.get(i.id)?.branch ?? ''; s.now = known.get(i.id)?.now ?? ''; s.edited = known.get(i.id)?.edited ?? 0; s.running = i.id in active.data; if (i.outcome === 'failed') s.error = known.get(i.id)?.error || 'It stopped with an error'; }
     await Promise.all(Object.keys(active.data).map(async (id) => {
       const s = this.#sessions.get(id) ?? this.#add((await this.#api<{ data: Info }>('GET', `/api/session/${id}`)).data); s.running = true;
-      const [asks, forms] = await Promise.all([this.#api<{ data: any[] }>('GET', `/api/session/${id}/permission`), this.#api<{ data: any[] }>('GET', `/api/session/${id}/form`)]);
-      for (const a of asks.data) this.#permission(s, a); for (const f of forms.data) this.#form(s, f);
+      const list = (what: string): Promise<any[]> => this.#api<{ data: any[] }>('GET', `/api/session/${id}/${what}`).then((r) => r.data); const [asks, forms, inbox] = await Promise.all([list('permission'), list('form'), list('inbox')]);
+      for (const i of inbox) if (i.type === 'user') s.waiting.set(i.id, i.payload.text);
+      if (asks.some((a) => a.action === 'shell')) for (const m of await list('message?type=assistant&limit=3&order=desc')) for (const c of m.content ?? []) if (c.type === 'tool' && typeof c.state?.input?.command === 'string') s.commands.set(c.id, c.state.input.command);
+      for (const a of asks) this.#permission(s, a); for (const f of forms) this.#form(s, f);
     }));
     await this.#checkHold(); await this.#repos(); void this.#plans(); void this.#recall();
     this.#store.state.links.opencode = 'up'; this.#say('OpenCode is connected.'); const late = this.#backlog ?? []; this.#backlog = null; for (const e of late) this.#apply(e);
@@ -166,7 +171,7 @@ export class OpenCode implements Backend {
     let { data } = await this.#api<{ data: any }>('POST', `/api/shell?${at}`, { command: `exec sh -c ${quote(script)} booth ${args.map(quote).join(' ')}`, cwd: this.#config.workspace, timeout: seconds * 1000 }); const path = `/api/shell/${data.id}`;
     try {
       for (let wait = 40; data.status === 'running'; wait = Math.min(1000, wait * 1.3)) { await new Promise((r) => setTimeout(r, wait)); data = (await this.#api<{ data: any }>('GET', `${path}?${at}`)).data; }
-      const { output } = (await this.#api<{ data: { output: string } }>('GET', `${path}/output?limit=4000000&${at}`)).data; return { code: data.status === 'exited' ? data.exit ?? 0 : -1, out: output };
+      const { output } = (await this.#api<{ data: { output: string } }>('GET', `${path}/output?limit=${MOST_OUT}&${at}`)).data; return { code: data.status === 'exited' ? data.exit ?? 0 : -1, out: output };
     } finally { void this.#api('DELETE', `${path}?${at}`).catch(() => {}); }
   }
   async #repos(): Promise<void> {
@@ -179,32 +184,38 @@ export class OpenCode implements Backend {
   names(): Promise<void> { return this.#repos(); }
   /** Catches a missed event: compares who we think is busy with who really is. */
   async #verify(): Promise<void> {
-    if (this.#store.state.links.opencode !== 'up' || this.#backlog) return;
+    if (this.#store.state.links.opencode !== 'up' || this.#backlog || this.#checking) return; this.#checking = true;
     try {
       const { data } = await this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active');
       const wrong = [...this.#sessions.values()].some((s) => s.running !== s.id in data) || Object.keys(data).some((id) => !this.#sessions.has(id));
-      if (wrong) { this.#backlog = []; await this.#sync().finally(() => { this.#backlog = null; }); } else { await this.#checkHold(3); await this.#repos(); void this.#plans(); this.#publish(); }
-    } catch (e) { console.error('OpenCode check failed:', (e as Error).message); this.#line.abort(); /* the event stream may be dead without having said so */ }
+      this.#missed = wrong ? this.#missed + 1 : 0; if (this.#missed > 1) { this.#missed = 0; throw new Error('events no longer arrive'); }
+      if (wrong) { this.#backlog = []; await this.#sync().finally(() => { this.#backlog = null; }); } else { await this.#checkHold(3); await this.#repos(); void this.#plans(); this.#tidy(); this.#publish(); }
+    } catch (e) { console.error('OpenCode check failed:', (e as Error).message); this.#line.abort(); /* the event stream may be dead without having said so */ } finally { this.#checking = false; }
   }
 
   // ------------------------------------------------------------ events
   #add(i: Info): Session {
     const s: Session = { id: i.id, parent: i.parentID ?? '', dir: i.location.directory, project: i.projectID, title: i.title ?? '', tokens: i.tokens ?? none(), created: i.time.created, updated: i.time.updated,
-      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map(), edited: 0, agent: i.agent ?? '', model: i.model ?? null, place: placeIn(i.metadata) };
+      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map(), commands: new Map(), edited: 0, agent: i.agent ?? '', model: i.model ?? null, place: placeIn(i.metadata) };
     this.#sessions.set(i.id, s); return s;
   }
-  #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string }): void {
-    s.asks.set(a.id, { id: a.id, kind: 'permission', title: VERB[a.action] ?? `Wants to use ${clean(a.action, 60).replaceAll('_', ' ')}`, detail: [...a.resources, ...(a.message ? [a.message] : [])].slice(0, 12).map((r) => clean(r, 1200)), fields: [] });
+  #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string; metadata?: { files?: { patch?: unknown }[] }; source?: { id?: string } }): void {
+    // OpenCode asks about each command in a line on its own. What will run is the whole line, so that is what you see.
+    const line = a.action === 'shell' ? s.commands.get(a.source?.id ?? '') : undefined; const parts = [...(line ? [line] : a.resources), ...(a.message ? [a.message] : [])];
+    let room = MOST_ASKED; let whole = true; const detail: string[] = [];
+    for (const p of parts) { const e = exact(p, room); whole &&= e.whole; room -= e.text.length; if (e.text) detail.push(e.text); }
+    for (const f of a.metadata?.files ?? []) if (typeof f?.patch === 'string') { const at = f.patch.search(/^@@ /m); if (at < 0) continue; const change = exact(f.patch.slice(at).trimEnd(), room); room -= change.text.length; detail.push(change.text + (change.whole ? '' : '\n[ The rest of this change does not fit here. ]')); }
+    s.asks.set(a.id, { id: a.id, kind: 'permission', title: VERB[a.action] ?? `Wants to use ${clean(a.action, 60).replaceAll('_', ' ')}`, detail, fields: [], locked: whole ? '' : 'This is too long to show here in full. Read it in OpenCode, and approve it there.', until: 0 });
   }
   #form(s: Session, f: { id: string; title: string; fields: any[] }): void {
-    const fields: Field[] = []; let plain = true;
-    for (const x of f.fields ?? []) {
+    const fields: Field[] = []; let plain = (f.fields?.length ?? 0) <= 30; const fits = (v: unknown): boolean => String(v).length <= 500; // what goes back has to be exactly this, so it cannot be shortened
+    if (plain) for (const x of f.fields ?? []) {
       if (x.hidden) continue; const kind = x.type === 'string' ? (x.options?.length ? 'one' : 'text') : x.type === 'multiselect' ? 'many' : x.type === 'boolean' ? 'yesno' : x.type === 'number' || x.type === 'integer' ? 'number' : null;
-      if (!kind || x.when?.length) { plain = false; break; }
+      if (!kind || x.when?.length || !fits(x.key) || (x.options?.length ?? 0) > 30 || !(x.options ?? []).every((o: any) => fits(o.value))) { plain = false; break; }
       fields.push({ key: String(x.key), label: clean(x.title ?? x.key, 300), hint: clean(x.description, 600), type: kind, required: !!x.required, free: kind === 'one' ? !!x.custom : false,
-        options: (x.options ?? []).slice(0, 30).map((o: any) => ({ value: String(o.value), label: clean(o.label ?? o.value, 200), hint: clean(o.description, 300) })) });
+        options: (x.options ?? []).map((o: any) => ({ value: String(o.value), label: clean(o.label ?? o.value, 200), hint: clean(o.description, 300) })) });
     }
-    s.asks.set(f.id, { id: f.id, kind: plain ? 'question' : 'elsewhere', title: (plain && fields.length === 1 && (fields[0]!.hint || fields[0]!.label)) || (fields.length > 1 ? `Has ${fields.length} questions for you` : clean(f.title, 300) || 'Has a question for you'), detail: plain ? [] : ['This question can only be answered in OpenCode.'], fields: plain ? fields : [] });
+    s.asks.set(f.id, { id: f.id, kind: plain ? 'question' : 'elsewhere', title: (plain && fields.length === 1 && (fields[0]!.hint || fields[0]!.label)) || (fields.length > 1 ? `Has ${fields.length} questions for you` : clean(f.title, 300) || 'Has a question for you'), detail: plain ? [] : ['This question can only be answered in OpenCode.'], fields: plain ? fields : [], locked: '', until: 0 });
   }
 
   #apply({ type, data, created, location }: Event): void {
@@ -238,9 +249,9 @@ export class OpenCode implements Backend {
       case 'session.step.started': s.now = 'Thinking'; s.agent = data.agent; s.model = data.model; break;
       case 'session.step.ended': if (data.files?.length) root.edited = created; this.#plan(usage.claude(data.native, created)); break;
       case 'session.tool.input.started': s.tools.set(data.id, data.name); break;
-      case 'session.tool.called': { const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text, `${data.assistantMessageID}/${data.id}`); break; }
-      case 'session.tool.success': s.tools.delete(data.id); break;
-      case 'session.tool.failed': s.tools.delete(data.id); say('error', clean(data.error?.message, 400)); break;
+      case 'session.tool.called': { if (typeof data.input?.command === 'string') s.commands.set(data.id, data.input.command); const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text, `${data.assistantMessageID}/${data.id}`); break; }
+      case 'session.tool.success': s.tools.delete(data.id); s.commands.delete(data.id); break;
+      case 'session.tool.failed': s.tools.delete(data.id); s.commands.delete(data.id); say('error', clean(data.error?.message, 400)); break;
       case 'session.text.ended': say('agent', data.text); break;
       case 'session.retry.scheduled': s.now = `The model did not answer. Trying again (attempt ${data.attempt})`; say('note', `${s.now}: ${clean(data.error?.message, 200)}`); break;
       case 'session.compaction.started': s.now = 'Summarising the conversation to make room'; say('note', s.now); break;
@@ -254,9 +265,9 @@ export class OpenCode implements Backend {
     }
     this.#publish();
   }
-  #asked(s: Session, id: string): string { const a = s.asks.get(id); return a ? `${a.title}: ${a.detail.join(', ')}` : ''; }
+  #asked(s: Session, id: string): string { const a = s.asks.get(id); return a ? `${a.title}: ${a.detail.filter((d) => !d.startsWith('@@ ')).join(', ')}` : ''; }
   #ended(s: Session, outcome: string, at: number): void {
-    s.running = false; s.outcome = outcome; s.idle = at; s.now = ''; s.asks.clear(); s.tools.clear();
+    s.running = false; s.outcome = outcome; s.idle = at; s.now = ''; s.asks.clear(); s.tools.clear(); s.commands.clear();
     if (this.#held.has(s.id)) { this.#held.delete(s.id); this.#gated.delete(s.id); void this.#rpc('release', [s.id], s.dir).catch(() => {}); } // nothing left to hold
   }
   async #adopt(id: string): Promise<void> { try { const { data } = await this.#api<{ data: Info }>('GET', `/api/session/${id}`); const s = this.#add(data); s.running = id in (await this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active')).data; this.#publish(); } catch { /* the next check picks it up */ } }
@@ -265,6 +276,10 @@ export class OpenCode implements Backend {
 
   // ------------------------------------------------------------ what people see
   #root(id: string): Session | undefined { let s = this.#sessions.get(id); for (let i = 0; s?.parent && i < 12; i++) { const up = this.#sessions.get(s.parent); if (!up) break; s = up; } return s; }
+  #families(): Map<string, Session[]> { const all = new Map<string, Session[]>(); for (const s of this.#sessions.values()) { const { id } = this.#root(s.id)!; const f = all.get(id); if (f) f.push(s); else all.set(id, [s]); } return all; }
+  #recent(family: Session[]): boolean { const since = Date.now() - this.#config.keepHours * 3_600_000; return family.some((s) => s.running || s.updated > since); }
+  /** Forgets jobs that are no longer shown. They come back when they start again. */
+  #tidy(): void { for (const f of this.#families().values()) if (!this.#recent(f)) for (const { id } of f) { this.#sessions.delete(id); this.#names.delete(id); this.#loaded.delete(id); this.#store.forget(id); } }
   #family(id: string): Session[] { return [...this.#sessions.values()].filter((s) => this.#root(s.id)?.id === id); }
   /** A codename that stays the same: picked from the ID, and on a clash the older job keeps it. */
   #name(id: string, used: Set<string>): string {
@@ -273,11 +288,10 @@ export class OpenCode implements Backend {
     name ||= `${NAMES[from]}-${id.slice(-2).toUpperCase()}`; this.#names.set(id, name); used.add(name); return name;
   }
   #publish(): void {
-    const since = Date.now() - this.#config.keepHours * 3_600_000; const jobs: Job[] = [];
-    const roots = [...this.#sessions.values()].filter((s) => !s.parent || !this.#sessions.has(s.parent)).filter((s) => s.running || s.updated > since || this.#family(s.id).some((x) => x.running));
+    const jobs: Job[] = []; const families = this.#families(); const roots = [...families].filter(([, f]) => this.#recent(f)).map(([id]) => this.#sessions.get(id)!);
     const used = new Set(roots.map((s) => this.#names.get(s.id) ?? ''));
     for (const s of roots.sort((a, b) => a.created - b.created)) {
-      const family = this.#family(s.id); const busy = family.filter((x) => x.running); const asker = family.find((x) => x.asks.size); const ask = asker ? [...asker.asks.values()][0]! : null;
+      const family = families.get(s.id)!; const busy = family.filter((x) => x.running); const asker = family.find((x) => x.asks.size); const ask = asker ? [...asker.asks.values()][0]! : null;
       const held = busy.length > 0 && this.#held.has(s.id); const seen = s.viewed >= s.idle && s.idle > 0;
       const status = ask ? 'needs' : held ? 'paused' : busy.length ? 'working' : s.outcome === 'failed' && !seen ? 'error' : s.outcome === 'succeeded' && !seen ? 'done' : 'idle';
       const now = ask ? `${ask.title}${ask.detail[0] ? `: ${ask.detail[0]}` : ''}` : held ? (busy.every((x) => this.#gated.has(x.id)) ? 'On hold before its next step' : 'Finishing its current step, then holding')
@@ -345,7 +359,7 @@ export class OpenCode implements Backend {
       case 'resume': await this.#release(ids, s.dir); this.#store.line(s.id, 'note', 'Resumed by you'); break;
       case 'stop': await this.#halt(s, busy, ids); break;
       case 'seen': if (s.idle) { await this.#api('POST', `${path}/view`, { idle: s.idle }); s.viewed = s.idle; } break;
-      case 'approve': await this.#api('POST', `/api/session/${asker!.id}/permission/${a.ask}/reply`, { decision: 'once' }); break;
+      case 'approve': if (asker!.asks.get(a.ask)!.locked) throw new Refused(asker!.asks.get(a.ask)!.locked); await this.#api('POST', `/api/session/${asker!.id}/permission/${a.ask}/reply`, { decision: 'once' }); break;
       case 'deny': {
         const ask = asker!.asks.get(a.ask)!;
         if (ask.kind !== 'permission') await this.#api('DELETE', `/api/session/${asker!.id}/form/${a.ask}`); else await this.#api('POST', `/api/session/${asker!.id}/permission/${a.ask}/reply`, { decision: 'reject', ...(a.why ? { message: a.why } : {}) }); break;

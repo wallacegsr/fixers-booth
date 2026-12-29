@@ -1,11 +1,21 @@
-// Reads a server-sent event stream. Ends when the connection does.
+// Reads what agents send: a whole answer, or a stream of events.
+import { Refused } from './store.ts';
+
+/** The whole answer as text, unless it is so long that it would fill the memory. */
+export async function whole(response: Response, most = 32_000_000): Promise<string> {
+  const parts: Uint8Array[] = []; let size = 0;
+  for await (const c of response.body ?? []) { size += c.length; if (size > most) throw new Refused('That is too large to show here.'); parts.push(c); }
+  return Buffer.concat(parts).toString('utf8');
+}
+/** Reads a server-sent event stream. Ends when the connection does. */
 export async function* sse(response: Response): AsyncGenerator<{ event: string; data: string }> {
   if (!response.body) return;
-  const decoder = new TextDecoder(); let buffer = '';
+  const decoder = new TextDecoder(); let buffer = ''; let half = '';
   for await (const chunk of response.body) {
-    buffer += decoder.decode(chunk, { stream: true }).replaceAll('\r\n', '\n');
-    if (buffer.length > 8_000_000) throw new Error('event too large');
-    for (let end = buffer.indexOf('\n\n'); end >= 0; end = buffer.indexOf('\n\n')) {
+    // A line can end in the middle of a "\r\n". The first half waits for the next piece.
+    let text = half + decoder.decode(chunk, { stream: true }); half = text.endsWith('\r') ? '\r' : ''; if (half) text = text.slice(0, -1);
+    const from = Math.max(0, buffer.length - 1); buffer += text.replaceAll('\r\n', '\n'); if (buffer.length > 8_000_000) throw new Error('event too large');
+    for (let end = buffer.indexOf('\n\n', from); end >= 0; end = buffer.indexOf('\n\n')) {
       const frame = buffer.slice(0, end); buffer = buffer.slice(end + 2); let event = ''; const data: string[] = [];
       for (const line of frame.split('\n')) {
         if (line.startsWith('event:')) event = line.slice(6).trim(); else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());

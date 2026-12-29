@@ -1,7 +1,11 @@
 // What is being shown right now. Backends write to it and browsers get copies.
 export type Status = 'idle' | 'working' | 'needs' | 'paused' | 'error' | 'done';
 export interface Field { key: string; label: string; hint: string; type: 'text' | 'number' | 'yesno' | 'one' | 'many'; required: boolean; free: boolean; options: { value: string; label: string; hint: string }[] }
-export interface Ask { id: string; kind: 'permission' | 'question' | 'elsewhere'; title: string; detail: string[]; fields: Field[] }
+export interface Ask { id: string; kind: 'permission' | 'question' | 'elsewhere'; title: string; detail: string[]; fields: Field[];
+  /** Why this cannot be approved from here, for example because not all of it can be shown. Denying always works. */
+  locked: string;
+  /** When the agent stops waiting for an answer, if it said so. */
+  until: number }
 /** Where a job belongs: thinking on the street, building in the room, quick orders in the alley. */
 export type Place = 'street' | 'room' | 'alley'; export const PLACES: readonly Place[] = ['street', 'room', 'alley'];
 export interface Job {
@@ -21,7 +25,9 @@ export interface Model { provider: string; maker: string; id: string; name: stri
 /** "usual" is what OpenCode uses in each place when nothing was picked. */
 export interface Models { models: Model[]; usual: Record<Place, string> }
 /** A folder in the workspace, and how it stands in Git. */
-export interface Project { name: string; git: boolean; branch: string; remote: string; upstream: boolean; ahead: number; behind: number; changed: number; last: string; at: number; trouble: string }
+export interface Project { name: string; git: boolean; branch: string; remote: string;
+  /** Where a push goes. Usually the same address, but a project can name another one. */
+  to: string; upstream: boolean; ahead: number; behind: number; changed: number; last: string; at: number; trouble: string }
 /** The latest thing Git did in a project, or is doing. */
 export interface GitWork { repo: string; text: string; status: 'running' | 'done' | 'failed'; out: string; at: number }
 /** How much of a subscription is used, as its provider last said. */
@@ -49,25 +55,42 @@ export interface Snapshot { name: string; demo: boolean;
   /** How Claude is connected in OpenCode, to say why it has no bar. Empty while that is not known. */
   claude: '' | 'ready' | 'signin' | 'key' | 'none' }
 
-const SECRETS = [
-  /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{30,}/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /(?<=(?:password|passwd|secret|token|api[_-]?key|authorization)["']?\s{0,20}[=:]\s{0,20}["']?)(?:Bearer\s+|Basic\s+)?[^\s"',;]{6,}/gi,
+/** Tokens told by their shape. Each can only hold letters, digits and a few signs, so none can swallow a command. */
+const TOKENS = [
+  /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{30,}/g, /\bnpm_[A-Za-z0-9]{30,}/g, /\bglpat-[A-Za-z0-9_-]{20,}/g, /\bhf_[A-Za-z0-9]{30,}/g,
 ];
+/** A signed web token. It is only looked for near the start of a word: trying again at every place in a long one takes minutes. */
+const JWT = /(?<![\w-])([\w-]{0,40}?)eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}/g;
+const PRIVATE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+/** What follows "password=", "token:" and the like. */
+const NAMED = /(?<=(?:password|passwd|passphrase|[_-]pass|secret|token|(?:api|access|private|secret)[_-]?key|authorization)["']?\s{0,20}[=:]\s{0,20}["']?)(?:Bearer\s+|Basic\s+)?[^\s"',;]{6,}/gi;
+/** A sign-in inside an address: https://me:password@example.com */
+const LOGIN = /(:\/\/[^\s/:@]{1,100}:)[^\s/@]{3,200}(?=@)/g;
+const HIDDEN = '[hidden]'; const tokens = (s: string): string => TOKENS.reduce((t, r) => t.replace(r, HIDDEN), s).replace(JWT, `$1${HIDDEN}`);
 /** Shortens text, drops control characters and masks anything that looks like a credential. */
 export function clean(text: unknown, max = 2000): string {
   let s = typeof text === 'string' ? text : text == null ? '' : String(text);
   s = s.slice(0, max * 2).replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '');
-  for (const r of SECRETS) s = s.replace(r, '[hidden]');
+  s = tokens(s).replace(PRIVATE, HIDDEN).replace(LOGIN, `$1${HIDDEN}`).replace(NAMED, HIDDEN);
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+/**
+ * Something you are asked to approve. What is shown has to be what will happen, so nothing is dropped silently: characters
+ * you could not see are spelled out, and only tokens told by their shape are masked. Hiding what follows "token=" would also
+ * hide a command: in a shell, "token= ./script" runs that script. "Whole" is false when it did not fit.
+ */
+export function exact(text: unknown, max: number): { text: string; whole: boolean } {
+  const all = typeof text === 'string' ? text : text == null ? '' : String(text);
+  const s = tokens(all.slice(0, max * 2).replace(/\r\n/g, '\n'))
+    .replace(/[^\P{C}\n\t]|[\u2028\u2029\u115f\u1160\u3164\uffa0\u2800]/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`);
+  return { text: s.slice(0, max), whole: all.length <= max * 2 && s.length <= max };
 }
 
 const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[PX^_][^\u001b]*(?:\u001b\\)?|[@-Z\\-_])/g;
 /** What a command printed, as it would look in a terminal: no colour codes, only the last state of progress bars, credentials masked, and a long middle left out. */
 export function printed(text: string, head = 4000, tail = 12_000): string {
   const all = text.length > 200_000 ? `${text.slice(0, 50_000)}\n${text.slice(-150_000)}` : text;
-  const s = clean(all.replace(ANSI, '').split('\n').map((l) => { const x = l.replace(/\r+$/, ''); return x.slice(x.lastIndexOf('\r') + 1); }).join('\n'), Infinity).replace(/\s+$/, '');
+  const s = clean(all.replace(ANSI, '').split('\n').map((l) => { let end = l.length; while (l[end - 1] === '\r') end--; const x = l.slice(0, end); return x.slice(x.lastIndexOf('\r') + 1); }).join('\n'), Infinity).trimEnd();
   if (s.length <= head + tail) return s; const from = s.lastIndexOf('\n', head); const to = s.indexOf('\n', s.length - tail); const a = s.slice(0, from > 0 ? from : head); const b = to >= 0 ? s.slice(to + 1) : s.slice(-tail);
   return `${a}\n\n[ the middle is left out: ${Math.max(1, Math.round((text.length - a.length - b.length) / 1000))}k characters ]\n\n${b}`;
 }
@@ -75,6 +98,7 @@ export function printed(text: string, head = 4000, tail = 12_000): string {
 export const hunks = (patch: string): string => { const at = patch.search(/^@@ /m); return at < 0 ? '' : clean(patch.slice(at), 60_000).trimEnd(); };
 
 type Listener = (event: 'state' | 'line' | 'lines' | 'cards', data: string) => void;
+/** The most text shown of something to approve. */ export const MOST_ASKED = 20_000;
 /** Answers and prompts can hold whole files, so they may be long. */
 export const LONG = 16_000; /** The longest prompt. A whole answer fits in it, so a plan can be handed on. */ export const PROMPT = 20_000; const MOST_TEXT = 400_000;
 

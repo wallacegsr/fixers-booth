@@ -6,3 +6,4 @@ style-sample/
 !.env.example
 .DS_Store
 *.log
+plans/

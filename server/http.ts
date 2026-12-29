@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
+import { constants, brotliCompressSync, createGzip, gzipSync } from 'node:zlib';
 import type { Config } from './config.ts';
-import { BRANCH, FOLDER, type GitAction, type GitDesk } from './git.ts';
+import { BRANCH, FOLDER, RISKY, type GitAction, type GitDesk } from './git.ts';
 import { TALK } from './hermes.ts';
 import { PLACES, PROMPT, Refused, type Action, type BoardAction, type FileChange, type Lane, type Models, type Place, type PlaceAction, type Spent, type Store, type Talk, type TalkText } from './store.ts';
 
@@ -14,6 +15,7 @@ const HEADERS = {
   'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 };
+const accepts = (req: IncomingMessage): string[] => String(req.headers['accept-encoding'] ?? '').split(/\s*,\s*/);
 const DAY = 86_400_000; const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
 
 class Bad extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
@@ -86,14 +88,21 @@ export interface Desk {
 
 export function serve(config: Config, store: Store, desk: Desk, dist = join(import.meta.dirname, '../web/dist')): Server {
   const secure = config.url.protocol === 'https:'; const cookie = secure ? '__Host-booth' : 'booth';
-  const files = new Map<string, { body: Buffer; type: string; tag: string }>(([['/', 'index.html', 'text/html; charset=utf-8'], ['/app.js', 'app.js', 'text/javascript; charset=utf-8'], ['/style.css', 'style.css', 'text/css; charset=utf-8'], ['/icon.svg', 'icon.svg', 'image/svg+xml']] as const).map(([path, name, type]) => { const body = readFileSync(join(dist, name)); return [path, { body, type, tag: `"${digest(body.toString('latin1')).toString('hex').slice(0, 20)}"` }]; }));
+  // Made smaller once, at the start. The page is 700 kB, and a quarter of that when compressed.
+  const files = new Map<string, { bodies: Record<string, Buffer>; type: string; tag: string }>(([['/', 'index.html', 'text/html; charset=utf-8'], ['/app.js', 'app.js', 'text/javascript; charset=utf-8'], ['/style.css', 'style.css', 'text/css; charset=utf-8'], ['/icon.svg', 'icon.svg', 'image/svg+xml']] as const).map(([path, name, type]) => { const body = readFileSync(join(dist, name)); return [path, { bodies: { '': body, gzip: gzipSync(body, { level: 9 }), br: brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }) }, type, tag: digest(body.toString('latin1')).toString('hex').slice(0, 20) }]; }));
   const hosts = new Set([config.url.host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]); const origins = new Set([config.url.origin, `http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`]);
-  const sessions = new Map<string, { until: number; idle: number }>(); const tries = new Map<string, number[]>(); const wanted = digest(config.password); let streams = 0;
+  const sessions = new Map<string, { until: number; idle: number; key: Buffer; stream: Buffer }>(); const tries = new Map<string, number[]>(); const wanted = digest(config.password); const streams = new Map<ServerResponse, string>();
 
   const given = (req: IncomingMessage, name: string): string => (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';
   const token = (req: IncomingMessage): string => { const raw = given(req, cookie); return raw ? digest(raw).toString('hex') : ''; };
-  const signedIn = (req: IncomingMessage): boolean => {
+  /**
+   * A browser sends its cookies to every port of a host, so anything else that runs on this machine and is opened there gets to see
+   * them. That is why a cookie alone opens nothing: the page also sends a key that browsers keep apart for each port. The live
+   * updates cannot carry a header, so they have a key of their own in the address, which is good for nothing else.
+   */
+  const signedIn = (req: IncomingMessage, stream = ''): boolean => {
     if (config.demo) return true; const key = token(req); const s = sessions.get(key); const now = Date.now(); if (!s) return false;
+    if (!timingSafeEqual(digest(stream || String(req.headers['x-booth-key'] ?? '')), stream ? s.stream : s.key)) return false;
     if (now > s.until || now > s.idle) { sessions.delete(key); return false; } s.idle = now + DAY; return true;
   };
   const baked = (name: string, value: string, age: number): string => `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
@@ -102,33 +111,35 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
   const known = cookie + '-known'; const seal = config.demo ? randomBytes(32) : scryptSync(config.password, 'booth known browser', 32); const sign = (id: string): string => createHmac('sha256', seal).update(id).digest('base64url');
   const browser = (req: IncomingMessage): string => { const [id = '', mark = ''] = given(req, known).split('.'); return /^[\w-]{22}$/.test(id) && timingSafeEqual(digest(mark), digest(sign(id))) ? id : ''; };
   const json = (res: ServerResponse, status: number, body: unknown): void => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body)); };
-  const body = async (req: IncomingMessage): Promise<any> => {
+  const body = async (req: IncomingMessage, most = 100_000): Promise<any> => {
     if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Bad(415, 'Not understood.'); let size = 0; const parts: Buffer[] = [];
-    for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > 100_000) throw new Bad(413, 'That is too long.'); parts.push(c); }
-    try { return JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { throw new Bad(400, 'Not understood.'); }
+    for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > most) throw new Bad(413, 'That is too long.'); parts.push(c); }
+    let v: unknown = null; try { v = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { /* said below */ } if (!v || typeof v !== 'object') throw new Bad(400, 'Not understood.'); return v;
   };
   // Five wrong passwords a minute from one place, and thirty from all unknown browsers together.
   const recent = (key: string): number[] => (tries.get(key) ?? []).filter((t) => Date.now() - t < 60_000);
   const wrong = (key: string): void => { if (tries.size > 200) for (const k of tries.keys()) if (!recent(k).length) tries.delete(k); tries.set(key, [...recent(key), Date.now()]); };
 
-  const server = createServer(async (req, res) => {
+  const server = createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
     for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v); if (secure) res.setHeader('strict-transport-security', 'max-age=31536000');
     try {
-      const url = new URL(req.url ?? '/', 'http://x'); const path = url.pathname;
+      let url: URL; try { url = new URL(req.url ?? '/', 'http://x'); } catch { throw new Bad(400, 'Not understood.'); } const path = url.pathname;
       if (path === '/healthz') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
       if (!hosts.has(req.headers.host ?? '')) throw new Bad(421, 'Open Fixer\'s Booth at the address in BOOTH_URL.'); // stops other sites pointing their name at this server
-      if (req.method === 'GET' && files.has(path)) { const f = files.get(path)!; res.setHeader('etag', f.tag); res.setHeader('cache-control', 'no-cache'); if (req.headers['if-none-match'] === f.tag) return void res.writeHead(304).end(); return void res.writeHead(200, { 'content-type': f.type }).end(f.body); }
+      if (req.method === 'GET' && files.has(path)) { const f = files.get(path)!; const how = ['br', 'gzip'].find((k) => accepts(req).includes(k)) ?? ''; const tag = `"${f.tag}${how && '-' + how}"`;
+        res.setHeader('etag', tag); res.setHeader('cache-control', 'no-cache'); res.setHeader('vary', 'accept-encoding'); if (req.headers['if-none-match'] === tag) return void res.writeHead(304).end();
+        const body = f.bodies[how]!; return void res.writeHead(200, { 'content-type': f.type, 'content-length': body.length, ...(how ? { 'content-encoding': how } : {}) }).end(body); }
       if (!path.startsWith('/api/')) throw new Bad(404, 'Not found.');
       if (req.method === 'POST' && (!origins.has(req.headers.origin ?? '') || !['same-origin', undefined].includes(req.headers['sec-fetch-site'] as string | undefined))) throw new Bad(403, 'That request came from another site.');
 
       if (path === '/api/me' && req.method === 'GET') return json(res, 200, { name: config.name, in: signedIn(req), demo: config.demo });
       if (path === '/api/login' && req.method === 'POST') {
-        const { password } = await body(req); const from = visitor(req.socket.remoteAddress ?? '', String(req.headers['x-forwarded-for'] ?? '')); const mine = browser(req); const key = mine ? 'browser ' + mine : from; if (recent(key).length >= 5 || (!mine && recent('*').length >= 30)) throw new Bad(429, 'Too many tries. Wait a minute and try again.');
-        if (config.demo || typeof password !== 'string' || !timingSafeEqual(digest(password), wanted)) { wrong(key); if (!mine) wrong('*'); console.warn('Wrong password from', from); throw new Bad(401, 'That password is not right.'); }
-        const value = randomBytes(32).toString('base64url'); if (sessions.size > 50) sessions.delete(sessions.keys().next().value!); sessions.set(digest(value).toString('hex'), { until: Date.now() + 7 * DAY, idle: Date.now() + DAY }); const id = mine || randomBytes(16).toString('base64url'); res.setHeader('set-cookie', [baked(cookie, value, 7 * 86_400), baked(known, `${id}.${sign(id)}`, 180 * 86_400)]); return json(res, 200, { ok: true });
+        const { password } = await body(req, 2000); const from = visitor(req.socket.remoteAddress ?? '', String(req.headers['x-forwarded-for'] ?? '')); const mine = browser(req); const who = mine ? 'browser ' + mine : from; if (recent(who).length >= 5 || (!mine && recent('*').length >= 30)) throw new Bad(429, 'Too many tries. Wait a minute and try again.');
+        if (config.demo || typeof password !== 'string' || !timingSafeEqual(digest(password), wanted)) { wrong(who); if (!mine) wrong('*'); console.warn('Wrong password from', from); throw new Bad(401, 'That password is not right.'); }
+        const [value, key, stream] = [0, 0, 0].map(() => randomBytes(32).toString('base64url')) as [string, string, string]; if (sessions.size > 50) sessions.delete(sessions.keys().next().value!); sessions.set(digest(value).toString('hex'), { until: Date.now() + 7 * DAY, idle: Date.now() + DAY, key: digest(key), stream: digest(stream) }); const id = mine || randomBytes(16).toString('base64url'); res.setHeader('set-cookie', [baked(cookie, value, 7 * 86_400), baked(known, `${id}.${sign(id)}`, 180 * 86_400)]); return json(res, 200, { ok: true, key, stream });
       }
-      if (!signedIn(req)) throw new Bad(401, 'Please sign in.');
-      if (path === '/api/logout' && req.method === 'POST') { sessions.delete(token(req)); res.setHeader('set-cookie', baked(cookie, '', 0)); return json(res, 200, { ok: true }); }
+      const live = path === '/api/stream' ? url.searchParams.get('key') || '-' : ''; if (!signedIn(req, live)) throw new Bad(401, 'Please sign in.');
+      if (path === '/api/logout' && req.method === 'POST') { const key = token(req); sessions.delete(key); for (const [stream, whose] of streams) if (whose === key) stream.end(); res.setHeader('set-cookie', baked(cookie, '', 0)); return json(res, 200, { ok: true }); }
       if (path === '/api/act' && req.method === 'POST') { await desk.act(parseAction(await body(req))); return json(res, 200, { ok: true }); }
       if (path === '/api/lines' && req.method === 'GET') { const id = target(url.searchParams.get('id')); await desk.history(id); return json(res, 200, { id, lines: store.lines(id) }); }
       if (path === '/api/card' && req.method === 'GET') { const id = cardID(url.searchParams.get('id')); return json(res, 200, { id, text: await desk.prompt(id) }); }
@@ -137,14 +148,17 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
       if (path === '/api/talks' && req.method === 'GET') return json(res, 200, { talks: await desk.talks() });
       if (path === '/api/talk' && req.method === 'GET') return json(res, 200, await desk.talk(talkID(url.searchParams.get('id'))));
       if (path === '/api/projects' && req.method === 'GET') { await desk.git.refresh(); return json(res, 200, { ok: true }); }
-      if (path === '/api/project' && req.method === 'GET') { const repo = folder(url.searchParams.get('repo')); const file = url.searchParams.get('file'); if (file !== null) return json(res, 200, { patch: await desk.git.patch(repo, word(file, 1000)) }); const { branches, files } = await desk.git.look(repo); return json(res, 200, { branches, ...summary(files) }); }
+      if (path === '/api/project' && req.method === 'GET') { const repo = folder(url.searchParams.get('repo')); const file = url.searchParams.get('file'); if (file !== null) return json(res, 200, { patch: await desk.git.patch(repo, word(file, 1000)) }); const { branches, files } = await desk.git.look(repo); return json(res, 200, { branches, ...summary(files), risky: files.filter((f) => f.status !== 'deleted' && RISKY.test(f.file)).map((f) => f.file).slice(0, 20) }); }
       if (path === '/api/spent' && req.method === 'GET') { const days = Number(url.searchParams.get('days')); if (![1, 7, 30].includes(days)) throw new Bad(400, 'Not understood.'); return json(res, 200, { models: await desk.spent(days) }); }
       if (path === '/api/models' && req.method === 'GET') return json(res, 200, await desk.models());
       if (path === '/api/stream' && req.method === 'GET') {
-        if (streams >= 12) throw new Bad(429, 'Fixer\'s Booth is open in too many tabs.'); streams++;
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); const send = (event: string, data: string): void => { if (res.writableLength > 2_000_000) res.destroy(); else res.write(`event: ${event}\ndata: ${data}\n\n`); };
-        send('state', JSON.stringify(store.state)); send('cards', store.cards); const off = store.subscribe(send); const beat = setInterval(() => { if (signedIn(req)) res.write(': still here\n\n'); else res.end(); }, 20_000);
-        res.on('close', () => { streams--; off(); clearInterval(beat); }); return;
+        if (streams.size >= 12) throw new Bad(429, 'Fixer\'s Booth is open in too many tabs.'); streams.set(res, token(req));
+        // Every update carries how everything stands, and most of that is the same as before. Compressed in one go, a repeat costs next to nothing.
+        const small = accepts(req).includes('gzip') ? createGzip({ level: 5 }) : null; if (small) { res.setHeader('content-encoding', 'gzip'); small.on('error', () => res.destroy()); small.pipe(res); }
+        const write = (s: string): void => { if (res.writableLength + (small?.writableLength ?? 0) > 8_000_000) res.destroy(); else if (small) { small.write(s); small.flush(constants.Z_SYNC_FLUSH); } else res.write(s); };
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); const send = (event: string, data: string): void => write(`event: ${event}\ndata: ${data}\n\n`);
+        send('state', JSON.stringify(store.state)); send('cards', store.cards); const off = store.subscribe(send); const beat = setInterval(() => { if (signedIn(req, live)) write(': still here\n\n'); else res.end(); }, 20_000);
+        res.on('close', () => { streams.delete(res); off(); clearInterval(beat); small?.destroy(); }); return;
       }
       throw new Bad(404, 'Not found.');
     } catch (e) {
@@ -153,5 +167,5 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
       console.error('Request failed:', (e as Error).message); json(res, 502, { error: 'That did not go through. Check the connection to your agents and try again.' });
     }
   });
-  server.headersTimeout = 10_000; server.requestTimeout = 30_000; server.maxHeadersCount = 60; return server;
+  server.headersTimeout = 10_000; server.requestTimeout = 30_000; server.maxHeadersCount = 60; server.maxConnections = 200; return server;
 }

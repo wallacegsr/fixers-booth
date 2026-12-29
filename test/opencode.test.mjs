@@ -40,6 +40,22 @@ test('approve and deny', async () => {
   await start('run npm prefix'); j = await booth.is('run npm prefix', 'needs'); await booth.act({ type: 'deny', id: j.id, ask: j.ask.id, why: 'Use pnpm here' }); await booth.is('run npm prefix', 'done'); assert.equal(calls('npm prefix'), 2, 'a reason lets it carry on');
 });
 
+test('you see all of what you approve, also after a restart of the bridge', async () => {
+  const text = `run npm --version && echo ${'harmless '.repeat(200)}; echo hidden-end | cat`; const mine = () => booth.state.jobs.find((x) => x.title.startsWith('run npm --version && echo')); await start(text); let j = await until(() => mine()?.status === 'needs' && mine(), 'the question');
+  assert.equal(j.ask.detail[0], text.slice(4), 'the whole line, not only the parts OpenCode asks about'); assert.equal(j.ask.locked, ''); await booth.stop(); booth = await startBridge(env()); await booth.login(); await booth.watch(); j = await until(() => mine()?.status === 'needs' && mine(), 'the question again'); assert.equal(j.ask.detail[0], text.slice(4));
+  await booth.act({ type: 'deny', id: j.id, ask: j.ask.id }); await until(() => mine().status === 'idle', 'the end');
+  const long = `run npm --version; echo ${'x'.repeat(19_800)}`; await start(long); const big = () => booth.state.jobs.find((x) => x.title.startsWith('run npm --version; echo x')); j = await until(() => big()?.status === 'needs' && big(), 'the long one'); assert.match(j.ask.detail[0], /x{200}/);
+  await booth.act({ type: 'deny', id: j.id, ask: j.ask.id }); await until(() => big().status === 'idle', 'the end');
+});
+
+test('a change to a file is shown before you approve it', async () => {
+  const other = await openCodeRig({ permissions: [{ action: '*', resource: '*', effect: 'allow' }, { action: 'edit', resource: '*', effect: 'ask' }] }); const b = await startBridge({ OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work });
+  try {
+    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); await b.act({ type: 'start', repo: 'demo-shop', text: 'swap demo-shop other-name' }); const j = await b.is('swap demo-shop other-name', 'needs');
+    assert.equal(j.ask.title, 'Wants to change files'); assert.equal(j.ask.detail[0], 'README.md'); assert.equal(j.ask.detail[1], '@@ -1,1 +1,1 @@\n-# demo-shop\n+# other-name'); await b.act({ type: 'approve', id: j.id, ask: j.ask.id }); await b.is('swap demo-shop other-name', 'done');
+  } finally { await b.stop(); await other.stop(); }
+});
+
 test('answers a question', async () => {
   await start('ask Which way?'); const j = await booth.is('ask Which way?', 'needs'); assert.equal(j.ask.kind, 'question'); assert.equal(j.ask.title, 'Which way?'); const f = j.ask.fields[0]; assert.deepEqual(f.options.map((o) => o.label), ['Left', 'Right']);
   await booth.act({ type: 'reply', id: j.id, ask: j.ask.id, answer: { [f.key]: f.type === 'many' ? [f.options[1].value] : f.options[1].value } }); await booth.is('ask Which way?', 'done');

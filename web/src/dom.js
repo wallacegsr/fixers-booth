@@ -20,8 +20,8 @@ export const diff = (text) => text.split('\n').map((l) => el('span', { class: l.
 
 /** Dragging selects text, also from, to and through headings that fold. Only a real click folds. */
 export function readable(box) {
-  let from = null; const done = () => box.removeAttribute('data-drag'); addEventListener('pointerup', done); addEventListener('pointercancel', done);
-  box.addEventListener('pointerdown', (e) => { from = e.button || e.target.closest('button') ? null : [e.clientX, e.clientY]; box.toggleAttribute('data-drag', !!from && e.pointerType === 'mouse'); });
+  let from = null; const done = () => { box.removeAttribute('data-drag'); removeEventListener('pointerup', done); removeEventListener('pointercancel', done); };
+  box.addEventListener('pointerdown', (e) => { addEventListener('pointerup', done); addEventListener('pointercancel', done); from = e.button || e.target.closest('button') ? null : [e.clientX, e.clientY]; box.toggleAttribute('data-drag', !!from && e.pointerType === 'mouse'); });
   box.addEventListener('click', (e) => { if (from && e.detail && e.target.closest('summary') && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 4 && !getSelection().isCollapsed) { e.preventDefault(); e.stopPropagation(); } from = null; }, true);
 }
 
