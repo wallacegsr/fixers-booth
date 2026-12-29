@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { Config } from './config.ts';
 import { BRANCH, FOLDER, type GitAction, type GitDesk } from './git.ts';
 import { TALK } from './hermes.ts';
-import { Refused, type Action, type BoardAction, type FileChange, type Lane, type Spent, type Store, type Talk, type TalkText } from './store.ts';
+import { PLACES, PROMPT, Refused, type Action, type BoardAction, type FileChange, type Lane, type Models, type Place, type PlaceAction, type Spent, type Store, type Talk, type TalkText } from './store.ts';
 
 const HEADERS = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -26,10 +26,12 @@ const cardID = (v: unknown): string => { if (typeof v !== 'string' || !/^c_[a-f0
 const talkID = (v: unknown): string => { if (typeof v !== 'string' || !TALK.test(v)) throw new Bad(400, 'Unknown conversation.'); return v; };
 const lane = (v: unknown): Lane => { if (v !== 'todo' && v !== 'hermes' && v !== 'opencode' && v !== 'done') throw new Bad(400, 'Unknown list.'); return v; };
 const project = (v: unknown): string => (v ? text(v, 100, 'The project') : '');
+const place = (v: unknown): Place => { if (!PLACES.includes(v as Place)) throw new Bad(400, 'Unknown place.'); return v as Place; }; const maybe = (v: unknown): Place | '' => (v ? place(v) : '');
 
 /** Turns a request body into one of the known actions, or refuses it. */
 const folder = (v: unknown): string => { if (typeof v !== 'string' || !FOLDER.test(v)) throw new Bad(400, 'Give the folder a name with only letters, digits, dots, dashes and underscores.'); return v; };
-export function parseAction(b: any): Action | BoardAction | GitAction {
+export type Asked = Action | BoardAction | GitAction | PlaceAction;
+export function parseAction(b: any): Asked {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
   switch (b.type) {
     case 'pause': case 'resume': case 'stop': case 'seen': return { type: b.type, id: target(b.id) };
@@ -37,10 +39,10 @@ export function parseAction(b: any): Action | BoardAction | GitAction {
     case 'continue': return { type: 'continue', id: 'hermes', talk: talkID(b.talk) };
     case 'approve': return { type: 'approve', id: target(b.id), ask: askID(b.ask) };
     case 'deny': return { type: 'deny', id: target(b.id), ask: askID(b.ask), why: b.why ? text(b.why, 2000, 'The reason') : '' };
-    case 'say': return { type: 'say', id: target(b.id), text: text(b.text, 12_000, 'The message'), when: b.when === 'next' ? 'next' : 'now' };
-    case 'card-add': return { type: 'card-add', text: text(b.text, 12_000, 'The prompt'), repo: project(b.repo), to: lane(b.to) };
-    case 'card-edit': return { type: 'card-edit', card: cardID(b.card), text: text(b.text, 12_000, 'The prompt'), repo: project(b.repo) };
-    case 'card-move': return { type: 'card-move', card: cardID(b.card), to: lane(b.to), before: b.before && b.before !== 'end' ? cardID(b.before) : b.before ?? '', repo: project(b.repo), stop: b.stop === true, again: b.again === true };
+    case 'say': return { type: 'say', id: target(b.id), text: text(b.text, PROMPT, 'The message'), when: b.when === 'next' ? 'next' : 'now' };
+    case 'card-add': return { type: 'card-add', text: text(b.text, PROMPT, 'The prompt'), repo: project(b.repo), to: lane(b.to), place: maybe(b.place) };
+    case 'card-edit': return { type: 'card-edit', card: cardID(b.card), text: text(b.text, PROMPT, 'The prompt'), repo: project(b.repo), place: maybe(b.place) };
+    case 'card-move': return { type: 'card-move', card: cardID(b.card), to: lane(b.to), before: b.before && b.before !== 'end' ? cardID(b.before) : b.before ?? '', repo: project(b.repo), place: maybe(b.place), stop: b.stop === true, again: b.again === true };
     case 'card-remove': return { type: 'card-remove', card: cardID(b.card) };
     case 'cards-clear': return { type: 'cards-clear' };
     case 'git-clone': return { type: 'git-clone', url: text(b.url, 500, 'The address'), repo: b.repo ? folder(b.repo) : '' };
@@ -49,7 +51,8 @@ export function parseAction(b: any): Action | BoardAction | GitAction {
     case 'git-pull': case 'git-push': return { type: b.type, repo: folder(b.repo), anyway: b.anyway === true };
     case 'git-switch': if (typeof b.branch !== 'string' || !BRANCH.test(b.branch)) throw new Bad(400, 'That is not a name a branch can have.'); return { type: 'git-switch', repo: folder(b.repo), branch: b.branch, create: b.create === true, anyway: b.anyway === true };
     case 'git-commit': return { type: 'git-commit', repo: folder(b.repo), message: text(b.message, 4000, 'The message'), anyway: b.anyway === true };
-    case 'start': return { type: 'start', repo: text(b.repo, 100, 'The project'), text: text(b.text, 12_000, 'The job') };
+    case 'start': return { type: 'start', repo: text(b.repo, 100, 'The project'), text: text(b.text, PROMPT, 'The job'), place: maybe(b.place) || 'room' };
+    case 'place': return { type: 'place', place: place(b.place), model: b.model ? { provider: word(b.model.provider, 200), id: word(b.model.id, 300), variant: b.model.variant ? word(b.model.variant, 100) : '' } : null };
     case 'reply': {
       const answer: Record<string, string | number | boolean | string[]> = {}; if (!b.answer || typeof b.answer !== 'object') throw new Bad(400, 'The answer is missing.');
       for (const [k, v] of Object.entries(b.answer).slice(0, 30)) { if (typeof v === 'string' ? v.length <= 4000 : typeof v === 'boolean' || Number.isFinite(v) || (Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === 'string' && x.length <= 500))) answer[k] = v as string; else throw new Bad(400, 'That answer is not valid.'); }
@@ -76,7 +79,7 @@ const summary = (all: FileChange[]): object => ({ files: all.slice(0, 300), tota
 
 /** What the page can ask for besides the live updates. */
 export interface Desk {
-  act(a: Action | BoardAction | GitAction): Promise<void>; git: GitDesk; spent(days: number): Promise<Spent[]>; history(id: string): Promise<void>; prompt(card: string): Promise<string>;
+  act(a: Asked): Promise<void>; git: GitDesk; spent(days: number): Promise<Spent[]>; models(): Promise<Models>; history(id: string): Promise<void>; prompt(card: string): Promise<string>;
   output(id: string, ref: string): Promise<string>; changes(id: string): Promise<FileChange[]>; patch(id: string, file: string): Promise<string>;
   talks(): Promise<Talk[]>; talk(id: string): Promise<TalkText>;
 }
@@ -101,7 +104,7 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
   const json = (res: ServerResponse, status: number, body: unknown): void => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body)); };
   const body = async (req: IncomingMessage): Promise<any> => {
     if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) throw new Bad(415, 'Not understood.'); let size = 0; const parts: Buffer[] = [];
-    for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > 64_000) throw new Bad(413, 'That is too long.'); parts.push(c); }
+    for await (const c of req as AsyncIterable<Buffer>) { size += c.length; if (size > 100_000) throw new Bad(413, 'That is too long.'); parts.push(c); }
     try { return JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { throw new Bad(400, 'Not understood.'); }
   };
   // Five wrong passwords a minute from one place, and thirty from all unknown browsers together.
@@ -136,6 +139,7 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
       if (path === '/api/projects' && req.method === 'GET') { await desk.git.refresh(); return json(res, 200, { ok: true }); }
       if (path === '/api/project' && req.method === 'GET') { const repo = folder(url.searchParams.get('repo')); const file = url.searchParams.get('file'); if (file !== null) return json(res, 200, { patch: await desk.git.patch(repo, word(file, 1000)) }); const { branches, files } = await desk.git.look(repo); return json(res, 200, { branches, ...summary(files) }); }
       if (path === '/api/spent' && req.method === 'GET') { const days = Number(url.searchParams.get('days')); if (![1, 7, 30].includes(days)) throw new Bad(400, 'Not understood.'); return json(res, 200, { models: await desk.spent(days) }); }
+      if (path === '/api/models' && req.method === 'GET') return json(res, 200, await desk.models());
       if (path === '/api/stream' && req.method === 'GET') {
         if (streams >= 12) throw new Bad(429, 'Fixer\'s Booth is open in too many tabs.'); streams++;
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); const send = (event: string, data: string): void => { if (res.writableLength > 2_000_000) res.destroy(); else res.write(`event: ${event}\ndata: ${data}\n\n`); };

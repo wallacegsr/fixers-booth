@@ -1,7 +1,7 @@
 // Made-up agents for looking around and for screenshots. Connects to nothing.
 import { source, type GitAction, type GitDesk } from './git.ts';
 import { BACK, NEW } from './hermes.ts';
-import { Refused, type Action, type Ask, type Backend, type FileChange, type Job, type Project, type Spent, type Status, type Line, type Store, type Talk, type TalkText } from './store.ts';
+import { Refused, type Action, type Ask, type Backend, type FileChange, type Job, type Models, type Place, type Project, type Spent, type Status, type Line, type Store, type Talk, type TalkText } from './store.ts';
 
 const ANY = ['Reading README.md', 'Searching the code for main', 'Editing src/index.ts', 'Running: npm test', 'Running: git diff --stat'];
 const STEPS: Record<string, string[]> = {
@@ -10,12 +10,16 @@ const STEPS: Record<string, string[]> = {
   RAVEN: ['Reading docs/install.md', 'Running: npm run docs', 'Editing docs/install.md'],
   EMBER: ['Searching the code for describe(', 'Editing test/cart.test.ts', 'Running: npm test', 'Editing test/login.test.ts', 'Editing package.json'],
   LYNX: ['Searching the code for icons/', 'Editing src/icons/index.ts', 'Running: npm run build'],
+  HALO: ['Reading src/checkout/index.ts', 'Searching the code for coupon', 'Running: git log --oneline -5'],
+  NOVA: ['Reading src/icons/build.ts', 'Searching the code for cache', 'Running: git log --oneline -5', 'Reading package.json'],
 };
 const ASK: Ask = { id: 'demo-ask', kind: 'permission', title: 'Wants to run a command', detail: ['npm install decimal.js'], fields: [] };
 const QUESTION: Ask = { id: 'demo-question', kind: 'question', title: 'How should old orders be handled?', detail: [], fields: [{ key: 'plan', label: 'Old orders', hint: 'How should old orders be handled?', type: 'one', required: true, free: true, options: [{ value: 'keep', label: 'Leave them as they are', hint: 'Only new orders use the new rounding' }, { value: 'fix', label: 'Recalculate them', hint: 'Slower, and totals on old receipts can change' }] }] };
-const START: [string, string, string, string, Status][] = [
-  ['KITE', 'Fix the cart total rounding', 'demo-shop', 'fix-cart-total', 'needs'], ['MOTH', 'Add a rate limit to the API', 'demo-api', 'rate-limit', 'working'], ['RAVEN', 'Update the install guide', 'demo-docs', 'main', 'paused'],
-  ['EMBER', 'Move the tests to the new runner', 'demo-shop', 'new-runner', 'working'], ['LYNX', 'Tidy up unused icons', 'demo-app', 'tidy-icons', 'done']];
+const START: [string, string, string, string, Status, Place][] = [
+  ['KITE', 'Fix the cart total rounding', 'demo-shop', 'fix-cart-total', 'needs', 'room'], ['MOTH', 'Add a rate limit to the API', 'demo-api', 'rate-limit', 'working', 'room'], ['RAVEN', 'Update the install guide', 'demo-docs', 'main', 'paused', 'alley'],
+  ['EMBER', 'Move the tests to the new runner', 'demo-shop', 'new-runner', 'working', 'alley'], ['LYNX', 'Tidy up unused icons', 'demo-app', 'tidy-icons', 'done', 'alley'], ['HALO', 'Plan a faster checkout', 'demo-shop', 'main', 'done', 'street'], ['NOVA', 'Compare ways to keep built icons', 'demo-app', 'main', 'working', 'street']];
+const PLAN = 'The checkout asks for the same address twice and waits for three requests in a row. Two changes fix most of it.\n\n1. In `src/checkout/index.ts`, ask for shipping costs and coupons at the same time instead of one after the other.\n2. In `src/checkout/address.ts`, use the shipping address for the bill unless someone changes it.\n3. Add a test for a cart with a coupon and one without.\n\nNothing else needs to change. The payment step stays as it is.';
+const MODELS: Models['models'] = [['openai', 'OpenAI', 'gpt-6.1-sol', 'GPT-6.1 Sol', null], ['openai', 'OpenAI', 'gpt-6.1-luna', 'GPT-6.1 Luna', null], ['claude-agent', 'Claude Agent', 'opus', 'Opus', null], ['claude-agent', 'Claude Agent', 'sonnet', 'Sonnet', null], ['openrouter', 'OpenRouter', 'qwen/qwen-4-coder', 'Qwen 4 Coder', [0.3, 1.2]]].map(([provider, maker, id, name, price], i) => ({ provider, maker, id, name, price, variants: i < 4 ? ['low', 'medium', 'high'] : [] }) as Models['models'][number]);
 
 /** What a made-up step printed. */
 function pretend(step: string): string {
@@ -47,7 +51,8 @@ export class Demo implements Backend {
     const s = this.#store.state; s.links = { opencode: 'up', hermes: 'up' }; s.canPause = true; s.repos = ['demo-api', 'demo-app', 'demo-docs', 'demo-shop']; s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null };
     const now = Date.now(); const hours = (n: number): number => now + n * 3_600_000; s.canMeter = true; s.plans = [{ id: 'openai', name: 'ChatGPT', at: now - 240_000, meters: [{ label: '5 hours', percent: 62, resets: hours(1.7) }, { label: 'Week', percent: 38, resets: hours(75) }] }, { id: 'claude', name: 'Claude', at: now - 900_000, meters: [{ label: '5 hours', percent: 17, resets: hours(3.2) }, { label: 'Week', percent: 81, resets: hours(41) }] }];
     s.projects = ([['demo-api', 'rate-limit', 1, 0, 1, 'Limit each key to 60 requests a minute', 2], ['demo-app', 'tidy-icons', 0, 0, 0, 'Drop icons nobody uses', 5], ['demo-docs', 'main', 0, 3, 0, 'Say which Node version is needed', 49], ['demo-shop', 'fix-cart-total', 2, 0, 3, 'Move the cart tests to the new runner', 1]] as const).map(([name, branch, ahead, behind, changed, last, ago]) => ({ ...PROJECT, name, branch, remote: `github.com/example/${name}`, ahead, behind, changed, last, at: hours(-ago) }));
-    START.forEach(([code, title, repo, branch, status], i) => { const j = this.#job(code, title, repo, branch, i); s.jobs.push(j); this.#set(j, status); this.#store.line(j.id, 'you', title); this.#tool(j.id, this.#step(j, 0)); });
+    s.places = { street: { provider: 'claude-agent', id: 'opus', variant: 'high', name: 'Opus' }, room: null, alley: { provider: 'openai', id: 'gpt-6.1-luna', variant: 'low', name: 'GPT-6.1 Luna' } };
+    START.forEach(([code, title, repo, branch, status, place], i) => { const j = this.#job(code, title, repo, branch, i, place); s.jobs.push(j); this.#set(j, status); this.#store.line(j.id, 'you', title); this.#tool(j.id, this.#step(j, 0)); if (code === 'HALO') this.#store.line(j.id, 'agent', PLAN); });
     this.#store.line('hermes', 'you', 'Add a rate limit to the demo API and fix the cart rounding bug.'); this.#store.line('hermes', 'agent', 'I split that into two jobs. MOTH has the rate limit and KITE has the rounding bug.');
     this.#timer = setInterval(() => this.#tick(), 1800); this.#store.changed();
   }
@@ -59,6 +64,7 @@ export class Demo implements Backend {
   async patch(): Promise<string> { return PATCH; }
   async talks(): Promise<Talk[]> { return TALKS.map(([title, ago], i) => ({ id: `booth-demo${i}`, title, last: Date.now() - ago * 3_600_000 - 240_000, current: i === this.#talk })); }
   async talk(id: string): Promise<TalkText> { const i = Number(id.slice(10)); const t = TALKS[i]; if (!t) throw new Refused('Hermes no longer has that conversation.'); return { lines: i === this.#talk ? this.#store.lines('hermes') : this.#left.get(i) ?? t[3].map(([kind, text]) => ({ t: 0, kind, text, ...(kind === 'tool' ? { ref: text } : {}) })), size: t[2], more: false }; }
+  async models(): Promise<Models> { return { models: MODELS, usual: { street: 'GPT-6.1 Sol', room: 'GPT-6.1 Sol', alley: 'GPT-6.1 Sol' } }; }
   async spent(days: number): Promise<Spent[]> { return ([['OpenAI', 'gpt-6.1-sol', 96, 1_840_000, 9_200_000, 0], ['Claude Agent', 'sonnet', 41, 760_000, 3_900_000, 0], ['OpenRouter', 'qwen/qwen-4-coder', 22, 310_000, 120_000, 0.42]] as const).map(([provider, model, steps, tokens, cached, cost]) => ({ provider, model, steps: steps * days, tokens: tokens * days, cached: cached * days, cost: cost * days })); }
   /** Made-up projects. Everything seems to work and nothing is done. */
   git: GitDesk = {
@@ -73,7 +79,7 @@ export class Demo implements Backend {
       }, 1500);
     },
   };
-  #job(code: string, title: string, repo: string, branch: string, i: number): Job { return { id: `ses_demo${String(i).padStart(12, '0')}`, code, look: i % 6, title, repo, branch, status: 'idle', now: '', tokens: 9000 + i * 7100, cached: 40_000, started: Date.now() - i * 420_000, updated: Date.now(), helpers: i === 1 ? 1 : 0, queued: 0, ask: null, seen: false, end: '', edited: 0 }; }
+  #job(code: string, title: string, repo: string, branch: string, i: number, place: Place): Job { const m = this.#store.state.places[place]; return { id: `ses_demo${String(i).padStart(12, '0')}`, code, look: i % 6, title, repo, branch, status: 'idle', now: '', tokens: 9000 + i * 7100, cached: 40_000, started: Date.now() - i * 420_000, updated: Date.now(), helpers: i === 1 ? 1 : 0, queued: 0, ask: null, seen: false, end: '', edited: 0, place, model: m ? m.id + (m.variant && ` (${m.variant})`) : 'gpt-6.1-sol' }; }
   #step(j: Job, n: number): string { const list = STEPS[j.code] ?? ANY; return list[n % list.length]!; }
   #set(j: Job, status: Status): void {
     j.status = status; j.updated = Date.now(); j.end = { done: 'succeeded', error: 'failed', idle: 'interrupted' }[status as string] ?? ''; j.ask = status === 'needs' ? (this.#n++ % 2 ? QUESTION : ASK) : null; if (status !== 'working') j.helpers = 0;
@@ -88,7 +94,7 @@ export class Demo implements Backend {
   #hermes(run: string, status: 'done' | 'stopped', text: string): void { if (!run || this.#run !== run) return; this.#run = ''; const h = this.#store.state.hermes; h.status = 'idle'; h.now = 'Ready for a request'; this.#store.line('hermes', status === 'done' ? 'agent' : 'note', text); this.#store.onRun(run, status, ''); this.#store.changed(); }
   async act(a: Action): Promise<string | void> {
     const s = this.#store.state;
-    if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return j.id; }
+    if (a.type === 'start') { const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER']; const i = s.jobs.length; const j = this.#job(names[i % 8]! + (i > 12 ? `-${i}` : ''), a.text.split('\n')[0]!.slice(0, 70), a.repo, 'main', i, a.place); j.tokens = 0; j.started = Date.now(); s.jobs.push(j); this.#store.line(j.id, 'you', a.text); this.#set(j, 'working'); this.#store.changed(); return j.id; }
     if (a.id === 'hermes') {
       if (a.type === 'stop') { this.#hermes(this.#run, 'stopped', 'Stopped'); return; } if (a.type === 'new') { if (this.#run) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); this.#left.set(this.#talk, [...this.#store.lines('hermes')]); this.#talk = -1; this.#store.restart('hermes', NEW); return; }
       if (a.type === 'continue') { if (this.#run) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.'); const { lines } = await this.talk(a.talk); this.#left.set(this.#talk, [...this.#store.lines('hermes')]); this.#talk = Number(a.talk.slice(10)); this.#store.restart('hermes', BACK, lines); return; } if (a.type !== 'say') return; this.#store.line('hermes', 'you', a.text); if (this.#run && a.when === 'now') { this.#store.changed(); return; }

@@ -2,6 +2,8 @@
 export type Status = 'idle' | 'working' | 'needs' | 'paused' | 'error' | 'done';
 export interface Field { key: string; label: string; hint: string; type: 'text' | 'number' | 'yesno' | 'one' | 'many'; required: boolean; free: boolean; options: { value: string; label: string; hint: string }[] }
 export interface Ask { id: string; kind: 'permission' | 'question' | 'elsewhere'; title: string; detail: string[]; fields: Field[] }
+/** Where a job belongs: thinking on the street, building in the room, quick orders in the alley. */
+export type Place = 'street' | 'room' | 'alley'; export const PLACES: readonly Place[] = ['street', 'room', 'alley'];
 export interface Job {
   id: string; code: string; look: number; title: string; repo: string; branch: string; status: Status; now: string;
   tokens: number; cached: number; started: number; updated: number; helpers: number; queued: number; ask: Ask | null; seen: boolean;
@@ -9,7 +11,15 @@ export interface Job {
   end: string;
   /** When it last changed files, as far as this app has seen. */
   edited: number;
+  place: Place;
+  /** The model it last used, or will use. Empty when OpenCode has not said yet. */
+  model: string;
 }
+/** The model picked for a place, and one that can be picked. Prices are in dollars per million tokens, when known. */
+export interface Choice { provider: string; id: string; variant: string; name: string }
+export interface Model { provider: string; maker: string; id: string; name: string; variants: string[]; price: [number, number] | null }
+/** "usual" is what OpenCode uses in each place when nothing was picked. */
+export interface Models { models: Model[]; usual: Record<Place, string> }
 /** A folder in the workspace, and how it stands in Git. */
 export interface Project { name: string; git: boolean; branch: string; remote: string; upstream: boolean; ahead: number; behind: number; changed: number; last: string; at: number; trouble: string }
 /** The latest thing Git did in a project, or is doing. */
@@ -32,6 +42,8 @@ export interface Snapshot { name: string; demo: boolean;
   /** Where each agent's own web page shows a job, if there is one. For OpenCode the ID of the job goes at the end. */
   pages: { opencode: string; hermes: string }; gauge: number; canPause: boolean; links: { opencode: LinkState; hermes: LinkState }; hermes: Hermes; jobs: Job[]; repos: string[];
   projects: Project[]; git: GitWork[]; plans: Plan[];
+  /** The model for new jobs in each place, or null to leave it to OpenCode. */
+  places: Record<Place, Choice | null>;
   /** Whether the plugin in OpenCode is new enough to pass on what ChatGPT and Copilot say about their limits. */
   canMeter: boolean }
 
@@ -62,12 +74,12 @@ export const hunks = (patch: string): string => { const at = patch.search(/^@@ /
 
 type Listener = (event: 'state' | 'line' | 'lines' | 'cards', data: string) => void;
 /** Answers and prompts can hold whole files, so they may be long. */
-export const LONG = 16_000; const MOST_TEXT = 400_000;
+export const LONG = 16_000; /** The longest prompt. A whole answer fits in it, so a plan can be handed on. */ export const PROMPT = 20_000; const MOST_TEXT = 400_000;
 
 export class Store {
   state: Snapshot; cards = '{"saved":true,"cards":[]}'; #lines = new Map<string, Line[]>(); #listeners = new Set<Listener>(); #timer: NodeJS.Timeout | null = null; #last = '';
   constructor(name: string, demo: boolean, gauge = 1_000_000) {
-    this.state = { name, demo, pages: { opencode: '', hermes: '' }, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [], projects: [], git: [], plans: [], canMeter: false };
+    this.state = { name, demo, pages: { opencode: '', hermes: '' }, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [], projects: [], git: [], plans: [], places: { street: null, room: null, alley: null }, canMeter: false };
   }
   /** Call after any edit. Bursts are sent as one update, and identical states are not sent. */
   changed(): void {
@@ -105,15 +117,16 @@ export type Action =
   | { type: 'deny'; id: string; ask: string; why: string }
   | { type: 'reply'; id: string; ask: string; answer: Record<string, string | number | boolean | string[]> }
   | { type: 'say'; id: string; text: string; when: 'now' | 'next' }
-  | { type: 'start'; repo: string; text: string };
+  | { type: 'start'; repo: string; text: string; place: Place };
+export type PlaceAction = { type: 'place'; place: Place; model: { provider: string; id: string; variant: string } | null };
 
 export type Agent = 'hermes' | 'opencode';
 export type Lane = 'todo' | Agent | 'done';
 export type CardStatus = '' | 'queued' | 'working' | 'needs' | 'paused' | 'error' | 'stopped' | 'done';
 export type BoardAction =
-  | { type: 'card-add'; text: string; repo: string; to: Lane }
-  | { type: 'card-edit'; card: string; text: string; repo: string }
-  | { type: 'card-move'; card: string; to: Lane; before: string; repo: string; stop: boolean; again: boolean }
+  | { type: 'card-add'; text: string; repo: string; to: Lane; place: Place | '' }
+  | { type: 'card-edit'; card: string; text: string; repo: string; place: Place | '' }
+  | { type: 'card-move'; card: string; to: Lane; before: string; repo: string; place: Place | ''; stop: boolean; again: boolean }
   | { type: 'card-remove'; card: string }
   | { type: 'cards-clear' };
 
@@ -128,6 +141,8 @@ export interface Backend {
   patch?(id: string, file: string): Promise<string>;
   /** What each model used in the last days. */
   spent?(days: number): Promise<Spent[]>;
+  /** The models it can use. */
+  models?(): Promise<Models>;
   /** Stops the work with this ID. It may take a moment to end. */
   halt?(ref: string): Promise<void>;
   /** Picks up work that was started before a restart. */

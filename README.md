@@ -14,13 +14,31 @@ Each job is a person at a desk. Their screen, the lights around their seat and t
 | Red | Stopped with an error |
 | Green | Finished, waiting on the side until you mark it as seen |
 
-Drones are helpers (subagents), and the tank fills with the tokens used by the jobs shown. The list on the side always has every job, also when there are more than fit in the picture.
+Drones are helpers (subagents), and the tank fills with the tokens used by the jobs shown.
 
-Fixer's Booth has three places. Hermes runs all of them, they show the same jobs, and you can switch at the top at any time.
+## The three places
 
-- **The Steep End**, the café out front, is the overview. Hermes pours tea at the counter. Every job has a lit window in the building, up to twelve, and you can click a window to open its job. The first five active jobs sit outside, and finished ones wait at the bus stop. The roof screen counts jobs by status, each project is a koi, and while work is under way there is traffic, and the tea bag in the big cup goes up and down. Click the bar's door or the red gate to go there.
-- **Chrome & Tonic**, the bar inside. Hermes mixes drinks, active jobs sit at the five desks and finished ones at the bar. A drink goes round on the rail for each job that is running, up to three, and the board lists who is up next.
-- **Neon & Nori**, the ramen and sushi place in the alley. Hermes cooks the noodles. Active jobs sit at the counter and at the shrine of servers, and finished ones wait on the bench. The roof screen shows what matters most, the train and the sushi belt run while there is work under way, and a lit capsule window is a quiet job.
+Each place is for one kind of work, with a model of its own. You choose when you start an OpenCode job, and the place you are looking at is already picked.
+
+| Place | For | Rules |
+|---|---|---|
+| **The Steep End**, the café out front | **Think**: plans, research and questions | Can't edit files. Commands that only look, such as `git log` or `ls`, run right away, and all others ask you first |
+| **Chrome & Tonic**, the bar inside | **Build**: features and fixes | Your own OpenCode rules |
+| **Neon & Nori**, the ramen and sushi place in the alley | **Quick orders**: reviews, tests, docs and small fixes | Your own OpenCode rules |
+
+- **Places**, below the picture, sets the model and effort for each. With a fast, cheap model in Neon & Nori, your best one is left for work that needs it. Until you pick one, OpenCode uses its usual model. A change is for new jobs only.
+- **Build this**, on a job at The Steep End, puts its last answer in a new job for Chrome & Tonic. You can change the text before you start it. The conversation behind the plan doesn't go along, so you don't pay for it again, but the new job may have to read some files itself.
+- **Nobody waits out of sight.** The list on the side always has every job, and a yellow number on a tab means that someone there needs you. Click **waiting for you** at the top to go there.
+- Jobs that Hermes or you start elsewhere are at Chrome & Tonic, or at The Steep End if they use OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.
+- To see all jobs in every place, choose that under **Places**.
+
+![Picking a model for each place](docs/places.jpg)
+
+Hermes runs all three:
+
+- At **The Steep End** Hermes pours tea at the counter. This is also the lookout: every job has a lit window in the building, up to twelve, wherever it is, and you can click a window to open its job. The light takes on the most urgent status of all, the roof screen counts jobs by status, and each project is a koi. While work is under way there is traffic, and the tea bag in the big cup goes up and down. Finished jobs of its own wait at the bus stop. Click the bar's door or the red gate to go there.
+- At **Chrome & Tonic** Hermes mixes drinks. Active jobs sit at the five desks and finished ones at the bar. A drink goes round on the rail for each job that is running, up to three, and the board lists who is up next.
+- At **Neon & Nori** Hermes cooks the noodles. Active jobs sit at the counter and at the shrine of servers, and finished ones wait on the bench. The train and the sushi belt run while there is work under way, and a lit capsule window is a quiet job.
 
 ![Chrome & Tonic](docs/bar.jpg)
 
@@ -33,7 +51,7 @@ Fixer's Booth has three places. Hermes runs all of them, they show the same jobs
 ![The board](docs/board.jpg)
 
 - **To do** is for prompts nobody has yet. Nothing is sent until you move them.
-- **Drag a card to Hermes or OpenCode** to give it that prompt. OpenCode needs a project, and asks for one if the card has none.
+- **Drag a card to Hermes or OpenCode** to give it that prompt. OpenCode needs a project, and asks for one if the card has none. The job goes to Chrome & Tonic unless you pick another kind of work on the card, with ⋯.
 - **Drag work that is under way** to the other agent and it is stopped first, after asking you. Only the prompt goes along, so the other agent starts from the beginning. Changes already made stay in the project.
 - **Finished work moves to Done by itself.** Drag it back to an agent to use the prompt again. Failed and stopped work stays where it was.
 - Everything you ask Hermes and every OpenCode job gets a card, also jobs that Hermes starts. **To board** next to an earlier prompt in the activity makes a new card from it.
@@ -96,7 +114,8 @@ They come from the open page and don't pass through a push service, so keep a ta
 
 ## What you can do
 
-- Start a job through Hermes, or straight in OpenCode in a project you pick.
+- Start a job through Hermes, or straight in OpenCode in a project you pick, as thinking, building or a quick order.
+- Pick a model for each kind of work, and hand a plan to a new job that builds it.
 - Pause, resume and stop one job or all of them.
 - Add instructions at a job's next step, or for when it finishes.
 - Start a **New conversation** with Hermes, or send `/new`. Its other slash commands only work in its own apps.
@@ -108,14 +127,15 @@ They come from the open page and don't pass through a push service, so keep a ta
 
 ## Tokens
 
-Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on what you press. Four things to know:
+Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on what you press. Five things to know:
 
+- A cheaper model or a lower effort for quick orders saves the most. **Usage** shows what each model used.
 - Hermes reads the whole conversation again with every request, so a long one costs more each time. Start a new one for a new subject.
 - Every card you drop on an agent is a new request, and costs what that request costs.
 - Extra instructions are part of the conversation, so they cost what they would cost anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt cache. The next step then pays full price for the conversation so far.
 
-The usage bars, History and everything under Projects cost no tokens.
+The usage bars, History, Places and everything under Projects cost no tokens.
 
 ## Try it
 
@@ -174,7 +194,7 @@ Git saves this in `~/.gitconfig` and `~/.git-credentials`. Two things to know:
 | `BOOTH_NAME` | `Fixer's Booth` | The name at the top and on the sign-in page |
 | `BOOTH_KEEP_HOURS` | `12` | How long quiet jobs stay listed |
 | `BOOTH_TOKEN_GAUGE` | `1000000` | Tokens that fill the tank |
-| `BOOTH_DATA` | `/data` in the image | The folder that keeps the board. Without a volume there, the board is lost on a restart |
+| `BOOTH_DATA` | `/data` in the image | The folder that keeps the board and the model of each place. Without a volume there, both are lost on a restart |
 | `BOOTH_DEMO` | | `true` for made-up data and no sign-in |
 
 Any of these can be read from a file instead, for example `BOOTH_PASSWORD_FILE=/run/secrets/booth`.
@@ -186,11 +206,12 @@ Whoever signs in can tell your agents what to do, so treat the password like one
 - The browser never gets the OpenCode password or the Hermes key. It can only ask for the actions listed above.
 - Five wrong passwords a minute from one address, or thirty from everywhere, and new sign-ins have to wait. A browser that has signed in before is counted apart, so strangers who keep guessing can't lock you out. It is recognised by a cookie that opens nothing by itself and stops working when you change the password. Behind a reverse proxy, the address comes from the `X-Forwarded-For` header the proxy adds.
 - There is no "always allow". Every approval counts once.
+- At The Steep End, OpenCode takes the editing tools away from the job and its helpers, also if your own settings allow everything. Commands that can write or start something else need your approval, and what your settings refuse stays refused. This guards against mistakes, not against an agent that is set on getting around it. Tools from MCP servers and plugins follow your own OpenCode rules.
 - Git commands are fixed. What you type goes along as separate text that is never run as a command. Addresses with a password or token in them are refused, because Git would save them readable in the project.
 - For the usage bars, the plugin keeps only what ChatGPT and Copilot say about limits, which comes in a few headers or in a message of its own. It passes over everything else and doesn't touch sign-ins or keys.
 - Anything an agent writes is shown as plain text, never as part of the page. Things that look like keys or passwords are masked, but don't rely on that to catch everything.
 - The page loads nothing from other sites and sends nothing to them. There is no tracking.
-- Only the board is saved: the prompts on your cards, in one file in the `/data` volume that only the app can read. It is not encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them. What agents write is neither saved nor logged, and a restart signs everyone out. History is read from Hermes when you open it.
+- Only the board and the model of each place are saved, in two files in the `/data` volume that only the app can read. The board is not encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them. What agents write is neither saved nor logged, and a restart signs everyone out. History is read from Hermes when you open it.
 - The links to OpenCode and Hermes carry no password. Those pages have a sign-in of their own, so check that it is on before you make them reachable.
 - The container runs as an ordinary user with a read-only disk, no extra rights and no access to Docker.
 

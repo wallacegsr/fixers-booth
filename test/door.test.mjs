@@ -21,8 +21,8 @@ test('the page has a strict policy and nothing else is served', async () => {
 });
 test('signing in, bad input and signing out', async () => {
   const r = await booth.login(); assert.equal(r.status, 200); assert.match(booth.setCookie, /HttpOnly; SameSite=Strict/); assert.equal((await (await booth.get('/api/me')).json()).in, true);
-  for (const a of [null, [], {}, { type: 'exec' }, { type: 'stop' }, { type: 'stop', id: '../x' }, { type: 'say', id: ID, text: '' }, { type: 'say', id: ID, text: 'x'.repeat(12_001) }, { type: 'approve', id: ID, ask: '../../x' }, { type: 'reply', id: ID, ask: 'a', answer: { a: { b: 1 } } }]) assert.equal((await booth.post('/api/act', a)).status, 400, JSON.stringify(a)?.slice(0, 60));
-  assert.equal((await booth.post('/api/act', { type: 'say', id: ID, text: 'x'.repeat(70_000) })).status, 413); assert.equal((await booth.post('/api/act', { type: 'stop', id: ID })).status, 409);
+  for (const a of [null, [], {}, { type: 'exec' }, { type: 'stop' }, { type: 'stop', id: '../x' }, { type: 'say', id: ID, text: '' }, { type: 'say', id: ID, text: 'x'.repeat(20_001) }, { type: 'approve', id: ID, ask: '../../x' }, { type: 'reply', id: ID, ask: 'a', answer: { a: { b: 1 } } }]) assert.equal((await booth.post('/api/act', a)).status, 400, JSON.stringify(a)?.slice(0, 60));
+  assert.equal((await booth.post('/api/act', { type: 'say', id: ID, text: 'x'.repeat(110_000) })).status, 413); assert.equal((await booth.post('/api/act', { type: 'stop', id: ID })).status, 409);
   assert.equal((await booth.post('/api/logout', {})).status, 200); assert.equal((await booth.get('/api/stream')).status, 401, 'the old cookie stops working');
 });
 test('wrong passwords are slowed down', async () => { const got = []; for (let i = 0; i < 7; i++) got.push((await booth.post('/api/login', { password: 'guess ' + i })).status); assert.deepEqual(got, [401, 401, 401, 401, 401, 429, 429]); assert.ok(!booth.output().includes('server-secret-value') && !booth.output().includes('guess')); });

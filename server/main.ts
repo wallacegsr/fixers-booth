@@ -3,9 +3,10 @@ import { loadConfig, type Config } from './config.ts';
 import { Demo, IDEAS } from './demo.ts';
 import { Git, type GitAction, type GitDesk } from './git.ts';
 import { HERMES, HermesLink } from './hermes.ts';
-import { serve } from './http.ts';
+import { serve, type Asked } from './http.ts';
 import { OpenCode } from './opencode.ts';
-import { Refused, Store, type Action, type Backend, type BoardAction } from './store.ts';
+import { Places } from './places.ts';
+import { Refused, Store, type Backend } from './store.ts';
 
 let config: Config; try { config = loadConfig(); } catch (e) { console.error((e as Error).message); process.exit(1); }
 const store = new Store(config.name, config.demo, config.gauge); const demo = config.demo ? new Demo(store) : null;
@@ -13,22 +14,22 @@ const real = config.opencode.url ? new OpenCode(config, store) : null; const ope
 const pick = (id: string): Backend => { const b = id === HERMES ? hermes : opencode; if (!b) throw new Refused(id === HERMES ? 'Hermes is not set up.' : 'OpenCode is not set up.'); return b; };
 const none = async (): Promise<never> => { throw new Refused('OpenCode is not set up, and the projects are in its container.'); };
 const git: GitDesk = demo?.git ?? (real ? new Git(store, (script, args, seconds) => real.shell(script, args, seconds), () => real.names()) : { refresh: none, act: none, look: none, patch: none });
-const board = new Board(store, { hermes, opencode }, config.data);
+const places = new Places(store, opencode, config.data); const board = new Board(store, { hermes, opencode }, config.data);
 /** Everything that starts work goes through the board, so it has a card there. */
-const forGit = (a: Action | BoardAction | GitAction): a is GitAction => a.type.startsWith('git-');
-async function act(a: Action | BoardAction | GitAction): Promise<void> {
-  if (forGit(a)) return git.act(a);
-  if ('card' in a || a.type === 'card-add' || a.type === 'cards-clear') return board.act(a); if (a.type === 'start') return board.act({ type: 'card-add', text: a.text, repo: a.repo, to: 'opencode' });
+const forGit = (a: Asked): a is GitAction => a.type.startsWith('git-');
+async function act(a: Asked): Promise<void> {
+  if (forGit(a)) return git.act(a); if (a.type === 'place') return places.act(a);
+  if ('card' in a || a.type === 'card-add' || a.type === 'cards-clear') return board.act(a); if (a.type === 'start') return board.act({ type: 'card-add', text: a.text, repo: a.repo, to: 'opencode', place: a.place });
   if (a.type === 'say' && a.id === HERMES && /^\s*\/(new|reset)\s*$/i.test(a.text)) a = { type: 'new', id: HERMES };
   const started = await pick(a.id).act(a); if (started && a.type === 'say') board.attach(a.text, started);
 }
 
 const server = serve(config, store, {
-  act, git, spent: async (days) => (await opencode?.spent?.(days)) ?? [], history: (id) => pick(id).history(id), prompt: (card) => board.text(card), changes: async (id) => (await pick(id).changes?.(id)) ?? [],
+  act, git, spent: async (days) => (await opencode?.spent?.(days)) ?? [], models: async () => { if (!opencode?.models) throw new Refused('OpenCode is not set up.'); return opencode.models(); }, history: (id) => pick(id).history(id), prompt: (card) => board.text(card), changes: async (id) => (await pick(id).changes?.(id)) ?? [],
   output: async (id, ref) => { const b = pick(id); if (!b.output) throw new Refused('There is no output to show.'); return b.output(id, ref); }, patch: async (id, file) => { const b = pick(id); if (!b.patch) throw new Refused('There are no changes to show.'); return b.patch(id, file); },
   talks: async () => (await pick(HERMES).talks?.()) ?? [], talk: async (id) => { const b = pick(HERMES); if (!b.talk) throw new Refused('There is no history to show.'); return b.talk(id); },
 });
-for (const b of new Set([opencode, hermes])) b?.start(); if (demo) for (const [text, repo] of IDEAS) await board.act({ type: 'card-add', text, repo, to: 'todo' });
+for (const b of new Set([opencode, hermes])) b?.start(); if (demo) for (const [text, repo] of IDEAS) await board.act({ type: 'card-add', text, repo, to: 'todo', place: '' });
 server.listen(config.port, config.host, () => {
   console.log(`${config.name} is open at ${config.url.origin}${config.demo ? ' (demo, made-up data)' : ''}`);
   if (!config.demo && config.url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(config.url.hostname)) console.warn('BOOTH_URL is not https, so your password and your agents\' output cross the network unencrypted. Put it behind HTTPS, for example with Tailscale Serve.');

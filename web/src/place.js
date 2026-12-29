@@ -17,6 +17,7 @@ const PANE = [22, 20]; // pixels in one window
  *   windows   optional: one [x, y, z, w, h, ry, rx] per job that has a room, best spots first
  *   doors     optional: ways to other places, { to, label, at, box }
  *   board     { panel, draw(c, w, h, rows, mood, jobs) }
+ *   overview  optional: true when its windows, screen and hologram show every job, also those in other places
  *   projects  (list of [name, weight]) => a hologram or a group of them, or null when there are none
  *   finish    () => { jobs(list), tick(t, dt, { working, busy }) }, run once the lights are in place
  */
@@ -49,9 +50,9 @@ export function createPlace({ seed, skyPower, design }) {
   };
   const desks = d.desks.map((spot, i) => ({ seat: 0, ...spot, key: 'desk' + i, desk: i })); const rest = d.rest.map((spot, i) => ({ seat: 0, ...spot, key: 'rest' + i, desk: -1 }));
 
-  /** Gives every job that is on stage a spot, moving people only when they have to. */
-  function setJobs(next) {
-    jobs = next; const active = next.filter((j) => ORDER[j.status] < ORDER.done).sort((a, z) => ORDER[a.status] - ORDER[z.status] || a.started - z.started); const done = next.filter((j) => j.status === 'done').sort((a, z) => z.updated - a.updated);
+  /** Gives every job that belongs here a spot, moving people only when they have to. */
+  function setJobs(next, all = next) {
+    jobs = d.overview ? all : next; const active = next.filter((j) => ORDER[j.status] < ORDER.done).sort((a, z) => ORDER[a.status] - ORDER[z.status] || a.started - z.started); const done = next.filter((j) => j.status === 'done').sort((a, z) => z.updated - a.updated);
     const was = new Map([...placed].map(([id, p]) => [id, p.spot])); for (const p of placed.values()) p.actor.root.visible = p.actor.bubble.visible = false; placed.clear();
     for (const [list, spots] of [[active.slice(0, desks.length), desks], [done.slice(0, rest.length), rest]]) {
       const taken = new Set(list.map((j) => was.get(j.id)).filter((x) => spots.includes(x)));
@@ -60,7 +61,7 @@ export function createPlace({ seed, skyPower, design }) {
     const wanted = []; for (const p of placed.values()) for (let i = 0; i < Math.min(2, p.job.helpers); i++) if (wanted.length < 5) wanted.push(p.spot.drone);
     while (helpers.length < wanted.length) { const h = drone(0, 2.6, 0, world, 1.1); h.setState('working'); root.add(h.root); helpers.push(h); } helpers.forEach((h, i) => { h.root.visible = i < wanted.length; if (wanted[i]) h.home = wanted[i]; });
     if (glass) { // rooms: the most urgent first, and nobody moves while they are listed
-      const list = [...next].sort((a, z) => ORDER[a.status] - ORDER[z.status] || z.updated - a.updated).slice(0, panes.length); const byId = new Map(list.map((j) => [j.id, j])); for (const w of panes) { w.job = byId.get(w.job?.id) ?? null; if (w.job) byId.delete(w.job.id); }
+      const list = [...jobs].sort((a, z) => ORDER[a.status] - ORDER[z.status] || z.updated - a.updated).slice(0, panes.length); const byId = new Map(list.map((j) => [j.id, j])); for (const w of panes) { w.job = byId.get(w.job?.id) ?? null; if (w.job) byId.delete(w.job.id); }
       for (const j of [...byId.values()].sort((a, z) => ORDER[a.status] - ORDER[z.status] || a.started - z.started)) panes.find((w) => !w.job).job = j; for (const w of panes) w.actor.state = w.job?.status ?? 'idle';
     }
     drawBoard(); drawProjects(); extra.jobs?.(jobs); frame = -1;

@@ -121,7 +121,7 @@ export const street = { seed: 21, skyPower: 0.44, design(kit) {
   b.light(1.6, 3.3, 3.7, '#fff', 7, 10, { stat: true }).light(-1.2, 11.4, 1.5, '#fff', 7, 8, { stat: true }).light(-3.4, 2.8, 1.0, '#fff', 2.2, 5, { stat: true });
 
   return {
-    view: { w: 20.9, h: 19.4, target: [0, 4.75, 0], focus: [0.2, 2.6, 1.2], yaw: 45, pitch: 29, yawRange: 44 }, env: { wet: 0.85, gloss: 0, rain: 1, clip: 7.53 },
+    overview: true, view: { w: 20.9, h: 19.4, target: [0, 4.75, 0], focus: [0.2, 2.6, 1.2], yaw: 45, pitch: 29, yawRange: 44 }, env: { wet: 0.85, gloss: 0, rain: 1, clip: 7.53 },
     desks, rest: BENCH.map((z) => ({ x: 4.3, z, ry: Math.PI / 2, drone: [5.0, 2.7, z] })), hermes: { x: -1.33, z: 0.75, ry: 0.72, job: 'tea' }, windows,
     doors: [{ to: 'room', label: 'Enter Chrome & Tonic', at: [0.4, 1.4, 0], box: [-0.45, 0, -0.5, 1.2, 2.7, 0] }, { to: 'alley', label: 'To Neon & Nori', at: [2.95, 1.6, -3.7], box: [1.8, 0, -4.1, 4.15, 4.4, -3.5] }],
     /** The roof screen counts every job by status, with the most urgent status on the left. */

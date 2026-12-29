@@ -46,7 +46,7 @@ describe('the board with Hermes', () => {
 });
 
 test('in the demo, a request to Hermes leaves the waiting cards alone', async () => {
-  const booth = await startBridge({ BOOTH_DEMO: 'true' }); try { await booth.watch(); await until(() => booth.board?.cards.length === 8, 'the cards'); const waiting = () => booth.board.cards.filter((c) => c.lane === 'todo').length; assert.equal(waiting(), 3); await booth.act({ type: 'say', id: 'hermes', text: 'hello', when: 'next' }); await booth.lane('hello', 'hermes', 'working'); await sleep(300); assert.equal(waiting(), 3); assert.equal(booth.board.cards.length, 9); } finally { await booth.stop(); }
+  const booth = await startBridge({ BOOTH_DEMO: 'true' }); try { await booth.watch(); await until(() => booth.board?.cards.length === 10, 'the cards'); const waiting = () => booth.board.cards.filter((c) => c.lane === 'todo').length; assert.equal(waiting(), 3); await booth.act({ type: 'say', id: 'hermes', text: 'hello', when: 'next' }); await booth.lane('hello', 'hermes', 'working'); await sleep(300); assert.equal(waiting(), 3); assert.equal(booth.board.cards.length, 11); } finally { await booth.stop(); }
 });
 
 const missing = spawnSync('opencode', ['--version']).status !== 0 && 'OpenCode is not installed here';

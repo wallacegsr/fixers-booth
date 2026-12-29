@@ -97,7 +97,8 @@ export function createStage(canvas, labels, { start, onPick, onGo, onLite }) {
       const next = Object.hasOwn(PLACES, name ?? '') ? name : 'street'; clearTimeout(leaving); const way = place?.doors.find((q) => q.to === next);
       if (way && !calm.matches) { cam.aim = way.at; cam.tZoom = 3.4; wake(900); leaving = setTimeout(() => arrive(next), 380); } else arrive(next); return next;
     },
-    update(state, nextMood, nextLevel) { shown = [state, nextMood, nextLevel]; mood = nextMood; level = nextLevel; names = new Map(state.jobs.map((j) => [j.id, j.code])); place.setMood(mood); place.setHermes(state.hermes.status); place.setJobs(state.jobs); wake(1500); },
+    /** "look" says for a place which jobs are in it, and its mood. */
+    update(state, look, nextLevel) { shown = [state, look, nextLevel]; const here = look(where); mood = here.mood; level = nextLevel; names = new Map(state.jobs.map((j) => [j.id, j.code])); place.setMood(mood); place.setHermes(state.hermes.status); place.setJobs(here.jobs, state.jobs); wake(1500); },
     choose(id) { chosen = id; place.choose(id); wake(300); }, setLite(on, byHand = false) { lite = on; perf.chosen ||= byHand; layout(); }, stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, mood, speed, lite, where }),
   };
   api.go(start); layout(); requestAnimationFrame((n) => { last = n; loop(n); }); return api;

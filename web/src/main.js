@@ -1,13 +1,14 @@
 import { createAlerts } from './alerts.js';
 import { createBoard } from './board.js';
-import { LIVE, byTouch } from './dom.js';
+import { LIVE, STATUS, byTouch } from './dom.js';
 import { createHistory } from './history.js';
 import { count, createPanel } from './panel.js';
+import { PLACES, createPlaces } from './places.js';
 import { createProjects } from './projects.js';
 import { createStage } from './stage.js';
 import { createUsage } from './usage.js';
 
-const $ = (id) => document.getElementById(id); let state = null; let stage = null; let panel = null; let board = null; let alerts = null; let projects = null; let usage = null; let history = null; let data = { saved: true, cards: [] }; let stream = null; let online = false;
+const $ = (id) => document.getElementById(id); let state = null; let stage = null; let panel = null; let board = null; let alerts = null; let projects = null; let usage = null; let history = null; let models = null; let data = { saved: true, cards: [] }; let stream = null; let online = false;
 const load = (k) => { try { return localStorage.getItem('booth-' + k); } catch { return null; } }; const keep = (k, v) => { try { localStorage.setItem('booth-' + k, v); } catch { /* private window */ } }; const saved = (k) => load(k) === 'yes'; const save = (k, v) => keep(k, v ? 'yes' : 'no');
 
 async function call(path, body) {
@@ -18,22 +19,36 @@ const act = (action) => call('/api/act', action);
 /** Asks before something that cannot be taken back. */
 const sure = (title, text, yes) => new Promise((done) => { const d = $('sure'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }); d.showModal(); }); for (const b of $('sure').querySelectorAll('button')) b.addEventListener('click', () => $('sure').close(b.value));
 
+const together = () => saved('together');
+/** Who is in a place, and its mood. The street is the lookout: it takes on the mood of everyone, so nobody waits out of sight. */
+const look = (name) => { const jobs = together() ? state.jobs : state.jobs.filter((j) => j.place === name); return { jobs, mood: moodOf(name === 'street' ? state : { ...state, jobs }) }; };
 /** The whole room takes on the most urgent thing happening in it. */
 function moodOf(s) { if (!online || (s.links.opencode !== 'up' && s.links.hermes !== 'up')) return 'away'; const all = [s.hermes.status, ...s.jobs.map((j) => j.status)]; return ['needs', 'error', 'working', 'paused'].find((m) => all.includes(m)) ?? 'idle'; }
 function show() {
-  if (!state) return; const total = state.hermes.tokens + state.jobs.reduce((a, j) => a + j.tokens, 0); const mood = moodOf(state); stage?.update(state, mood, Math.min(1, total / state.gauge)); state.cards = data.cards; panel.update(state); board.update(null, state); projects.update(state); usage.update(state); history.update(state); placeOf('projects').hidden = state.links.opencode === 'off';
+  if (!state) return; const total = state.hermes.tokens + state.jobs.reduce((a, j) => a + j.tokens, 0); stage?.update(state, look, Math.min(1, total / state.gauge)); models.update(state, data.saved); marks(); state.cards = data.cards; panel.update(state); board.update(null, state); projects.update(state); usage.update(state); history.update(state); placeOf('projects').hidden = state.links.opencode === 'off';
   const text = { up: 'connected', down: 'not connected', off: 'not set up' }; for (const k of ['opencode', 'hermes']) { const e = $('link-' + k); const v = online ? state.links[k] : 'down'; e.dataset.link = v; e.title = text[v]; e.querySelector('span').textContent = v === 'up' ? '' : text[v]; }
-  $('total').textContent = count(total); $('gauge').title = `Shows usage in detail. The tank is full at ${count(state.gauge)} tokens`; const need = [state.hermes, ...state.jobs].filter((j) => j.status === 'needs').length; document.title = (need ? `(${need}) Needs you - ` : '') + state.name; $('alert').textContent = need ? `${need} waiting for you` : ''; $('alert').hidden = !need;
+  $('total').textContent = count(total); $('gauge').title = `Shows usage in detail. The tank is full at ${count(state.gauge)} tokens`; const need = [state.hermes, ...state.jobs].filter((j) => j.status === 'needs').length; document.title = (need ? `(${need}) Needs you - ` : '') + state.name; $('alert').firstElementChild.textContent = need ? `${need} waiting for you` : ''; $('alert').hidden = !need;
   const working = state.jobs.filter((j) => j.status === 'working'); const paused = state.jobs.filter((j) => j.status === 'paused'); $('pause-all').hidden = !state.canPause || !working.length; $('resume-all').hidden = !paused.length; $('stop-all').hidden = !(working.length + paused.length + need) && state.hermes.status !== 'working'; $('offline').hidden = online;
 }
 
+/** Marks on the tabs: what goes on in the places you are not looking at. */
+function marks() {
+  for (const [name, p] of Object.entries(PLACES)) {
+    const mine = together() ? [] : state.jobs.filter((j) => j.place === name); const top = online ? ['needs', 'error', 'working', 'paused', 'done'].find((k) => mine.some((j) => j.status === k)) : undefined; const n = mine.filter((j) => j.status === top).length; const b = placeOf(name); const text = `${p.name}, ${p.kind}: ${p.what.toLowerCase()}${top ? `. ${n} ${STATUS[top].toLowerCase()}` : ''}`;
+    if (b.title === text) continue; b.title = text; b.setAttribute('aria-label', text); if (top) b.dataset.status = top; else delete b.dataset.status; b.dataset.n = top === 'needs' ? n : '';
+  }
+}
+/** Opens a job, and goes to where it is if you are looking at a scene. */
+function meet(id) { panel.choose(id, true); const j = state.jobs.find((x) => x.id === id); if (j && stage && !together() && $('app').dataset.view === 'scene') travel(j.place); }
+
 function open(me) {
   $('door').hidden = true; $('app').hidden = false; $('leave').hidden = me.demo; $('demo').hidden = !me.demo; $('name').textContent = me.name;
-  panel ??= createPanel($('side'), { act, onChoose: (id) => stage?.choose(id), lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines), prompt: (id) => call('/api/card?id=' + encodeURIComponent(id)).then((r) => r.text), moveCard: (...a) => board.move(...a), sure, onHistory: () => history.show(), fold: load('fold') ?? '', onFold: (v) => keep('fold', v),
+  panel ??= createPanel($('side'), { act, onChoose: (id) => stage?.choose(id), onPlace: (name) => travel(name), here: () => (stage && !together() && $('app').dataset.view === 'scene' ? stage.stats().where : 'room'), lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines), prompt: (id) => call('/api/card?id=' + encodeURIComponent(id)).then((r) => r.text), moveCard: (...a) => board.move(...a), sure, onHistory: () => history.show(), fold: load('fold') ?? '', onFold: (v) => keep('fold', v),
     output: (id, ref) => call(`/api/output?id=${encodeURIComponent(id)}&ref=${encodeURIComponent(ref)}`).then((r) => r.text), changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)), patch: (id, file) => call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch) });
-  alerts ??= createAlerts($('alerts'), { on: saved('alerts'), onSave: (on) => save('alerts', on), onOpen: (id) => panel.choose(id, true), tell: panel.tell, warn: panel.warn }); $('alerts').hidden = byTouch();
+  alerts ??= createAlerts($('alerts'), { on: saved('alerts'), onSave: (on) => save('alerts', on), onOpen: (id) => (id === 'hermes' ? panel.choose(id, true) : meet(id)), tell: panel.tell, warn: panel.warn }); $('alerts').hidden = byTouch();
   board ??= createBoard($('board'), { send: (action, after) => panel.run(action, after, true), sure, onEdit: (c, to) => panel.edit(c, to), onOpen: (c) => { if (c.by === 'hermes' ? LIVE.has(c.status) : c.lane === 'opencode' && state.jobs.some((j) => j.id === c.ref)) panel.choose(c.by === 'hermes' ? 'hermes' : c.ref, true); else panel.edit(c); } });
   const ask = (path, q) => call(`${path}?${new URLSearchParams(q)}`); usage ??= createUsage($('usage'), $('usage-box'), { count, spent: (days) => ask('/api/spent', { days }).then((r) => r.models) });
+  models ??= createPlaces($('places-box'), { load: () => call('/api/models'), set: act, together, onTogether: (on) => { save('together', on); show(); } });
   history ??= createHistory($('history-box'), { list: () => call('/api/talks').then((r) => r.talks), read: (id) => ask('/api/talk', { id }), output: (ref) => ask('/api/output', { id: 'hermes', ref }).then((r) => r.text), run: act, count, onBoard: (text) => panel.run({ type: 'card-add', text, repo: '', to: 'todo' }, () => panel.tell('Added to the board, under To do.'), true), onDone: () => { panel.choose('hermes', true); if (!byTouch()) panel.focus(); } });
   projects ??= createProjects($('projects'), { send: (action, after) => panel.run(action, after, true), sure, refresh: () => call('/api/projects'), look: (repo) => ask('/api/project', { repo }), patch: (repo, file) => ask('/api/project', { repo, file }).then((r) => r.patch), onJob: (repo) => panel.startIn(repo) });
   if (!stage) { try { stage = createStage($('view'), $('labels'), { start: load('place'), onPick: (id) => panel.choose(id), onGo: travel, onLite: (on) => effects(on) }); stage.setLite(saved('lite'), saved('lite')); } catch (e) { console.error(e); for (const b of places) b.hidden = !FLAT.has(b.dataset.place); } travel(load('place') ?? 'street'); }
@@ -54,6 +69,7 @@ function travel(to) { const flat = FLAT.has(to) || !stage; const name = FLAT.has
 const hush = (on) => { $('hide').setAttribute('aria-pressed', String(on)); save('hide', on); panel?.hide(on); board?.hide(on); projects?.hide(on); history?.hide(on); alerts?.hide(on); }; $('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));
 async function all(type, from) { for (const id of state.jobs.filter((j) => from.includes(j.status)).map((j) => j.id)) await act({ type, id }).catch((e) => { $('note').textContent = e.message; $('note').hidden = false; }); }
 $('pause-all').addEventListener('click', () => all('pause', ['working'])); $('resume-all').addEventListener('click', () => all('resume', ['paused']));
+$('alert').firstElementChild.addEventListener('click', () => { if (state.hermes.status === 'needs') panel.choose('hermes', true); else { const j = state.jobs.find((x) => x.status === 'needs'); if (j) meet(j.id); } }); for (const id of ['places-set', 'where-models']) $(id).addEventListener('click', () => void models.show());
 let armed = 0; $('stop-all').addEventListener('click', async (e) => {
   const b = e.currentTarget; if (Date.now() > armed) { armed = Date.now() + 4000; b.textContent = 'Really stop everything?'; setTimeout(() => { b.textContent = 'Stop all'; }, 4000); return; } armed = 0; b.textContent = 'Stop all';
   if (['working', 'needs'].includes(state.hermes.status)) await act({ type: 'stop', id: 'hermes' }).catch(() => {}); await all('stop', ['working', 'paused', 'needs']); // Hermes first, so it cannot start another job meanwhile

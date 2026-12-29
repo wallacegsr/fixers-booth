@@ -3,22 +3,25 @@
 import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
 import { sse } from './sse.ts';
-import { LONG, Refused, clean, hunks, printed, type Action, type Ask, type Backend, type Field, type FileChange, type Job, type Line, type Plan, type Spent, type Store } from './store.ts';
+import { thinking, type Rule } from './places.ts';
+import { LONG, PLACES, Refused, clean, hunks, printed, type Action, type Ask, type Backend, type Field, type FileChange, type Job, type Line, type Models, type Place, type Plan, type Spent, type Store } from './store.ts';
 import * as usage from './usage.ts';
 
 interface Tokens { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
+interface Ref { providerID: string; id: string; variant?: string }
+interface Worker { id: string; mode: string; hidden: boolean; model?: Ref; permissions?: Rule[] }
 interface Info {
-  id: string; parentID?: string; projectID: string; title?: string; tokens: Tokens; outcome?: 'succeeded' | 'failed' | 'interrupted';
+  id: string; parentID?: string; projectID: string; title?: string; tokens: Tokens; outcome?: 'succeeded' | 'failed' | 'interrupted'; agent?: string; model?: Ref; metadata?: any;
   time: { created: number; updated: number; idle?: number; viewed?: number; archived?: number }; location: { directory: string };
 }
 interface Session {
   id: string; parent: string; dir: string; project: string; title: string; tokens: Tokens; created: number; updated: number; idle: number; viewed: number;
-  outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>; edited: number;
+  outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>; edited: number; agent: string; model: Ref | null; place: Place | '';
 }
 interface Diff { file: string; patch: string; additions: number; deletions: number; status: string; more?: boolean }
 interface Event { type: string; created: number; location?: { directory: string }; data: Record<string, any> }
 
-const TYPES = ['session.created', 'session.renamed', 'session.moved', 'session.archived', 'session.unarchived', 'session.deleted', 'session.viewed', 'session.usage.updated',
+const TYPES = ['session.created', 'session.renamed', 'session.moved', 'session.archived', 'session.unarchived', 'session.deleted', 'session.viewed', 'session.agent.selected', 'session.model.selected', 'session.usage.updated',
   'session.inbox.enqueued', 'session.inbox.delivered', 'session.inbox.cancelled', 'session.execution.started', 'session.execution.succeeded', 'session.execution.failed',
   'session.execution.interrupted', 'session.step.started', 'session.step.ended', 'session.text.ended', 'session.tool.input.started', 'session.tool.called', 'session.tool.success', 'session.tool.failed',
   'session.retry.scheduled', 'session.compaction.started', 'permission.asked', 'permission.replied', 'form.created', 'form.replied', 'form.cancelled', 'vcs.branch.updated', 'rpc.booth-hold.changed', 'rpc.booth-usage.changed'];
@@ -26,6 +29,8 @@ const NAMES = ['KITE', 'MOTH', 'RAVEN', 'EMBER', 'LYNX', 'ONYX', 'PIXEL', 'ROOK'
 const LOOKS = 6;
 const hash = (s: string): number => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 const none = (): Tokens => ({ input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } });
+/** The place a job was started for goes along with it, so it is still known after a restart. */
+const placeIn = (metadata: any): Place | '' => { const p = metadata?.booth?.place; return PLACES.includes(p) ? p : ''; };
 const HOLD = 'booth-hold'; const MOST_BYTES = 32_000_000;
 
 /** One line about a tool call, in plain words. */
@@ -135,6 +140,15 @@ export class OpenCode implements Backend {
     const [{ data }, names] = await Promise.all([this.#api<{ data: any }>('GET', `/api/experimental/session/stats?from=${Date.now() - days * 86_400_000}&tools=none`, undefined, 30_000), this.#api<{ data: { id: string; name: string }[] }>('GET', `/api/provider?${this.#at(this.#config.workspace)}`).then((r) => new Map(r.data.map((p) => [p.id, p.name])), () => new Map<string, string>())]);
     return (data.models ?? []).map((m: any) => ({ provider: clean(names.get(m.model.providerID) ?? m.model.providerID, 80), model: clean(m.model.id, 120), steps: m.steps, tokens: m.tokens.input + m.tokens.output + m.tokens.reasoning + m.tokens.cache.write, cached: m.tokens.cache.read, cost: m.cost })).slice(0, 60);
   }
+  /** Who can work in a folder. OpenCode reads its settings in the background when a folder is first used, so an empty list can mean "not yet". */
+  async #workers(dir: string): Promise<Worker[]> { for (let i = 0; ; i++) { const { data } = await this.#api<{ data: Worker[] }>('GET', `/api/agent?${this.#at(dir)}`); if (data.length || i > 9) return data; await new Promise((r) => setTimeout(r, 300)); } }
+  async models(): Promise<Models> {
+    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.'); const at = this.#at(this.#config.workspace);
+    const workers = await this.#workers(this.#config.workspace); const [{ data }, usual, makers] = await Promise.all([this.#api<{ data: any[] }>('GET', `/api/model?${at}`), this.#api<{ data: any }>('GET', `/api/model/default?${at}`), this.#api<{ data: { id: string; name: string }[] }>('GET', `/api/provider?${at}`).then((r) => new Map(r.data.map((p) => [p.id, p.name])), () => new Map<string, string>())]);
+    const models = data.filter((m) => m.enabled && m.status !== 'deprecated' && (m.type ?? 'chat') === 'chat' && m.capabilities?.tools).slice(0, 500).map((m) => { const c = m.cost?.[0]; return { provider: String(m.providerID), maker: clean(makers.get(m.providerID) ?? m.providerID, 80), id: String(m.id), name: clean(m.name || m.id, 120), variants: (m.variants ?? []).map((v: any) => String(v.id)).slice(0, 20), price: c && (c.input || c.output) ? [c.input, c.output] as [number, number] : null }; });
+    const nameOf = (ref?: Ref): string => (ref ? models.find((m) => m.provider === ref.providerID && m.id === ref.id)?.name ?? clean(ref.id, 120) : clean(usual.data?.name ?? '', 120)); const own = nameOf(workers.find((w) => w.id === 'build')?.model);
+    return { models, usual: { street: nameOf(workers.find((w) => w.id === 'plan')?.model), room: own, alley: own } };
+  }
   /** Runs a script in the workspace folder, without a model. The arguments go along separately, so nothing in them is read as a command. */
   async shell(script: string, args: string[], seconds: number): Promise<{ code: number; out: string }> {
     const quote = (s: string): string => { if (s.includes('\0')) throw new Refused('That is not allowed here.'); return `'${s.replaceAll("'", "'\\''")}'`; }; const at = this.#at(this.#config.workspace);
@@ -165,7 +179,7 @@ export class OpenCode implements Backend {
   // ------------------------------------------------------------ events
   #add(i: Info): Session {
     const s: Session = { id: i.id, parent: i.parentID ?? '', dir: i.location.directory, project: i.projectID, title: i.title ?? '', tokens: i.tokens ?? none(), created: i.time.created, updated: i.time.updated,
-      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map(), edited: 0 };
+      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map(), edited: 0, agent: i.agent ?? '', model: i.model ?? null, place: placeIn(i.metadata) };
     this.#sessions.set(i.id, s); return s;
   }
   #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string }): void {
@@ -185,7 +199,7 @@ export class OpenCode implements Backend {
   #apply({ type, data, created, location }: Event): void {
     if (type === 'server.connected') return;
     if (type === 'session.created') {
-      if (!this.#sessions.has(data.sessionID)) this.#add({ id: data.sessionID, parentID: data.parentID, projectID: data.projectID, title: data.title, tokens: none(), time: { created, updated: created }, location: data.location });
+      if (!this.#sessions.has(data.sessionID)) this.#add({ id: data.sessionID, parentID: data.parentID, projectID: data.projectID, title: data.title, tokens: none(), time: { created, updated: created }, location: data.location, agent: data.agent, model: data.model, metadata: data.metadata });
       const root = this.#root(data.sessionID); if (data.parentID && root && this.#held.has(root.id)) void this.#hold([data.sessionID], data.location.directory).catch(() => {}); // started just as the job was paused
       if (data.parentID && root) this.#store.line(root.id, 'note', `Helper started: ${data.title ?? 'side job'}`, created);
       if (!this.#projects.has(data.projectID)) void this.#project(); this.#publish(); return;
@@ -208,7 +222,9 @@ export class OpenCode implements Backend {
       case 'session.inbox.delivered': { const text = s.waiting.get(data.inboxID); s.waiting.delete(data.inboxID); if (text) say('you', text); break; }
       case 'session.inbox.cancelled': s.waiting.delete(data.inboxID); break;
       case 'session.execution.started': s.running = true; s.error = ''; s.outcome = ''; s.now = 'Thinking'; if (own) void this.#branch(s); break;
-      case 'session.step.started': s.now = 'Thinking'; break;
+      case 'session.agent.selected': s.agent = data.agent; break;
+      case 'session.model.selected': s.model = data.model; break;
+      case 'session.step.started': s.now = 'Thinking'; s.agent = data.agent; s.model = data.model; break;
       case 'session.step.ended': if (data.files?.length) root.edited = created; this.#plan(usage.claude(data.native, created)); break;
       case 'session.tool.input.started': s.tools.set(data.id, data.name); break;
       case 'session.tool.called': { const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text, `${data.assistantMessageID}/${data.id}`); break; }
@@ -257,7 +273,8 @@ export class OpenCode implements Backend {
         : busy.length ? (s.running ? s.now || 'Working' : `Waiting for a helper: ${busy[0]!.title || 'side job'}`) : s.outcome === 'failed' ? s.error : s.outcome === 'succeeded' ? 'Finished' : s.outcome === 'interrupted' ? 'Stopped' : 'Not started';
       const t = family.reduce((a, x) => ({ n: a.n + x.tokens.input + x.tokens.output + x.tokens.reasoning + x.tokens.cache.write, c: a.c + x.tokens.cache.read }), { n: 0, c: 0 });
       jobs.push({ id: s.id, code: this.#name(s.id, used), look: hash(s.id + 'look') % LOOKS, title: clean(s.title, 160) || 'Untitled job', repo: clean(this.#projects.get(s.project) ?? basename(s.dir), 80), branch: s.branch, status, now: clean(now, 400),
-        tokens: t.n, cached: t.c, started: s.created, updated: s.updated, helpers: busy.filter((x) => x !== s).length, queued: s.waiting.size, ask, seen, end: busy.length ? '' : s.outcome, edited: s.edited });
+        tokens: t.n, cached: t.c, started: s.created, updated: s.updated, helpers: busy.filter((x) => x !== s).length, queued: s.waiting.size, ask, seen, end: busy.length ? '' : s.outcome, edited: s.edited,
+        place: s.place || (s.agent === 'plan' ? 'street' : 'room'), model: s.model ? clean(s.model.id + (s.model.variant && s.model.variant !== 'default' ? ` (${s.model.variant})` : ''), 120) : '' });
     }
     this.#store.state.jobs = jobs.slice(-40); this.#store.changed();
   }
@@ -306,7 +323,7 @@ export class OpenCode implements Backend {
   async prompt(ref: string): Promise<string> { const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${encodeURIComponent(ref)}/message?limit=10&order=asc`); return String(data.find((m) => m.type === 'user')?.text ?? ''); }
   async act(a: Action): Promise<string | void> {
     if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
-    if (a.type === 'start') return this.#begin(a.repo, a.text);
+    if (a.type === 'start') return this.#begin(a.repo, a.text, a.place);
     const s = this.#sessions.get(a.id); if (!s || s.parent) throw new Refused('That job is no longer there.');
     const family = this.#family(s.id); const busy = family.filter((x) => x.running); const ids = family.map((x) => x.id); const path = `/api/session/${s.id}`;
     const asker = 'ask' in a ? family.find((x) => x.asks.has(a.ask)) : undefined; if ('ask' in a && !asker) throw new Refused('That question has already been answered.');
@@ -342,10 +359,12 @@ export class OpenCode implements Backend {
   }
   async #hold(ids: string[], dir: string): Promise<void> { for (const id of (await this.#rpc('hold', ids, dir)).output.held) this.#held.add(id); }
   async #release(ids: string[], dir: string): Promise<void> { await this.#rpc('release', ids, dir); for (const id of ids) { this.#held.delete(id); this.#gated.delete(id); } }
-  async #begin(repo: string, text: string): Promise<string> {
-    if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');
+  /** A job that thinks uses the "plan" agent when there is one, and rules of its own that keep it from changing files. */
+  async #thinker(dir: string): Promise<{ agent?: string; permissions: Rule[] }> { const all = (await this.#workers(dir)).filter((w) => w.mode !== 'subagent' && !w.hidden); const plan = all.find((w) => w.id === 'plan'); return { ...(plan ? { agent: 'plan' } : {}), permissions: thinking((plan ?? all[0])?.permissions ?? []) }; }
+  async #begin(repo: string, text: string, place: Place): Promise<string> {
+    if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.'); const directory = `${this.#config.workspace}/${repo}`; const pick = this.#store.state.places[place];
     // Giving it a title saves the model call OpenCode would otherwise make to think of one.
-    const title = clean(text.split('\n').find((l) => l.trim()) ?? 'New job', 70); const { data } = await this.#api<{ data: Info }>('POST', '/api/session', { location: { directory: `${this.#config.workspace}/${repo}` }, title });
+    const title = clean(text.split('\n').find((l) => l.trim()) ?? 'New job', 70); const { data } = await this.#api<{ data: Info }>('POST', '/api/session', { location: { directory }, title, metadata: { booth: { place } }, ...(pick ? { model: { providerID: pick.provider, id: pick.id, ...(pick.variant ? { variant: pick.variant } : {}) } } : {}), ...(place === 'street' ? await this.#thinker(directory) : {}) });
     if (!this.#sessions.has(data.id)) this.#add(data); await this.#api('POST', `/api/session/${data.id}/prompt`, { text }); return data.id;
   }
 }

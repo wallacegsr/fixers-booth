@@ -1,12 +1,13 @@
 // The board: prompts as cards in four lists. Drag one to an agent to give it that prompt.
 import { LIVE, STATUS, ago, el, sendOnEnter } from './dom.js';
+import { PLACES } from './places.js';
 
 const LANES = [['todo', 'To do', '待機', 'Prompts you put here wait until you give them to someone.'], ['hermes', 'Hermes', '仲介', 'Drop a card here and Hermes starts on it.'], ['opencode', 'OpenCode', '作業', 'Drop a card here and OpenCode starts on it.'], ['done', 'Done', '完了', 'Nothing finished yet.']];
 
 export function createBoard(root, { send, onOpen, onEdit, sure }) {
   let cards = []; let state = null; let hidden = false; let drag = null; let press = null; let late = false; let dropped = -999; let shown = ''; const say = (t) => (hidden ? 'Hidden' : t);
   const list = {}; const count = {}; const lanes = {}; const job = (c) => state.jobs.find((j) => j.id === c.ref); const nameOf = (c) => (c.by === 'hermes' ? 'HERMES' : c.by ? job(c)?.code ?? 'OPENCODE' : '');
-  const quick = el('textarea', { id: 'quick', rows: 1, maxLength: 12_000, placeholder: 'Add a prompt', 'aria-label': 'Add a prompt to the board' }); const addQuick = () => { const text = quick.value.trim(); if (text) void send({ type: 'card-add', text, repo: '', to: 'todo' }, () => { quick.value = ''; }); }; sendOnEnter(quick, addQuick);
+  const quick = el('textarea', { id: 'quick', rows: 1, maxLength: 20_000, placeholder: 'Add a prompt', 'aria-label': 'Add a prompt to the board' }); const addQuick = () => { const text = quick.value.trim(); if (text) void send({ type: 'card-add', text, repo: '', to: 'todo' }, () => { quick.value = ''; }); }; sendOnEnter(quick, addQuick);
   const clear = el('button', { type: 'button', class: 'mini', onclick: async () => { if (await sure('Clear the Done list?', 'The cards are deleted. The work itself is not touched.', 'Clear')) void send({ type: 'cards-clear' }); } }, 'Clear');
   const off = el('p', { id: 'unsaved', hidden: true }, 'The board is lost when Fixer\'s Booth restarts. To keep it, add a volume at /data.');
   const row = el('div', { id: 'lanes' }, LANES.map(([id, name, jp]) => (lanes[id] = el('section', { class: 'lane', 'data-lane': id, 'data-jp': jp, 'aria-label': name }, el('header', {}, el('h2', {}, name), el('span', { class: 'jp', 'aria-hidden': 'true' }, jp), count[id] = el('b', {}), id === 'done' && clear), id === 'todo' && quick, list[id] = el('ul', {}))))); root.append(off, row);
@@ -14,7 +15,7 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
   function card(c) {
     const j = c.by === 'opencode' ? job(c) : null; const live = LIVE.has(c.status); const now = live && c.status !== 'queued' ? (c.by === 'hermes' ? state.hermes.now : j?.now) : c.status === 'queued' ? (c.ref ? 'Waiting its turn' : 'Starting') : c.note; const who = nameOf(c);
     return el('li', { class: 'card', 'data-id': c.id, 'data-status': c.status || 'idle', 'aria-busy': String(c.busy) },
-      el('button', { type: 'button', class: 'open', onclick: () => { if (performance.now() - dropped > 150) onOpen(c); } }, el('span', { class: 'by' }, who && el('b', {}, who), c.status && el('i', {}, STATUS[c.status])), el('strong', {}, say(c.title)), now && el('span', { class: 'doing' }, live ? say(now) : now), el('small', {}, [c.repo && say(c.repo), ago(c.moved)].filter(Boolean).join(' · '))),
+      el('button', { type: 'button', class: 'open', onclick: () => { if (performance.now() - dropped > 150) onOpen(c); } }, el('span', { class: 'by' }, who && el('b', {}, who), c.status && el('i', {}, STATUS[c.status])), el('strong', {}, say(c.title)), now && el('span', { class: 'doing' }, live ? say(now) : now), el('small', {}, [c.by !== 'hermes' && PLACES[c.place]?.short, c.repo && say(c.repo), ago(c.moved)].filter(Boolean).join(' · '))),
       el('button', { type: 'button', class: 'more', 'aria-label': 'Card options', title: 'Card options', onclick: () => onEdit(c) }, '⋯'));
   }
   function render() {

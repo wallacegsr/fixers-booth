@@ -9,9 +9,9 @@ import { fakeModel } from './fake-model.mjs';
 
 const freePort = () => new Promise((r) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 
-export async function openCodeRig({ repos = ['demo-shop', 'demo-api'], permissions, plugin = true, log = false, provider = 'fake', headers } = {}) {
+export async function openCodeRig({ repos = ['demo-shop', 'demo-api'], permissions, plugin = true, log = false, provider = 'fake', headers, onRequest } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'booth-rig-'))); const dir = (...p) => { const d = join(root, ...p); mkdirSync(d, { recursive: true }); return d; };
-  const model = fakeModel({ headers }); const modelPort = await model.listen(); const port = await freePort(); const password = 'rig-' + Math.random().toString(36).slice(2);
+  const model = fakeModel({ headers, onRequest }); const modelPort = await model.listen(); const port = await freePort(); const password = 'rig-' + Math.random().toString(36).slice(2);
   const env = { PATH: process.env.PATH, HOME: dir('home'), XDG_CONFIG_HOME: dir('config'), XDG_DATA_HOME: dir('data'), XDG_STATE_HOME: dir('state'), XDG_CACHE_HOME: dir('cache'), TMPDIR: dir('tmp'), OPENCODE_PASSWORD: password, GIT_CONFIG_GLOBAL: '/dev/null' };
   const work = dir('workspace');
   for (const name of repos) {
@@ -21,7 +21,7 @@ export async function openCodeRig({ repos = ['demo-shop', 'demo-api'], permissio
   }
   writeFileSync(join(dir('config', 'opencode'), 'opencode.json'), JSON.stringify({
     $schema: 'https://opencode.ai/config.json', model: provider + '/scripted',
-    providers: { [provider]: { name: 'Fake', package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: `http://127.0.0.1:${modelPort}/v1`, apiKey: 'none', transport: 'http' }, models: { scripted: { name: 'Scripted' } } } },
+    providers: { [provider]: { name: 'Fake', package: '@opencode/ai/providers/openai-compatible', settings: { baseURL: `http://127.0.0.1:${modelPort}/v1`, apiKey: 'none', transport: 'http' }, models: { scripted: { name: 'Scripted' }, quick: { name: 'Quick', variants: [{ id: 'low', settings: { reasoningEffort: 'low' } }, { id: 'high', settings: { reasoningEffort: 'high' } }] } } } },
     permissions: permissions ?? [{ action: '*', resource: '*', effect: 'allow' }, { action: 'shell', resource: 'npm *', effect: 'ask' }],
     plugins: plugin ? [resolve(import.meta.dirname, '../opencode-plugin')] : [],
   }));

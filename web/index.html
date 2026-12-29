@@ -31,8 +31,8 @@
       <p class="link" id="link-opencode"><b>OpenCode</b> <span></span></p>
       <button type="button" id="gauge"><b id="total">0</b> tokens</button>
       <p id="demo" hidden>Demo<span class="full"> with made-up data</span></p>
-      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false" title="The Steep End, the café"><span class="full">The Steep End</span><span class="short">Café</span></button><button type="button" data-place="room" aria-pressed="false" title="Chrome &amp; Tonic, the bar"><span class="full">Chrome &amp; Tonic</span><span class="short">Bar</span></button><button type="button" data-place="alley" aria-pressed="false" title="Neon &amp; Nori, the restaurant"><span class="full">Neon &amp; Nori</span><span class="short">Restaurant</span></button><button type="button" data-place="board" aria-pressed="false">Board</button><button type="button" data-place="projects" aria-pressed="false">Projects</button></div>
-      <p id="alert" role="status" hidden></p>
+      <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false"><i aria-hidden="true" lang="ja">茶</i><span class="full">The Steep End</span><span class="short">Café</span></button><button type="button" data-place="room" aria-pressed="false"><i aria-hidden="true" lang="ja">酒</i><span class="full">Chrome &amp; Tonic</span><span class="short">Bar</span></button><button type="button" data-place="alley" aria-pressed="false"><i aria-hidden="true" lang="ja">麺</i><span class="full">Neon &amp; Nori</span><span class="short">Restaurant</span></button><button type="button" data-place="board" aria-pressed="false">Board</button><button type="button" data-place="projects" aria-pressed="false">Projects</button></div>
+      <p id="alert" role="status" hidden><button type="button" title="Go to who is waiting"></button></p>
       <button type="button" id="usage" title="How much of your subscriptions is used. Click for details" hidden></button>
     </header>
     <section id="board" aria-label="Board" hidden></section>
@@ -44,6 +44,7 @@
       <button type="button" id="resume-all" hidden>Resume all</button>
       <button type="button" id="stop-all" hidden>Stop all</button>
       <span></span>
+      <button type="button" id="places-set" title="What each place is for, and which model works there">Places</button>
       <button type="button" id="alerts" aria-pressed="false" title="Tells you when an agent needs you or is done, while you look at something else">Alerts</button>
       <button type="button" id="effects" aria-pressed="false">Fewer effects</button>
       <button type="button" id="hide" aria-pressed="false">Hide details</button>
@@ -59,13 +60,19 @@
     <form id="fresh" hidden>
       <h2 id="fresh-title">New job</h2>
       <label for="job">What should be done?</label>
-      <textarea id="job" rows="5" maxlength="12000"></textarea>
+      <textarea id="job" rows="5" maxlength="20000"></textarea>
       <fieldset id="via"><legend>Who should take it?</legend>
         <label class="pick"><input type="radio" name="via" value="hermes" checked><span>Hermes</span></label>
         <label class="pick"><input type="radio" name="via" value="opencode"><span>OpenCode</span></label>
         <label class="pick"><input type="radio" name="via" value="todo"><span>Nobody yet</span></label>
       </fieldset>
       <p class="hint" id="via-hint"></p>
+      <fieldset id="where" hidden><legend>What kind of work is it?</legend>
+        <label class="pick"><input type="radio" name="place" value="street"><span>Think</span></label>
+        <label class="pick"><input type="radio" name="place" value="room" checked><span>Build</span></label>
+        <label class="pick"><input type="radio" name="place" value="alley"><span>Quick order</span></label>
+        <p class="hint"><span id="where-hint"></span> <button type="button" id="where-models">Change model</button></p>
+      </fieldset>
       <div id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>
       <button class="act main" id="begin">Start</button>
       <div id="card-acts"></div>
@@ -81,7 +88,7 @@
       <div id="log" role="region" aria-label="Activity" tabindex="0"></div>
       <form id="talk">
         <label for="say" id="say-label">Add instructions</label>
-        <textarea id="say" rows="2" maxlength="12000"></textarea>
+        <textarea id="say" rows="2" maxlength="20000"></textarea>
         <div class="row">
           <fieldset id="when" aria-label="When to pass it on"><label><input type="radio" name="when" value="now" checked><span>At its next step</span></label><label><input type="radio" name="when" value="next"><span>When it finishes</span></label></fieldset>
           <button class="act main" id="send">Send</button>
@@ -93,6 +100,7 @@
 </main>
 <dialog id="usage-box" aria-label="Usage"></dialog>
 <dialog id="history-box" aria-label="History"></dialog>
+<dialog id="places-box" aria-label="Places"></dialog>
 <dialog id="sure"><h2></h2><p></p><div class="row"><button type="button" class="act stop" value="yes"></button><button type="button" class="act" value="">Cancel</button></div></dialog>
 <script src="app.js"></script>
 </body>
