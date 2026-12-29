@@ -4,12 +4,14 @@
 |---|---|
 | No Pause button, or no bar for ChatGPT or Copilot | [Add the plugin to OpenCode](install.md#add-the-plugin-to-opencode), or replace it with the newest one if **Usage** says so |
 | No bar for Claude | Open **Usage**: it says why. Usually Claude Agent is [not connected in the container](install.md#use-your-claude-subscription) |
+| The Claude bar is old | Open **Usage**, which asks Claude Code again and says why if that fails. The usual reason is an old Claude Code in the OpenCode container: run `claude update` there |
 | No bar for another provider | Bars appear after the first reply in OpenCode. If there is still none, the provider may have changed its format |
 | Hermes refuses the key | It made its own when it first ran, and that one wins. [Remove it](install.md#turn-on-the-hermes-api) |
 | Hermes soon says that a conversation has grown too long | Check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service |
 | **Approve once** stays grey | The page can't show everything that would run, and says why above the button. Deny it, or approve it in OpenCode or Hermes. Or **Hide details** is on |
 | Projects says that a folder belongs to another user | Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R` |
 | A repository can't be cloned or pushed | If it's private, or for a push, [let Git sign in](install.md#let-git-sign-in) |
+| No alerts on your phone | Press **Alerts**, then **Send a test**: it says what is wrong. Home Assistant [never says so](install.md#alerts-on-your-phone), so look in its logs |
 | The board is empty after a restart | It needs [a volume on `/data`](install.md#settings) |
 
 ## Known limits

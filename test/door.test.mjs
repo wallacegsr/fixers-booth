@@ -7,7 +7,7 @@ import { PASSWORD, startBridge, until } from './bridge.mjs';
 import { visitor } from '../server/http.ts';
 import { hint } from '../server/git.ts';
 import { sse } from '../server/sse.ts';
-import { exact, printed } from '../server/store.ts';
+import { exact, hunks, printed } from '../server/store.ts';
 
 let booth;
 before(async () => {
@@ -274,6 +274,42 @@ test('what a command printed is tidied, masked and kept short', () => {
     printed(bad);
   for (const bad of ["repository '", 'Permission to ', 'a branch named ']) hint(bad.repeat(80_000));
   assert.ok(Date.now() - from < 1500, `took ${Date.now() - from} ms`);
+});
+test('masking a key in a change moves no lines', () => {
+  const key = ['+-----BEGIN PRIVATE KEY-----', '+MIIEabc', '+def', '+-----END PRIVATE KEY-----'];
+  const patch = [
+    'diff --git a/x b/x',
+    '--- a/x',
+    '+++ b/x',
+    '@@ -1,2 +1,7 @@',
+    ' a',
+    ...key,
+    '+token:',
+    '+unindented',
+    '-b',
+  ];
+  assert.deepEqual(hunks(patch.join('\n')).split('\n'), [
+    '@@ -1,2 +1,7 @@',
+    ' a',
+    '+[hidden]',
+    '+[hidden]',
+    '+[hidden]',
+    '+[hidden]',
+    '+token:',
+    '+unindented',
+    '-b',
+  ]);
+  assert.equal(
+    hunks('@@ -1 +1 @@\n+token: made-up-value\n-sk-' + 'a'.repeat(30)),
+    '@@ -1 +1 @@\n+token: [hidden]\n-[hidden]',
+  );
+  assert.ok(
+    !hunks('@@ -1 +1,3 @@\n+-----BEGIN PRIVATE KEY-----\n+MIIEabc\n+def').includes('MII'),
+    'also one without an end',
+  );
+  const from = Date.now();
+  assert.ok(hunks('@@ -1 +1 @@\n' + '+-----BEGIN PRIVATE KEY-----\n'.repeat(9000)).length <= 60_000);
+  assert.ok(Date.now() - from < 1500, 'and quickly');
 });
 test('what you approve is shown as it is', () => {
   const show = (text) => exact(text, 200).text;

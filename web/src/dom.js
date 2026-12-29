@@ -113,8 +113,8 @@ export function readable(box) {
   );
 }
 
-const touch = matchMedia('(pointer: coarse)');
-export const byTouch = () => touch.matches;
+let touch; // asked when it is first needed, so tests without a browser can use this file
+export const byTouch = () => (touch ??= matchMedia('(pointer: coarse)')).matches;
 /** Enter sends, Ctrl+Enter (or Shift, or Cmd on a Mac) starts a new line. On a touch screen Enter stays a new line. */
 export function sendOnEnter(box, send = () => box.form.requestSubmit()) {
   box.addEventListener('keydown', (e) => {
@@ -123,7 +123,7 @@ export function sendOnEnter(box, send = () => box.form.requestSubmit()) {
       e.preventDefault();
       if (!document.execCommand('insertText', false, '\n'))
         box.setRangeText('\n', box.selectionStart, box.selectionEnd, 'end');
-    } else if (!e.shiftKey && !e.altKey && !touch.matches) {
+    } else if (!e.shiftKey && !e.altKey && !byTouch()) {
       e.preventDefault();
       send();
     }

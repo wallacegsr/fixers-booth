@@ -228,7 +228,7 @@ export class Demo implements Backend {
     s.links = { opencode: 'up', hermes: 'up' };
     s.canPause = true;
     s.repos = ['demo-api', 'demo-app', 'demo-docs', 'demo-shop'];
-    s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null };
+    s.hermes = { status: 'idle', now: 'Ready for a request', tokens: 18_400, ask: null, finished: 0 };
     const now = Date.now();
     const hours = (n: number): number => now + n * 3_600_000;
     s.canMeter = true;
@@ -342,6 +342,11 @@ export class Demo implements Backend {
   async models(): Promise<Models> {
     return { models: MODELS, usual: { street: 'GPT-6.1 Sol', room: 'GPT-6.1 Sol', alley: 'GPT-6.1 Sol' } };
   }
+  async plans(): Promise<string> {
+    for (const p of this.#store.state.plans) if (p.id === 'claude') p.at = Date.now();
+    this.#store.changed();
+    return '';
+  }
   async spent(days: number): Promise<Spent[]> {
     return (
       [
@@ -400,7 +405,12 @@ export class Demo implements Backend {
           ].sort((x, y) => x.name.localeCompare(y.name));
           s.repos = s.projects.map((p) => p.name);
         } else if (a.type === 'git-commit')
-          Object.assign(old, { changed: 0, ahead: old.ahead + 1, last: a.message.split('\n')[0], at: Date.now() });
+          Object.assign(old, {
+            changed: a.files ? Math.max(0, old.changed - a.files.length) : 0,
+            ahead: old.ahead + 1,
+            last: a.message.split('\n')[0],
+            at: Date.now(),
+          });
         else if (a.type === 'git-push') Object.assign(old, { ahead: 0, upstream: true });
         else if (a.type === 'git-pull') old.behind = 0;
         else if (a.type === 'git-switch') old.branch = a.branch;
@@ -477,6 +487,7 @@ export class Demo implements Backend {
     const h = this.#store.state.hermes;
     h.status = 'idle';
     h.now = 'Ready for a request';
+    if (status === 'done') h.finished++;
     this.#store.line('hermes', status === 'done' ? 'agent' : 'note', text);
     this.#store.onRun(run, status, '');
     this.#store.changed();

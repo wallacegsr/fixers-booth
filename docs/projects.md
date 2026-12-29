@@ -8,11 +8,15 @@ changed files, and what there is to push or to get. From there you can:
 - **Check for updates** and get them. Only if that needs no merge; otherwise it changes
   nothing and says so.
 - Switch to another branch or create one.
-- See what changed, line by line, **commit** all of it, and **push**. It asks before a
-  push, and before a commit with a file that often holds passwords or keys.
+- See what changed, line by line, **commit** all of it or only the files you tick, and
+  **push**. It asks before a push, and before a commit with a file that often holds
+  passwords or keys.
 - Start a job there.
 
 ![A project with changes, ready to commit](images/projects.jpg)
+
+A commit of ticked files has those files as they are now, and leaves everything else as it
+was. Once you have left a file out, files that turn up later start without a tick.
 
 Git runs in the OpenCode container and no agent or model is involved, so it costs no
 tokens. It never forces a push, throws away changes or deletes anything; ask an agent for

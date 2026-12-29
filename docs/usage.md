@@ -12,17 +12,26 @@ tokens and cost per model over the last 24 hours, 7 days or 30 days.
 | Subscription | Where the numbers come from |
 |---|---|
 | ChatGPT, GitHub Copilot | They send them along with every reply. The [plugin in OpenCode](install.md#add-the-plugin-to-opencode) passes them on |
-| Claude | Claude Code, when you use it in OpenCode as [Claude Agent](install.md#use-your-claude-subscription) |
+| Claude | Claude Code in the OpenCode container, once you use it as [Claude Agent](install.md#use-your-claude-subscription) |
 | OpenCode Go and budgets | OpenCode itself, when it is signed in to the OpenCode Console |
 
-Nothing extra is asked of ChatGPT, Copilot or Claude, so their bars appear after the first
-reply in OpenCode and are as old as the last one. If Claude has no bar, **Usage** says why.
-What you use outside OpenCode counts in the percentages, but shows only after the next
-reply here. An API key has no subscription to measure, so look at its cost instead.
+How new the numbers are:
 
-The Claude bar was checked against real replies from Claude Agent. The other usage bars
-were only tested with made-up replies in the format each provider uses. Providers can
-change that format at any time; then a bar stays away.
+- **Claude** is asked every 10 minutes while the page is open, and when you open **Usage**,
+  at most once a minute. The answer has everything you used, also in the Claude app or on
+  another computer. Asking is not a prompt: it's what `/usage` does in Claude Code, and it
+  costs no tokens. Every reply from Claude in OpenCode brings new numbers too.
+- **ChatGPT and Copilot** only tell with a reply, so their bars appear after the first one
+  in OpenCode and are as old as the last. What you use elsewhere counts, but shows only
+  after the next reply here.
+- **OpenCode's own plan** is read every 5 minutes.
+
+**Usage** says from when each number is, and what is wrong if Claude can't be asked. An API
+key has no subscription to measure, so look at its cost instead.
+
+The Claude bar was checked against a real subscription. The other bars were only tested
+with made-up replies in the format each provider uses. Providers can change that format at
+any time; then a bar stays away or stops moving.
 
 ## What costs tokens
 
@@ -35,6 +44,7 @@ tokens. Five things to know:
 - Hermes reads the whole conversation again with every request, so a long one costs more
   each time. Start a new one for a new subject.
 - Every card you drop on an agent is a new request, and costs what that request costs.
+  Comments on changed lines go along in one message, so they are one request together.
 - Extra instructions are part of the conversation, so they cost what they would cost
   anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt

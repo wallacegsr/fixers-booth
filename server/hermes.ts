@@ -568,6 +568,7 @@ export class HermesLink implements Backend {
         say('agent', e.output);
         full(e.output);
         this.#over(id, 'done');
+        this.#store.state.hermes.finished++;
         this.#finish('idle', 'Ready for a request', id);
         return 'completed';
       }

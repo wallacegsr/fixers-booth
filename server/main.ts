@@ -1,3 +1,4 @@
+import { Alerts } from './alerts.ts';
 import { Board } from './board.ts';
 import { loadConfig, type Config } from './config.ts';
 import { Demo, IDEAS } from './demo.ts';
@@ -39,11 +40,13 @@ const git: GitDesk =
     : { refresh: none, act: none, look: none, patch: none });
 const places = new Places(store, opencode, config.data);
 const board = new Board(store, { hermes, opencode }, config.data);
+const alerts = new Alerts(store, config.alerts, config.url.href);
 /** Everything that starts work goes through the board, so it has a card there. */
 const forGit = (a: Asked): a is GitAction => a.type.startsWith('git-');
 async function act(a: Asked): Promise<void> {
   if (forGit(a)) return git.act(a);
   if (a.type === 'place') return places.act(a);
+  if (a.type === 'alert-test') return alerts.test();
   if ('card' in a || a.type === 'card-add' || a.type === 'cards-clear') return board.act(a);
   if (a.type === 'start')
     return board.act({ type: 'card-add', text: a.text, repo: a.repo, to: 'opencode', place: a.place });
@@ -56,6 +59,7 @@ const server = serve(config, store, {
   act,
   git,
   spent: async (days) => (await opencode?.spent?.(days)) ?? [],
+  plans: async () => (await opencode?.plans?.()) ?? '',
   models: async () => {
     if (!opencode?.models) throw new Refused('OpenCode is not set up.');
     return opencode.models();
@@ -92,6 +96,7 @@ server.listen(config.port, config.host, () => {
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.once(signal, () => {
     board.close();
+    alerts.close();
     for (const b of new Set([opencode, hermes])) b?.stop();
     server.closeAllConnections();
     server.close(() => process.exit(0));

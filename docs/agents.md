@@ -26,6 +26,10 @@ work in its own apps.
   is no "always allow".
 - **Answer questions** from both agents. Hermes doesn't wait for long, so its questions say
   until when.
+- **Comment on what it changed.** Under **Changed files**, open a file and press the + at a
+  line, or walk there with the arrow keys and press Enter. Your comments wait until you
+  press **Send**, and go to the job as one message with the lines they are about. They are
+  kept in the page only, so send them before you close it.
 - **Hide details** hides all titles, text and commands when someone is looking over your
   shoulder.
 - **Open in OpenCode** and **Open in Hermes**, a link on each job, take you to their own
@@ -45,7 +49,7 @@ activity, **Changed files** lists everything an OpenCode job changed so far, wit
 in each file. Fixer's Booth asks your agents for this when you look at it and doesn't save
 it. Very long output shows its start and end.
 
-![What a job changed, and what its tests printed](images/changes.jpg)
+![What a job changed, with a comment that waits to be sent](images/changes.jpg)
 
 ## The board
 
@@ -85,10 +89,17 @@ a terminal or a chat app stays there.
 
 ## Alerts
 
-With **Alerts** on, your browser tells you when an agent needs you, finishes or stops with
-an error, while you are looking at something else. A click opens that job. An alert shows
-the agent's name and the job's title, never the command, and with **Hide details** on only
-the name.
+**Alerts** tell you when an agent needs you, finishes or stops with an error. There are two
+kinds, and you can use both.
 
-They come from the open page and don't pass through a push service, so keep a tab open.
-Browsers only allow them over HTTPS or on `localhost`, and phones usually don't show them.
+**In this browser**, while you are looking at something else. A click opens that job. An
+alert shows the agent's name and the job's title, never the command, and with **Hide
+details** on only the name. They come from the open page and don't pass through a push
+service, so keep a tab open. Browsers only allow them over HTTPS or on `localhost`, and
+phones usually don't show them.
+
+**On your phone**, through ntfy or Home Assistant, also when the page is closed. You
+[set these up once](install.md#alerts-on-your-phone). They wait until nobody has touched the
+page for a minute, and what you answered or saw by then is not sent. Such a message has the
+agent's name and how it stands, such as "KITE needs your approval", and nothing about the
+work.

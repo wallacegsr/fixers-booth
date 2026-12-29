@@ -1,5 +1,6 @@
 // All settings come from the environment. Any secret can also be given as NAME_FILE.
 import { readFileSync } from 'node:fs';
+import type { AlertConfig } from './alerts.ts';
 
 const env = (name: string): string => {
   const file = process.env[name + '_FILE'];
@@ -18,6 +19,33 @@ const link = (name: string): string => {
   return u.origin;
 };
 
+/** Something like "60s" would otherwise count as no number at all, and quietly do nothing. */
+function number(name: string, usual: number, least: number): number {
+  const v = env(name);
+  if (!v) return usual;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error(`${name} must be a number, such as ${usual}.`);
+  return Math.max(least, n);
+}
+/** Where alerts go. The whole address counts, and it is a secret, so what is wrong with it is said without repeating it. */
+function alertsTo(): string {
+  const v = env('BOOTH_ALERT_URL');
+  if (!v) return '';
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    throw new Error('BOOTH_ALERT_URL is not a web address. It should look like https://ntfy.sh/your-topic');
+  }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('BOOTH_ALERT_URL must start with http:// or https://');
+  if (u.username || u.password)
+    throw new Error('Leave the name and password out of BOOTH_ALERT_URL. Put a token in BOOTH_ALERT_TOKEN instead.');
+  if (!u.pathname.replace(/\/+$/, ''))
+    throw new Error('BOOTH_ALERT_URL has no topic in it. It should look like https://ntfy.sh/your-topic');
+  u.pathname = u.pathname.replace(/\/+$/, '');
+  return u.href;
+}
+
 export interface Config {
   name: string;
   host: string;
@@ -30,13 +58,14 @@ export interface Config {
   gauge: number;
   checkSeconds: number;
   data: string;
+  alerts: AlertConfig;
   opencode: { url: string; user: string; password: string; page: string };
   hermes: { url: string; key: string; page: string };
 }
 
 export function loadConfig(): Config {
   const demo = env('BOOTH_DEMO') === 'true';
-  const port = Number(env('BOOTH_PORT') || 8700);
+  const port = number('BOOTH_PORT', 8700, 1);
   const config: Config = {
     name: env('BOOTH_NAME') || "Fixer's Booth",
     host: env('BOOTH_HOST') || '127.0.0.1',
@@ -45,10 +74,15 @@ export function loadConfig(): Config {
     url: new URL(link('BOOTH_URL') || `http://localhost:${port}`),
     password: env('BOOTH_PASSWORD'),
     workspace: (env('BOOTH_WORKSPACE') || '/workspace').replace(/\/+$/, ''),
-    keepHours: Number(env('BOOTH_KEEP_HOURS') || 12),
-    gauge: Number(env('BOOTH_TOKEN_GAUGE') || 1_000_000),
-    checkSeconds: Math.max(1, Number(env('BOOTH_CHECK_SECONDS') || 30)),
+    keepHours: number('BOOTH_KEEP_HOURS', 12, 0),
+    gauge: number('BOOTH_TOKEN_GAUGE', 1_000_000, 1),
+    checkSeconds: number('BOOTH_CHECK_SECONDS', 30, 1),
     data: env('BOOTH_DATA'),
+    alerts: {
+      url: alertsTo(),
+      token: env('BOOTH_ALERT_TOKEN'),
+      seconds: number('BOOTH_ALERT_SECONDS', 60, 30),
+    },
     opencode: {
       url: link('OPENCODE_URL'),
       user: env('OPENCODE_USER') || 'opencode',
@@ -62,6 +96,7 @@ export function loadConfig(): Config {
     config.opencode.url = '';
     config.hermes.url = '';
     config.data = '';
+    config.alerts.url = '';
     return config;
   }
   if (!config.password)

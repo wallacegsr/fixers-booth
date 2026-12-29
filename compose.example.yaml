@@ -15,6 +15,8 @@ services:
       # Optional: links to their own web pages, at the address your browser reaches them.
       # OPENCODE_PAGE: https://opencode.example.com
       # HERMES_PAGE: https://hermes.example.com
+      # Optional: alerts on your phone, through ntfy or Home Assistant. See docs/install.md.
+      # BOOTH_ALERT_URL: ${BOOTH_ALERT_URL}
     ports: ["${BOOTH_BIND:-127.0.0.1}:8700:8700"]
     volumes: ["booth-data:/data"]                           # keeps the board and your choice of models
     read_only: true

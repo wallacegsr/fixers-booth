@@ -23,17 +23,18 @@ const bar = (m) => {
 
 /** Why Claude has no bar. */
 const CLAUDE = {
-  ready:
-    'Claude is connected. Its bar appears with its next reply in OpenCode, if Claude Code is signed in with a subscription.',
+  ready: 'Claude is connected. Its bar appears as soon as Claude Code says how much of your plan is used.',
   signin: 'Claude has to be signed in again. Connect Claude Agent once more in OpenCode.',
   key: 'Claude is connected with an API key, which has no subscription to measure. To use your plan, connect Claude Agent in OpenCode. The install guide on GitHub shows how.',
   none: 'Claude is not connected in this OpenCode. To use your plan, connect Claude Agent there. The install guide on GitHub shows how.',
 };
 
-export function createUsage(hud, box, { spent, count }) {
+export function createUsage(hud, box, { spent, plans: ask, count }) {
   let state = null;
   let days = 7;
   let turn = 0;
+  let asking = false;
+  let trouble = '';
   const plans = el('div', { class: 'plans' });
   const table = el('div', { class: 'spent' });
   const range = el(
@@ -142,7 +143,7 @@ export function createUsage(hud, box, { spent, count }) {
         el(
           'section',
           {},
-          el('h3', {}, p.name, el('small', {}, `as of ${ago(p.at)}`)),
+          el('h3', {}, p.name, el('small', {}, p.id === 'claude' && asking ? 'checking…' : `as of ${ago(p.at)}`)),
           ...p.meters
             .map(now)
             .map((m) =>
@@ -155,6 +156,7 @@ export function createUsage(hud, box, { spent, count }) {
                 el('small', {}, m.over ? 'Started over since' : m.resets ? `Starts over in ${left(m.resets)}` : ''),
               ),
             ),
+          p.id === 'claude' && trouble && !asking && el('p', { class: 'hint warn' }, trouble),
         ),
       ),
       ...(state.plans.length
@@ -167,7 +169,10 @@ export function createUsage(hud, box, { spent, count }) {
             ),
           ]),
       ...(up && CLAUDE[state.claude] && !state.plans.some((p) => p.id === 'claude')
-        ? [el('p', { class: 'hint' }, CLAUDE[state.claude])]
+        ? [
+            el('p', { class: 'hint' }, CLAUDE[state.claude]),
+            trouble && el('p', { class: 'hint warn' }, trouble),
+          ].filter(Boolean)
         : []),
       ...(up && !state.canMeter
         ? [
@@ -180,9 +185,21 @@ export function createUsage(hud, box, { spent, count }) {
         : []),
     );
   }
+  /** Claude Code is asked again when you look. The others only say it with their replies. */
+  async function check() {
+    asking = true;
+    draw();
+    try {
+      trouble = await ask();
+    } catch (e) {
+      trouble = e.message;
+    }
+    asking = false;
+    draw();
+  }
   const show = () => {
     box.showModal();
-    draw();
+    void check();
     void load();
   };
   hud.addEventListener('click', show);

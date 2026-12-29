@@ -86,6 +86,60 @@ export function claude(native: any, at: number): Plan | null {
   });
   return meters.length ? { id: 'claude', name: 'Claude', meters: meters.slice(0, 6), at } : null;
 }
+/**
+ * Asks Claude Code how much of the plan is used by now, everywhere: the same numbers as its /usage. This is a question to Claude Code
+ * itself and not a prompt, so no model is involved and it costs no tokens. It gets no tools, no settings and no hooks, and saves nothing.
+ */
+export const ASK_CLAUDE = `c=$OPENCODE_CLAUDE_PATH; [ -x "$c" ] || c=$(command -v claude) || c=$HOME/.local/bin/claude; [ -x "$c" ] || exit 3
+cd / && unset CLAUDE_CODE_SIMPLE && export DISABLE_AUTOUPDATER=1 && printf '%s\\n' "$1" | "$c" -p --input-format stream-json --output-format stream-json --verbose --strict-mcp-config --no-session-persistence --setting-sources '' --tools '' 2>/dev/null`;
+export const QUESTION = JSON.stringify({
+  type: 'control_request',
+  request_id: 'booth',
+  request: { subtype: 'get_usage', skip_behaviors: true },
+});
+/** Its answer, or why there is none. */
+export function answered(code: number, out: string, at: number): Plan | string {
+  if (code === 3) return 'Claude Code was not found in the OpenCode container.';
+  let r: any;
+  for (const l of out.split('\n'))
+    try {
+      const m = JSON.parse(l);
+      if (m.type === 'control_response' && m.response?.request_id === 'booth') r = m.response;
+    } catch {
+      /* not for us */
+    }
+  if (!r) return code === -1 ? 'Claude Code took too long to answer.' : 'Claude Code did not answer.';
+  if (r.subtype !== 'success') return 'This Claude Code is too old to ask. Update it in the OpenCode container.';
+  const limits = r.response?.rate_limits;
+  if (!limits)
+    return r.response?.rate_limits_available
+      ? 'Claude Code could not get the numbers just now.'
+      : 'Claude Code is not signed in with a subscription, or with a token that may not see how much is used.';
+  if (!Array.isArray(limits.model_scoped)) return 'Claude Code could not get new numbers just now.'; // from its cache, up to an hour old
+  const row = (label: string, w: any): Meters => {
+    const used = num(w?.utilization);
+    return Number.isNaN(used) ? [] : [{ label, percent: percent(used), resets: moment(w.resets_at) }];
+  };
+  const meters = [
+    ...row('5 hours', limits.five_hour),
+    ...row('Week', limits.seven_day),
+    ...row('Week, Opus', limits.seven_day_opus),
+    ...row('Week, Sonnet', limits.seven_day_sonnet),
+    ...limits.model_scoped.flatMap((m: any) => row(`Week, ${clean(m?.display_name, 40)}`, m)),
+    ...(limits.extra_usage?.is_enabled ? row('Usage credits', limits.extra_usage) : []),
+  ].filter((m, i, all) => all.findIndex((x) => x.label === m.label) === i);
+  return meters.length
+    ? { id: 'claude', name: 'Claude', meters: meters.slice(0, 6), at }
+    : 'Claude Code did not say how much is used.';
+}
+/** A reply of Claude only tells about two windows. What is known about others counts until they start over. */
+export const merge = (old: Plan, reply: Plan): Plan => ({
+  ...reply,
+  meters: [
+    ...reply.meters,
+    ...old.meters.filter((m) => (!m.resets || m.resets > reply.at) && !reply.meters.some((x) => x.label === m.label)),
+  ],
+});
 /** OpenCode's own plan and budgets. */
 export function opencode(data: any, at: number): Plan | null {
   if (!data) return null;

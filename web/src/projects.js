@@ -103,12 +103,14 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     )
       void send({ type: 'git-push', repo: p.name, aim: p.aim });
   }
-  async function commit(p, box) {
+  async function commit(r, box) {
+    const { p, files } = r;
     const message = box.value.trim();
     if (!message) return box.focus();
     let risky;
     try {
       ({ risky } = await look(p.name));
+      if (files) risky = risky.filter((f) => files.includes(f));
     } catch (e) {
       return warn(`Nothing was committed, because the changes could not be checked for passwords. ${e.message}`);
     } // as they are now, not when they were last shown
@@ -121,7 +123,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
       ))
     )
       return undefined;
-    if (await change(p, { type: 'git-commit', message })) {
+    if (await change(p, { type: 'git-commit', message, ...(files ? { files } : {}) })) {
       drafts.delete(p.name);
       box.value = '';
     }
@@ -201,9 +203,15 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     );
     const changed = el('div', { class: 'changes', hidden: true });
     readable(changed);
+    r.files = null;
     r.changes = createChanges(changed, {
       say,
       patch,
+      picked(names, total) {
+        r.files = names;
+        r.go.textContent = !names ? 'Commit all' : names.length ? `Commit ${names.length} of ${total}` : 'Pick files';
+        ready(r);
+      },
       list: async (id) => {
         const got = await look(id);
         if (open === id) branches(r, got.branches);
@@ -216,14 +224,18 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
         class: 'commit',
         onsubmit: (e) => {
           e.preventDefault();
-          void commit(r.p, box);
+          void commit(r, box);
         },
       },
       box,
-      el('button', { class: 'act main' }, 'Commit all'),
+      (r.go = el('button', { class: 'act main' }, 'Commit all')),
     );
     r.inside.replaceChildren(r.where, r.acts, r.branches, changed, r.commit);
   }
+  const running = (r) => state.git.find((w) => w.repo === r.p.name)?.status === 'running';
+  const ready = (r) => {
+    r.go.disabled = running(r) || r.files?.length === 0;
+  };
   function branches(r, all) {
     r.all = all;
     const names = [...new Set([r.p.branch, ...all])].filter(Boolean);
@@ -294,6 +306,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     r.branches.hidden = !p.git || !!p.trouble || !p.last;
     r.commit.hidden = !p.changed || !!p.trouble;
     for (const b of r.inside.querySelectorAll('form button, select')) b.disabled = busy;
+    ready(r);
     const key = JSON.stringify([
       p.git,
       p.remote,

@@ -4,7 +4,11 @@ import { copyButton, diff, el } from './dom.js';
 const sums = (f) => [f.added && `+${f.added}`, f.removed && `−${f.removed}`].filter(Boolean).join(' ');
 const WORD = { added: 'new', deleted: 'deleted' };
 
-export function createChanges(root, { list, patch, say }) {
+/**
+ * "review" adds comments on lines, with "send" to pass them on. "picked" adds a box to each file, and is told which are ticked, or
+ * null for all of them.
+ */
+export function createChanges(root, { list, patch, say, review, send, picked }) {
   let id = '';
   let stamp = '';
   let got = null;
@@ -12,9 +16,33 @@ export function createChanges(root, { list, patch, say }) {
   let turn = 0;
   let hidden = false;
   const nodes = new Map();
+  const left = new Set(); // files without a tick
+  const met = new Set();
   const total = el('span');
   const files = el('div', { class: 'files' });
-  root.append(el('details', {}, el('summary', {}, el('b', {}, 'Changed files'), total), files));
+  const every = el('input', {
+    type: 'checkbox',
+    onchange: () => {
+      for (const f of got.files)
+        if (every.checked) left.delete(f.file);
+        else left.add(f.file);
+      ticks();
+    },
+  });
+  const all = picked && el('label', { class: 'every' }, every, 'All files');
+  const bar = review && el('div', { class: 'send', hidden: true });
+  root.append(
+    ...[el('details', {}, el('summary', {}, el('b', {}, 'Changed files'), total), all, files), bar].filter(Boolean),
+  );
+  /** The boxes, and what they add up to. */
+  function ticks() {
+    if (!picked || !got) return;
+    const on = got.files.filter((f) => !left.has(f.file)).map((f) => f.file);
+    for (const [name, node] of nodes) node.parentNode.firstElementChild.checked = !left.has(name);
+    every.checked = on.length === got.files.length;
+    every.indeterminate = on.length > 0 && !every.checked;
+    picked(every.checked ? null : on, got.total);
+  }
 
   async function load() {
     const mine = ++turn;
@@ -28,37 +56,74 @@ export function createChanges(root, { list, patch, say }) {
       /* tried again at the next change */
     }
   }
+  const writing = (node) => !!node.querySelector('form');
+  function fresh(f, node) {
+    node.dataset.key = stamp;
+    void fill(f, node);
+  }
+  /** What had to wait while someone was writing. */
+  function finished(f, node) {
+    if (!got?.files.some((x) => x.file === f.file)) draw();
+    else if (!node.dataset.key && node.open) fresh(f, node);
+  }
+  /** Before another job or project takes this place. */
+  const leave = () => {
+    for (const form of root.querySelectorAll('form.remark')) form.leave();
+  };
+  const empty = () => !got?.total && !(bar && !bar.hidden) && !root.querySelector('form.remark');
   async function fill(f, node) {
     const body = node.lastElementChild;
     const mine = node.dataset.key;
     if (!body.childElementCount) body.replaceChildren(el('p', {}, 'Reading…'));
     try {
       const text = await patch(id, f.file);
-      if (node.dataset.key === mine)
-        body.replaceChildren(
-          el('div', { class: 'tools' }, copyButton('Copy changes', text)),
-          el('pre', {}, diff(text)),
-        );
+      if (writing(node)) node.dataset.key = '';
+      else if (node.dataset.key === mine && node.shown !== text) {
+        const old = body.querySelector('pre');
+        const at = old?.contains(document.activeElement);
+        const pre = review ? review.lines(id, f.file, text, () => finished(f, node), old) : el('pre', {}, diff(text));
+        const [x, y] = [old?.scrollLeft ?? 0, files.scrollTop];
+        body.replaceChildren(el('div', { class: 'tools' }, copyButton('Copy changes', text)), pre);
+        node.shown = text;
+        pre.scrollLeft = x;
+        files.scrollTop = y;
+        if (at) pre.focus({ preventScroll: true });
+      }
     } catch (e) {
-      body.replaceChildren(el('p', {}, e.message));
+      node.shown = null;
+      if (!writing(node)) body.replaceChildren(el('p', {}, e.message));
       node.dataset.key = '';
     }
   }
   function draw() {
-    root.hidden = !got?.total;
-    if (root.hidden) return;
+    said();
+    root.hidden = empty();
+    if (!got) return;
     total.textContent = `${got.total} file${got.total === 1 ? '' : 's'}  ${sums(got)}`;
     if (hidden) {
       nodes.clear();
       files.replaceChildren(el('p', {}, say('')));
+      if (all) all.hidden = true;
       return;
     }
     const names = new Set(got.files.map((f) => f.file));
     for (const [name, node] of nodes)
-      if (!names.has(name)) {
-        node.remove();
+      if (!names.has(name) && !writing(node)) {
+        (picked ? node.parentNode : node).remove();
         nodes.delete(name);
       }
+    for (const name of met)
+      if (!names.has(name)) {
+        met.delete(name);
+        left.delete(name);
+      }
+    const some = left.size > 0; // once you have picked, a file that turns up later is not in your commit by itself
+    for (const name of names)
+      if (!met.has(name)) {
+        met.add(name);
+        if (some) left.add(name);
+      }
+    let at = files.firstChild;
     for (const f of got.files) {
       let node = nodes.get(f.file);
       if (!node) {
@@ -67,33 +132,90 @@ export function createChanges(root, { list, patch, say }) {
           {
             class: 'file',
             ontoggle: () => {
-              if (node.open && !node.dataset.key) {
-                node.dataset.key = stamp;
-                void fill(f, node);
-              }
+              if (node.open && !node.dataset.key && !writing(node)) fresh(f, node);
             },
           },
           el('summary', {}, el('b', {}, f.file), el('span')),
           el('div', { class: 'block' }),
         );
         nodes.set(f.file, node);
+        if (picked)
+          el(
+            'div',
+            { class: 'choice' },
+            el('input', {
+              type: 'checkbox',
+              'aria-label': `Commit ${f.file}`,
+              onchange: (e) => {
+                if (e.target.checked) left.delete(f.file);
+                else left.add(f.file);
+                ticks();
+              },
+            }),
+            node,
+          );
       }
       node.querySelector('span').textContent = [WORD[f.status], sums(f)].filter(Boolean).join(' ');
       if (node.dataset.key && node.dataset.key !== stamp) {
-        node.dataset.key = node.open ? stamp : '';
-        if (node.open) void fill(f, node);
+        node.dataset.key = '';
+        if (node.open && !writing(node)) fresh(f, node); // whoever is writing a comment is not disturbed
       }
-      files.append(node);
+      const row = picked ? node.parentNode : node;
+      if (row === at) at = at.nextSibling;
+      else files.insertBefore(row, at); // what is in its place stays there, so writing in it goes on
     }
-    if (got.total > got.files.length) {
-      files.querySelector('.rest')?.remove();
+    if (all) all.hidden = got.files.length < 2;
+    ticks();
+    while (at) {
+      const next = at.nextSibling;
+      if (!at.querySelector('form')) at.remove();
+      at = next;
+    }
+    if (got.total > got.files.length)
       files.append(el('p', { class: 'rest' }, `And ${got.total - got.files.length} more.`));
-    } else files.querySelector('.rest')?.remove();
+  }
+  /** What waits to be sent, if anything. */
+  function said() {
+    if (!bar) return;
+    const n = id && !hidden ? review.of(id).length : 0;
+    const key = n && `${id} ${n}`;
+    if (bar.key === key) return; // so a button you are at stays there
+    bar.key = key;
+    const at = bar.contains(document.activeElement);
+    bar.hidden = !n;
+    if (at && !n) root.querySelector('summary').focus({ preventScroll: true });
+    if (!n) return;
+    bar.replaceChildren(
+      el('span', {}, n === 1 ? '1 comment, not sent yet' : `${n} comments, not sent yet`),
+      el('button', { type: 'button', class: 'act main', onclick: () => send(id) }, 'Send'),
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'act',
+          onclick: () => {
+            review.clear(id);
+            again();
+          },
+        },
+        'Discard',
+      ),
+    );
+  }
+  /** Draws open files anew, for comments that have gone. */
+  function again() {
+    for (const pre of files.querySelectorAll('pre.review')) pre.redraw();
   }
   return {
+    said() {
+      said();
+      root.hidden = empty();
+    },
+    again,
     /** Shows this job. The stamp changes when the job may have changed more files. */
     show(next, mark) {
       if (next !== id) {
+        leave();
         id = next;
         stamp = mark;
         got = null;
@@ -101,8 +223,11 @@ export function createChanges(root, { list, patch, say }) {
         clearTimeout(timer);
         timer = 0;
         nodes.clear();
+        left.clear();
+        met.clear();
         files.replaceChildren();
-        root.hidden = true;
+        said();
+        root.hidden = !(bar && !bar.hidden);
         if (id) void load();
       } else if (id && mark !== stamp) {
         stamp = mark;
@@ -113,6 +238,7 @@ export function createChanges(root, { list, patch, say }) {
       }
     },
     hide(on) {
+      leave();
       hidden = on;
       nodes.clear();
       files.replaceChildren();

@@ -37,12 +37,16 @@ Each job is a person at a desk, and the lights around them show how it's going.
 - **Shows who needs you.** Cyan is working, yellow needs you, blue is paused, red
   stopped with an error and green is finished. Click a lit window to go to that agent.
 - **Lets you steer.** Approve a command once or deny it with a reason, add
-  instructions, and pause, resume or stop one job or all of them.
+  instructions, comment on the lines a job changed, and pause, resume or stop one job or
+  all of them.
+- **Tells you when you're needed**, in your browser, or on your phone through ntfy or Home
+  Assistant.
 - **Keeps planning, building and small jobs apart**, each in a place of its own with
   its own model.
 - **Has a board.** Write prompts down for later, and drag them to an agent when it's
   time.
-- **Looks after your projects.** Clone, branch, commit and push, without an agent.
+- **Looks after your projects.** Clone, branch, commit the files you pick, and push,
+  without an agent.
 - **Watches your subscriptions.** Bars show how much of your Claude, ChatGPT or Copilot
   plan is used, and **Usage** what each model cost.
 - **Uses no tokens itself.** It never calls a model: it reads how things stand, and
@@ -55,7 +59,7 @@ Each job is a person at a desk, and the lights around them show how it's going.
 
 | | For | Rules |
 |---|---|---|
-| 茶 **The Steep End**, the café out front | **Think**: plans, research and questions | Can't edit files, and asks before most commands |
+| 茶 **The Steep End**, the café out front | **Think**: plans, research and questions | Can't edit files, and asks before every command |
 | 酒 **Chrome & Tonic**, the bar inside | **Build**: features and fixes | Your own OpenCode rules |
 | 麺 **Neon & Nori**, the ramen and sushi place in the alley | **Quick orders**: reviews, tests, docs and small fixes | Your own OpenCode rules |
 
@@ -105,7 +109,8 @@ it from another machine.
 - **The browser never gets your OpenCode password or Hermes key.** It can only ask for a
   fixed list of actions.
 - **There is no "always allow".** Every approval counts once.
-- **Nothing is loaded from or sent to other sites**, and there is no tracking.
+- **The page loads nothing from other sites**, and there is no tracking. Alerts to your
+  phone are off until you give them an address.
 - **What agents write is neither saved nor logged.** Only the board and your choice of
   models are kept.
 
@@ -115,7 +120,8 @@ before you open it to more than your own machine.
 ## Documentation
 
 - [Installing Fixer's Booth](docs/install.md): Docker Compose and Portainer, HTTPS,
-  updating, your Claude subscription, signing in to Git, all settings
+  updating, your Claude subscription, signing in to Git, alerts on your phone, all
+  settings
 - [The three places](docs/places.md): what the colours and lights mean, what each place
   is for, choosing models, finding your way around
 - [Working with your agents](docs/agents.md): starting and steering jobs, the activity

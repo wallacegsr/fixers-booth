@@ -136,6 +136,8 @@ export interface Hermes {
   now: string;
   tokens: number;
   ask: Ask | null;
+  /** How many requests it has finished, which is something else than being idle again. */
+  finished: number;
 }
 export type LinkState = 'up' | 'down' | 'off';
 export interface Line {
@@ -165,6 +167,8 @@ export interface Snapshot {
   canMeter: boolean;
   /** How Claude is connected in OpenCode, to say why it has no bar. Empty while that is not known. */
   claude: '' | 'ready' | 'signin' | 'key' | 'none';
+  /** Which server gets alerts while nobody is at the page, and what went wrong with the last one. */
+  alerts: { to: string; trouble: string } | null;
 }
 
 /** Tokens told by their shape. Each can only hold letters, digits and a few signs, so none can swallow a command. */
@@ -237,11 +241,22 @@ export function printed(text: string, head = 4000, tail = 12_000): string {
   const b = to >= 0 ? s.slice(to + 1) : s.slice(-tail);
   return `${a}\n\n[ the middle is left out: ${Math.max(1, Math.round((text.length - a.length - b.length) / 1000))}k characters ]\n\n${b}`;
 }
-/** The changed lines of a patch, without the lines about file names. */
+/**
+ * The changed lines of a patch, without the lines about file names. Keys are masked line by line, and each line keeps the sign it
+ * starts with, so what is shown can still be counted.
+ */
 export const hunks = (patch: string): string => {
   const at = patch.search(/^@@ /m);
-  return at < 0 ? '' : clean(patch.slice(at), 60_000).trimEnd();
+  if (at < 0) return '';
+  const s = patch
+    .slice(at, at + 2 * MOST_PATCH)
+    .replace(PRIVATE, (m) => m.replace(/^([ +-]?).*/gm, (_, sign: string, i: number) => (i ? sign : '') + HIDDEN))
+    .split('\n')
+    .map((l) => (/^[ +\\-]/.test(l) ? l[0] + clean(l.slice(1), Infinity) : clean(l, Infinity)))
+    .join('\n');
+  return (s.length > MOST_PATCH ? s.slice(0, MOST_PATCH - 1) + '…' : s).trimEnd();
 };
+const MOST_PATCH = 60_000;
 
 type Listener = (event: 'state' | 'line' | 'lines' | 'cards', data: string) => void;
 /** The most text shown of something to approve, and of what changes in files. */
@@ -255,6 +270,9 @@ const MOST_TEXT = 400_000;
 export class Store {
   state: Snapshot;
   cards = '{"saved":true,"cards":[]}';
+  /** How many pages are open, and when someone last touched one. */
+  pages = 0;
+  here = 0;
   #lines = new Map<string, Line[]>();
   #listeners = new Set<Listener>();
   #timer: NodeJS.Timeout | null = null;
@@ -267,7 +285,7 @@ export class Store {
       gauge,
       canPause: false,
       links: { opencode: 'off', hermes: 'off' },
-      hermes: { status: 'idle', now: '', tokens: 0, ask: null },
+      hermes: { status: 'idle', now: '', tokens: 0, ask: null, finished: 0 },
       jobs: [],
       repos: [],
       projects: [],
@@ -276,6 +294,7 @@ export class Store {
       places: { street: null, room: null, alley: null },
       canMeter: false,
       claude: '',
+      alerts: null,
     };
   }
   /** Call after any edit. Bursts are sent as one update, and identical states are not sent. */
@@ -382,6 +401,7 @@ export interface Backend {
   patch?(id: string, file: string): Promise<string>;
   /** What each model used in the last days. */
   spent?(days: number): Promise<Spent[]>;
+  plans?(): Promise<string>;
   /** The models it can use. */
   models?(): Promise<Models>;
   /** Stops the work with this ID. It may take a moment to end. */

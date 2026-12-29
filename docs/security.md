@@ -65,6 +65,11 @@ Please report security problems [privately](../SECURITY.md).
 ## What is kept, and what is sent
 
 - The page loads nothing from other sites and sends nothing to them. There is no tracking.
+- [Alerts to your phone](install.md#alerts-on-your-phone) are the one thing Fixer's Booth
+  sends elsewhere, and only to the address you set. They have the agents' names, how they
+  stand, and the address of your booth: no prompts, titles, commands or projects. The page
+  shows only which server they go to. The rest of that address and the token are not shown
+  or logged.
 - Only the board and the model of each place are saved, in two files in the `/data` volume
   that only the app can read. The board is not encrypted, and it holds prompts exactly as
   you wrote them, so keep passwords out of them.
@@ -74,7 +79,8 @@ Please report security problems [privately](../SECURITY.md).
   look like keys or passwords are masked, but don't rely on that to catch everything.
 - For the usage bars, the plugin keeps only what ChatGPT and Copilot say about limits,
   which comes in a few headers or in a message of its own. It passes over everything else
-  and doesn't touch sign-ins or keys.
+  and doesn't touch sign-ins or keys. For Claude, Claude Code in the OpenCode container is
+  asked, with its own sign-in. Fixer's Booth never sees that sign-in.
 
 ## The container
 

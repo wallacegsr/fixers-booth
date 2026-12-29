@@ -170,7 +170,7 @@ function open(me) {
   $('leave').hidden = me.demo;
   $('demo').hidden = !me.demo;
   $('name').textContent = me.name;
-  told();
+  measure();
   panel ??= createPanel($('side'), {
     act,
     onChoose: (id) => stage?.choose(id),
@@ -189,14 +189,12 @@ function open(me) {
     patch: (id, file) =>
       call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch),
   });
-  alerts ??= createAlerts($('alerts'), {
+  alerts ??= createAlerts($('alerts'), $('alerts-box'), {
     on: saved('alerts'),
+    test: () => act({ type: 'alert-test' }),
     onSave: (on) => save('alerts', on),
     onOpen: (id) => (id === 'hermes' ? panel.choose(id, true) : meet(id)),
-    tell: panel.tell,
-    warn: panel.warn,
   });
-  $('alerts').hidden = byTouch();
   board ??= createBoard($('board'), {
     send: (action, after) => panel.run(action, after, true),
     sure,
@@ -211,6 +209,7 @@ function open(me) {
   usage ??= createUsage($('usage'), $('usage-box'), {
     count,
     spent: (days) => ask('/api/spent', { days }).then((r) => r.models),
+    plans: () => call('/api/plans').then((r) => r.trouble),
   });
   models ??= createPlaces($('places-box'), {
     load: () => call('/api/models'),
@@ -272,6 +271,12 @@ function open(me) {
     state = JSON.parse(e.data);
     show();
     if (back) panel.reload();
+    const now = [state.hermes, ...state.jobs].map((a) => a.status + a.ask?.id).join();
+    if (now !== stood) told = 0; // so that whoever is here is known to have seen this
+    stood = now;
+    // Coming to the page counts as being here. A page that connects again by itself does not.
+    if (!greeted) here();
+    greeted = true;
     board.update(data, state);
     alerts.watch(state);
   });
@@ -304,11 +309,23 @@ function open(me) {
     }
   });
 }
+/** Tells the server that someone is at the page, so it does not send alerts to a phone as well. Only when that is set up. */
+let told = 0;
+let greeted = false;
+let stood = '';
+const here = () => {
+  if (!state?.alerts || !stream || document.hidden || Date.now() - told < 20_000) return;
+  told = Date.now();
+  void call('/api/here', {}).catch(() => {});
+};
+for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'focus', 'visibilitychange'])
+  addEventListener(type, here, { passive: true, capture: true });
 function door() {
   for (const d of document.querySelectorAll('dialog[open]')) d.close();
   stream?.close();
   stream = null;
   online = false;
+  greeted = false;
   $('app').hidden = true;
   $('door').hidden = false;
   $('password').focus();
@@ -431,16 +448,16 @@ const width = (px) => {
   if (w) $('app').style.setProperty('--side', w + 'px');
   else $('app').style.removeProperty('--side');
   keep('side', w || '');
-  told();
+  measure();
 };
-const told = () => {
+const measure = () => {
   const w = $('side').offsetWidth;
   if (w) {
     grip.setAttribute('aria-valuenow', w);
     grip.setAttribute('aria-valuemax', Math.round(innerWidth * 0.7));
   }
 };
-grip.addEventListener('focus', told);
+grip.addEventListener('focus', measure);
 if (Number(load('side'))) width(Number(load('side')));
 grip.addEventListener('pointerdown', (e) => {
   e.preventDefault();

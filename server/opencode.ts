@@ -231,6 +231,9 @@ const VERB: Record<string, string> = {
   subagent: 'Wants to start a helper',
 };
 
+/** How often Claude Code is asked how much is used, while a page is open. */
+const ASK_EVERY = 600_000;
+
 export class OpenCode implements Backend {
   #config: Config;
   #store: Store;
@@ -248,6 +251,9 @@ export class OpenCode implements Backend {
   #line = new AbortController();
   #diff: { id: string; at: number; files: Diff[] } | null = null;
   #limits = 0;
+  #polled = 0;
+  #asking: Promise<string> | null = null;
+  #whynot = '';
   #checking = false;
   #missed = 0;
 
@@ -411,7 +417,7 @@ export class OpenCode implements Backend {
       this.#gated.clear();
     }
   }
-  /** Reads what is known about subscriptions: from the plugin, and from OpenCode for its own plan. Neither asks a provider for anything. */
+  /** Reads what is known about subscriptions: from the plugin, from OpenCode for its own plan, and now and then from Claude Code. */
   async #plans(): Promise<void> {
     const at = this.#at(this.#config.workspace);
     try {
@@ -424,6 +430,7 @@ export class OpenCode implements Backend {
       this.#store.state.canMeter = false;
     }
     if (!this.#store.state.plans.some((p) => p.id === 'claude')) await this.#claude(at);
+    if (this.#store.pages && Date.now() - this.#polled > ASK_EVERY) void this.#ask();
     if (Date.now() - this.#limits < 300_000) return;
     this.#limits = Date.now();
     try {
@@ -434,6 +441,31 @@ export class OpenCode implements Backend {
     } catch {
       /* not signed in there, or an older OpenCode */
     }
+  }
+  /** Asks Claude Code for the numbers of now. Answers with why that did not work, if so. */
+  #ask(): Promise<string> {
+    const { state } = this.#store;
+    if (state.claude !== 'ready' && !state.plans.some((p) => p.id === 'claude')) return Promise.resolve('');
+    return (this.#asking ??= (async () => {
+      this.#polled = Date.now();
+      try {
+        const { code, out } = await this.shell(usage.ASK_CLAUDE, [usage.QUESTION], 20);
+        const got = usage.answered(code, out, Date.now());
+        if (typeof got === 'string') return (this.#whynot = got);
+        this.#plan(got);
+        return (this.#whynot = '');
+      } catch {
+        return (this.#whynot = 'OpenCode did not answer.');
+      } finally {
+        this.#asking = null;
+      }
+    })());
+  }
+  /** For someone who opens Usage: at most once a minute, because Anthropic limits how often it can be asked. */
+  async plans(): Promise<string> {
+    if (this.#store.state.links.opencode !== 'up') return '';
+    if (!this.#asking && Date.now() - this.#polled < 60_000) return this.#whynot;
+    return this.#ask();
   }
   /** Looks how Claude is connected. Only Claude Agent says how much of a plan is used; an API key has no plan. */
   async #claude(at: string): Promise<void> {
@@ -469,7 +501,7 @@ export class OpenCode implements Backend {
         for (const m of data) {
           const plan = usage.claude(m.native, m.time.completed ?? m.time.created);
           if (plan) {
-            this.#plan(plan);
+            this.#plan(plan, true);
             return;
           }
         }
@@ -478,12 +510,14 @@ export class OpenCode implements Backend {
       /* the next reply brings it */
     }
   }
-  #plan(p: Plan | null): void {
+  /** "Part" is for a reply of Claude, which only tells about two windows. What is known about others counts until they start over. */
+  #plan(p: Plan | null, part = false): void {
     if (!p) return;
     const { state } = this.#store;
     const old = state.plans.find((x) => x.id === p.id);
     if (old && old.at >= p.at) return;
-    state.plans = [...state.plans.filter((x) => x.id !== p.id), p].sort((a, b) => a.name.localeCompare(b.name));
+    const now = old && part ? usage.merge(old, p) : p;
+    state.plans = [...state.plans.filter((x) => x.id !== p.id), now].sort((a, b) => a.name.localeCompare(b.name));
     this.#store.changed();
   }
   /** Tokens and cost per model, as OpenCode counted them itself. */
@@ -933,7 +967,7 @@ export class OpenCode implements Backend {
         break;
       case 'session.step.ended':
         if (data.files?.length) root.edited = created;
-        this.#plan(usage.claude(data.native, created));
+        this.#plan(usage.claude(data.native, created), true);
         break;
       case 'session.tool.input.started':
         s.tools.set(data.id, data.name);

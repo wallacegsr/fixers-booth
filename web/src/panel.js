@@ -3,6 +3,7 @@ import { createChanges } from './changes.js';
 import { LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable } from './dom.js';
 import { createLog, join } from './log.js';
 import { PLACES, modelName } from './places.js';
+import { createReview, message } from './review.js';
 import { ORDER } from './seats.js';
 
 export const count = (n) =>
@@ -99,7 +100,25 @@ export function createPanel(
   });
   log.onFold = onFold;
   readable($('changes'));
-  const changes = createChanges($('changes'), { say, list: listOf, patch });
+  const review = createReview({ onChange: () => changes.said() });
+  const how = () => ($('when').hidden ? 'now' : $('talk').querySelector('[name=when]:checked').value);
+  const changes = createChanges($('changes'), {
+    say,
+    list: listOf,
+    patch,
+    review,
+    send(id) {
+      const all = [...review.of(id)];
+      const text = message(all);
+      if (text.length > input.maxLength)
+        return warn('These comments are too long to send at once. Shorten or remove some.');
+      return run({ type: 'say', id, text, when: how() }, () => {
+        review.clear(id, all); // you may have added another one in the meantime
+        changes.again();
+        tell(`Sent to ${state.jobs.find((j) => j.id === id)?.code ?? 'the agent'}.`);
+      });
+    },
+  });
   let told = 0;
   function tell(text) {
     note.textContent = text;
@@ -716,14 +735,11 @@ export function createPanel(
     const text = input.value.trim();
     if (!text) return;
     const id = chosen;
-    void run(
-      { type: 'say', id, text, when: $('when').hidden ? 'now' : $('talk').querySelector('[name=when]:checked').value },
-      () => {
-        drafts.delete(id);
-        back = -1;
-        if (chosen === id) input.value = '';
-      },
-    );
+    void run({ type: 'say', id, text, when: how() }, () => {
+      drafts.delete(id);
+      back = -1;
+      if (chosen === id) input.value = '';
+    });
   });
   for (const box of [input, $('job')]) sendOnEnter(box);
   if (!byTouch()) for (const box of [input, $('job')]) box.placeholder = 'Enter sends, Ctrl+Enter starts a new line';

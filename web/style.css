@@ -1360,6 +1360,115 @@ pre > span {
 .away-link:hover {
   background: #3a2a70;
 }
+/* comments on changed lines */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+:is(#changes, .changes) pre.review {
+  container-type: inline-size;
+  padding-inline: 0;
+}
+pre.review > span {
+  position: relative;
+  margin: 0;
+  padding-left: 30px;
+}
+pre.review > .on {
+  box-shadow: inset 2px 0 var(--cyan);
+}
+.review .add {
+  position: absolute;
+  left: 5px;
+  top: 0;
+  width: 19px;
+  height: 100%;
+  padding: 0;
+  font: 700 14px/1 var(--mono);
+  color: var(--bg);
+  background: var(--cyan);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.remark {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100cqw;
+  padding: 7px 12px 8px 30px;
+  color: var(--text);
+  background: var(--raise);
+  border-left: 2px solid var(--cyan);
+  white-space: normal;
+}
+.remark p {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.remark .mini {
+  background: var(--line);
+}
+.remark textarea {
+  flex: 1 1 100%;
+  min-height: 44px;
+  font: 14px/1.5 var(--mono);
+}
+#changes .send {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font: 500 15px/1.3 var(--sans);
+  border-top: 1px solid var(--line);
+}
+#changes .send span {
+  flex: 1 1 130px;
+}
+#changes .send .act {
+  flex: none;
+  min-height: 34px;
+  padding-inline: 14px;
+}
+/* files you pick for a commit */
+.every {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 12px;
+  font: 500 15px/1.3 var(--sans);
+  color: var(--dim);
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.choice {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+}
+.changes input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--cyan);
+}
+.changes .choice > input {
+  margin: 9px 0 0 12px;
+}
+.choice .file > .block {
+  margin-left: -38px;
+}
 @media (max-width: 860px) {
   .files {
     max-height: none;
@@ -1448,7 +1557,7 @@ pre > span {
 .bar[data-level='high'] {
   --b: var(--error);
 }
-:is(#usage-box, #history-box) {
+:is(#usage-box, #history-box, #alerts-box) {
   width: min(620px, calc(100vw - 24px));
   max-height: calc(100vh - 40px);
   padding: 20px 22px;
@@ -1459,10 +1568,10 @@ pre > span {
   border-left: 3px solid var(--cyan);
   clip-path: var(--cut);
 }
-:is(#usage-box, #history-box)::backdrop {
+:is(#usage-box, #history-box, #alerts-box)::backdrop {
   background: rgba(5, 2, 12, 0.72);
 }
-:is(#usage-box, #history-box) header {
+:is(#usage-box, #history-box, #alerts-box) header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1470,7 +1579,7 @@ pre > span {
   gap: 8px;
   margin-bottom: 12px;
 }
-:is(#usage-box, #history-box) h2 {
+:is(#usage-box, #history-box, #alerts-box) h2 {
   font-size: 26px;
   line-height: 1.1;
 }
@@ -1478,7 +1587,7 @@ pre > span {
   font-size: 19px;
   font-weight: 600;
 }
-:is(#usage-box, #history-box) .act {
+:is(#usage-box, #history-box, #alerts-box) .act {
   flex: none;
 }
 #usage-box .plans {
@@ -1607,7 +1716,7 @@ pre > span {
 #clone .act {
   flex: none;
 }
-#projects input,
+#projects input:not([type='checkbox']),
 #projects select {
   min-height: 42px;
   font: 14px var(--mono);
@@ -1950,6 +2059,19 @@ dd button:hover {
 }
 #where-models:hover {
   color: var(--cyan);
+}
+#alerts-box {
+  width: min(520px, calc(100vw - 24px));
+}
+#alerts-box section {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  margin-top: 20px;
+}
+#alerts-box h3 {
+  font-size: 19px;
+  font-weight: 600;
 }
 #places-box {
   width: min(620px, calc(100vw - 24px));

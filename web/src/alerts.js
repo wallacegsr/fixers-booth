@@ -1,5 +1,7 @@
-// Browser alerts for when an agent needs you or is done, while you are looking at something else.
-// They come from this open page. Nothing goes through a push service.
+// Alerts for when an agent needs you or is done. The ones in this browser come from this open page, while you are looking at
+// something else. The ones for your phone come from the server, and are only set up and tested here.
+import { el } from './dom.js';
+
 const WORDS = { needs: 'needs you', done: 'is done', error: 'stopped with an error' };
 const MARKS = {
   needs: ['#ffe11a', '...##......##......##......##..............##...'],
@@ -23,16 +25,16 @@ function icon(what) {
   return c.toDataURL();
 }
 
-export function createAlerts(button, { on, onSave, onOpen, tell, warn }) {
+export function createAlerts(button, box, { on, onSave, onOpen, test }) {
   const can = () => 'Notification' in window && isSecureContext;
   const opened = Date.now();
   const last = new Map();
   const shown = new Map();
   let hidden = false;
   let first = true;
+  let finished = 0;
+  let far = null;
   let active = on && can() && Notification.permission === 'granted';
-  const look = () => button.setAttribute('aria-pressed', String(active));
-  look();
   const away = () => document.visibilityState !== 'visible' || !document.hasFocus();
   const drop = (id) => {
     shown.get(id)?.close();
@@ -53,25 +55,76 @@ export function createAlerts(button, { on, onSave, onOpen, tell, warn }) {
       n.close();
     });
   }
-  button.addEventListener('click', async () => {
+
+  // ---- what you can set
+  const line = () => el('p', { class: 'hint', role: 'status' });
+  const near = { note: line(), go: el('button', { type: 'button', class: 'act', onclick: () => void turn() }) };
+  const there = {
+    note: line(),
+    said: line(),
+    go: el('button', { type: 'button', class: 'act', onclick: () => void attempt() }, 'Send a test'),
+  };
+  box.append(
+    el(
+      'header',
+      {},
+      el('h2', {}, 'Alerts'),
+      el('button', { type: 'button', class: 'act', onclick: () => box.close() }, 'Close'),
+    ),
+    el('p', { class: 'hint' }, 'For when an agent needs you, finishes, or stops with an error.'),
+    el('section', {}, el('h3', {}, 'In this browser'), near.note, near.go),
+    el('section', {}, el('h3', {}, 'On your phone'), there.note, there.go, there.said),
+  );
+  box.addEventListener('click', (e) => {
+    if (e.target === box) box.close();
+  });
+  const look = (why) => {
+    button.setAttribute('aria-pressed', String(active || !!far));
+    near.go.textContent = active ? 'Turn off' : 'Turn on';
+    near.go.setAttribute('aria-pressed', String(active));
+    near.note.textContent =
+      why ??
+      (active
+        ? 'On, for as long as this page is open. They come while you are looking at something else.'
+        : 'Off. They come while this page is open and you are looking at something else.');
+    near.note.classList.toggle('warn', !!why);
+    there.go.hidden = !far;
+    there.note.textContent = far
+      ? `On. They go to ${far.to} when nobody has touched this page for a while, and only say who needs you.`
+      : 'Not set up. They can go to ntfy or Home Assistant, also when this page is closed. The install guide on GitHub shows how.';
+    if (far?.trouble) say(far.trouble, true);
+    else if (there.said.classList.contains('warn')) say('');
+  };
+  const say = (text, bad) => {
+    there.said.textContent = text;
+    there.said.classList.toggle('warn', !!bad);
+  };
+  async function attempt() {
+    there.go.disabled = true;
+    say('Sending…');
+    try {
+      await test();
+      say('Sent. It should be there in a moment.');
+    } catch (e) {
+      say(e.message, true);
+    }
+    there.go.disabled = false;
+  }
+  async function turn() {
     if (active) {
       active = false;
       onSave(false);
-      look();
-      tell('Alerts are off.');
-      return;
+      return look();
     }
-    if (!can()) {
-      warn(isSecureContext ? 'This browser has no alerts.' : 'Browsers only allow alerts on pages opened over HTTPS.');
-      return;
-    }
+    if (!can())
+      return look(
+        isSecureContext ? 'This browser has no alerts.' : 'Browsers only allow alerts on pages opened over HTTPS.',
+      );
     if (Notification.permission === 'default') await Notification.requestPermission();
-    if (Notification.permission !== 'granted') {
-      warn(
+    if (Notification.permission !== 'granted')
+      return look(
         "Your browser blocks alerts from this page. Allow notifications for it in the browser's site settings, then try again.",
       );
-      return;
-    }
     try {
       pop(
         '',
@@ -81,14 +134,19 @@ export function createAlerts(button, { on, onSave, onOpen, tell, warn }) {
         'done',
       );
     } catch {
-      warn('This browser cannot show alerts from an open page. A browser on a computer can.');
-      return;
+      return look('This browser cannot show alerts from an open page. A browser on a computer can.');
     }
     active = true;
     onSave(true);
+    return look();
+  }
+  button.addEventListener('click', () => {
     look();
-    tell('Alerts are on, for as long as this page is open.');
+    say('');
+    if (far?.trouble) say(far.trouble, true);
+    box.showModal();
   });
+  look();
   addEventListener('focus', () => {
     for (const id of [...shown.keys()]) drop(id);
   });
@@ -99,6 +157,10 @@ export function createAlerts(button, { on, onSave, onOpen, tell, warn }) {
     },
     /** Compares with what was known before. Work that ended before this page was opened is old news. */
     watch(state) {
+      if (JSON.stringify(far) !== JSON.stringify(state.alerts)) {
+        far = state.alerts;
+        look();
+      }
       const all = [
         ...(state.links.hermes === 'up'
           ? [{ id: 'hermes', code: 'Hermes', title: '', started: 0, ...state.hermes }]
@@ -111,9 +173,11 @@ export function createAlerts(button, { on, onSave, onOpen, tell, warn }) {
         if (was === now) continue;
         last.set(a.id, now);
         drop(a.id);
+        // Hermes is also idle after you stop it, which is not the same as done.
+        const done = a.id === 'hermes' && now === 'idle' && a.finished > finished;
+        if (a.id === 'hermes' && now === 'idle') finished = a.finished;
         if (first) continue;
-        const what =
-          a.id === 'hermes' && now === 'idle' && was && was !== 'error' ? 'done' : WORDS[a.status] ? a.status : '';
+        const what = done ? 'done' : WORDS[a.status] ? a.status : '';
         if (!what || !active || !away() || (was === undefined && what !== 'needs' && a.started < opened)) continue;
         try {
           pop(

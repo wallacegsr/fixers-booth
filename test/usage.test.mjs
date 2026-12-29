@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import plugin from '../opencode-plugin/index.js';
-import { claude, opencode, seen, span } from '../server/usage.ts';
+import { answered, claude, merge, opencode, seen, span } from '../server/usage.ts';
 import { startBridge, until } from './bridge.mjs';
 
 const soon = 1_893_456_000; // seconds
@@ -157,8 +161,9 @@ test('the plugin passes on the limits and nothing else', async () => {
 });
 
 /** Only what the bridge reads when it connects: OpenCode's Claude Agent needs Claude Code and a real account. */
-async function standIn({ sessions = [], messages = {}, connections = {} }) {
+async function standIn({ sessions = [], messages = {}, connections = {}, env }) {
   const asked = [];
+  const shells = new Map();
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
     asked.push(`${req.method} ${pathname}`);
@@ -171,6 +176,21 @@ async function standIn({ sessions = [], messages = {}, connections = {} }) {
         .write('data: {"type":"server.connected","data":{}}\n\n');
       return;
     }
+    if (env && pathname === '/api/shell') {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const s = { id: 'sh_' + shells.size, status: 'running', out: '' };
+        shells.set(s.id, s);
+        const p = spawn('sh', ['-c', JSON.parse(raw).command], { env });
+        p.stdout.on('data', (d) => (s.out += d));
+        p.on('close', (exit) => Object.assign(s, { status: 'exited', exit }));
+        send({ data: s });
+      });
+      return;
+    }
+    const [, sh, printed] = pathname.match(/^\/api\/shell\/(\w+)(\/output)?$/) ?? [];
+    if (sh) return send({ data: printed ? { output: shells.get(sh).out } : shells.get(sh) });
     if (id) return send({ data: messages[id] ?? [] });
     if (way) return connections[way] ? send({ data: { id: way, connections: connections[way] } }) : send({}, 404);
     if (pathname === '/api/session') return send({ data: sessions });
@@ -252,5 +272,113 @@ test('says how Claude is connected when it has no bar', async () => {
       await booth.stop();
       oc.stop();
     }
+  }
+});
+
+const says = (response, subtype = 'success') =>
+  JSON.stringify({ type: 'control_response', response: { subtype, request_id: 'booth', response } });
+const windows = (more) => ({
+  rate_limits_available: true,
+  rate_limits: {
+    five_hour: { utilization: 3, resets_at: '2030-01-01T00:00:00+00:00' },
+    seven_day: { utilization: 49, resets_at: '2030-01-01T00:00:00+00:00' },
+    seven_day_opus: null,
+    model_scoped: [],
+    ...more,
+  },
+});
+test('reads what Claude Code answers, and says why when there is nothing', () => {
+  assert.deepEqual(answered(0, `{"type":"system"}\nnot json\n${says(windows())}\n`, 7), {
+    id: 'claude',
+    name: 'Claude',
+    at: 7,
+    meters: [
+      { label: '5 hours', percent: 3, resets: soon * 1000 },
+      { label: 'Week', percent: 49, resets: soon * 1000 },
+    ],
+  });
+  const all = windows({
+    model_scoped: [{ display_name: 'Fable', utilization: 12, resets_at: null }],
+    extra_usage: { is_enabled: true, utilization: 40 },
+  });
+  assert.deepEqual(
+    answered(0, says(all), 7).meters.map((m) => [m.label, m.percent]),
+    [
+      ['5 hours', 3],
+      ['Week', 49],
+      ['Week, Fable', 12],
+      ['Usage credits', 40],
+    ],
+  );
+  for (const [code, out, why] of [
+    [3, '', /not found/],
+    [-1, '', /too long/],
+    [1, 'error: unknown option', /did not answer/],
+    [0, says(undefined, 'error'), /too old/],
+    [0, says({ rate_limits_available: false, rate_limits: null }), /not signed in with a subscription/],
+    [0, says({ rate_limits_available: true, rate_limits: null }), /could not get the numbers/],
+    [0, says(windows({ model_scoped: undefined })), /could not get new numbers/],
+    [0, says({ rate_limits_available: true, rate_limits: { model_scoped: [] } }), /did not say/],
+  ])
+    assert.match(answered(code, out, 7), why);
+});
+test('a reply does not take away what only Claude Code tells', () => {
+  const m = (label, percent, resets) => ({ label, percent, resets });
+  const old = {
+    id: 'claude',
+    name: 'Claude',
+    at: 5,
+    meters: [m('Week', 49, 900), m('Week, Opus', 5, 900), m('Week, Old', 9, 50), m('Usage credits', 8, 0)],
+  };
+  assert.deepEqual(merge(old, { ...old, at: 100, meters: [m('5 hours', 4, 200), m('Week', 50, 900)] }), {
+    ...old,
+    at: 100,
+    meters: [m('5 hours', 4, 200), m('Week', 50, 900), m('Week, Opus', 5, 900), m('Usage credits', 8, 0)],
+  });
+});
+test('asks Claude Code itself for the numbers of now, without a prompt and not too often', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'booth-claude-'));
+  const bin = join(dir, "it's claude");
+  const log = join(dir, 'log');
+  writeFileSync(
+    bin,
+    `#!/bin/sh\nread -r line\necho "$PWD|$*|$line" >> '${log}'\ncat <<'END'\n${says(windows({ seven_day_opus: { utilization: 5, resets_at: '2030-01-01T00:00:00Z' }, extra_usage: { is_enabled: true, utilization: 8 } }))}\nEND\n`,
+    { mode: 0o755 },
+  );
+  const oc = await standIn({
+    sessions: [session('old', 20, 'claude-agent')],
+    messages: { old: [reply(19, 0.31)] },
+    connections: { 'claude-agent': [{ type: 'credential' }], anthropic: [] },
+    env: { PATH: process.env.PATH, HOME: dir, OPENCODE_CLAUDE_PATH: bin },
+  });
+  const booth = await startBridge({ OPENCODE_URL: oc.url, OPENCODE_PASSWORD: 'x' });
+  const plans = async () => (await booth.get('/api/plans')).json();
+  try {
+    await booth.login();
+    await booth.watch();
+    await until(() => booth.state.links.opencode === 'up' && booth.state.plans.length, 'what is known');
+    assert.deepEqual(await plans(), { trouble: '' });
+    await until(() => booth.state.plans[0].at > 1000, 'the new numbers');
+    assert.deepEqual(
+      booth.state.plans[0].meters.map((m) => [m.label, m.percent]),
+      [
+        ['5 hours', 3],
+        ['Week', 49],
+        ['Week, Opus', 5],
+        ['Usage credits', 8],
+      ],
+    );
+    await plans();
+    await plans();
+    const calls = readFileSync(log, 'utf8').trim().split('\n');
+    assert.equal(calls.length, 1, 'at most once a minute');
+    const [cwd, flags, line] = calls[0].split('|');
+    assert.equal(cwd, '/');
+    assert.match(flags, /--strict-mcp-config --no-session-persistence --setting-sources {2}--tools $/);
+    assert.deepEqual(JSON.parse(line).request, { subtype: 'get_usage', skip_behaviors: true });
+  } finally {
+    await booth.stop();
+    oc.stop();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

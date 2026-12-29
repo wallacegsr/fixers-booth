@@ -19,6 +19,7 @@ Then, if you need it:
 - [Updating](#updating)
 - [Use your Claude subscription](#use-your-claude-subscription)
 - [Let Git sign in](#let-git-sign-in)
+- [Alerts on your phone](#alerts-on-your-phone)
 - [Settings](#settings)
 
 ## Add it to your stack
@@ -104,7 +105,8 @@ container's console as the user OpenCode runs as (for example `node`), and:
    `OPENCODE_CLAUDE_PATH: /home/node/.local/bin/claude` to the `environment` of the
    OpenCode service, with the home folder of that user, and update the stack.
 4. In OpenCode, type `/connect` and pick **Claude Agent**. Then choose a Claude model for a
-   place in **Places** and give it a job. The bar appears with the first reply.
+   place in **Places** and give it a job. The bar appears by itself, or when you open
+   **Usage**.
 
 Keep that user's home folder in a volume, or the sign-in is gone when the container is made
 again. Anyone who can open that container can use your Claude sign-in, and so can the
@@ -136,6 +138,40 @@ Git saves this in `~/.gitconfig` and `~/.git-credentials`. Two things to know:
 - If that home folder is not in a volume, the sign-in is gone when the container is made
   anew.
 
+## Alerts on your phone
+
+Fixer's Booth can send a short message when an agent needs you, finishes or stops with an
+error, also when the page is closed. It is off until you set `BOOTH_ALERT_URL` on the
+`booth` service. Then press **Alerts**, and **Send a test**.
+
+**With [ntfy](https://ntfy.sh)**, a free app for Android and iPhone:
+
+1. Make up a topic nobody can guess: `openssl rand -hex 16` makes one. On ntfy.sh, whoever
+   knows the topic can read the alerts.
+2. Subscribe to that topic in the app.
+3. Set `BOOTH_ALERT_URL: https://ntfy.sh/your-topic`, or the address of your own ntfy
+   server. If the topic is protected, put an access token in `BOOTH_ALERT_TOKEN`.
+
+**With Home Assistant**:
+
+1. Make an automation with a **Webhook** trigger, and copy its address.
+2. As its action, send a notification to your phone, with this as the message:
+   `{{ trigger.json.message }}`
+3. Set `BOOTH_ALERT_URL` to that address, such as
+   `http://homeassistant.local:8123/api/webhook/your-webhook-id`. Use the IP address if the
+   container doesn't know that name.
+
+Home Assistant also answers "OK" when the webhook doesn't exist, or when it only accepts
+your local network and the message came from outside. If a test says it was sent but nothing
+arrives, look in the logs of Home Assistant.
+
+Another webhook gets the same as Home Assistant: JSON with `title`, `message`, `status`
+(`needs`, `error`, `done` or `test`), `url` and `agents`. Only an address with a single
+short part after the server name, like the one of ntfy above, is taken for an ntfy topic.
+
+A message has the name of your booth, the names of the agents, how they stand, and the
+address you open. Treat `BOOTH_ALERT_URL` like a password.
+
 ## Settings
 
 | Variable | Default | |
@@ -152,6 +188,9 @@ Git saves this in `~/.gitconfig` and `~/.git-credentials`. Two things to know:
 | `BOOTH_KEEP_HOURS` | `12` | How long quiet jobs stay listed |
 | `BOOTH_TOKEN_GAUGE` | `1000000` | Tokens that fill the tank |
 | `BOOTH_DATA` | `/data` in the image | The folder that keeps the board and the model of each place. Without a volume there, both are lost on a restart |
+| `BOOTH_ALERT_URL` | | Sends [alerts to your phone](#alerts-on-your-phone): an ntfy topic or a webhook |
+| `BOOTH_ALERT_TOKEN` | | An access token, if that address wants one |
+| `BOOTH_ALERT_SECONDS` | `60` | How long nobody may have touched the page before an alert is sent. At least 30 |
 | `BOOTH_DEMO` | | `true` for made-up data and no sign-in |
 
 Any of these can be read from a file instead, for example

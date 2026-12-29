@@ -100,9 +100,12 @@ test('approval uses the exact request Hermes is waiting on', async () => {
 test('stop', async () => {
   await say('wait here');
   await me('working');
+  const { finished } = booth.state.hermes;
+  assert.ok(finished > 0, 'earlier requests count as finished');
   await booth.act({ type: 'stop', id: 'hermes' });
   await me('idle');
   assert.equal(await last(), 'Stopped');
+  assert.equal(booth.state.hermes.finished, finished, 'being stopped is not being done');
 });
 test('a failure is shown until it is seen', async () => {
   await say('break');

@@ -89,7 +89,18 @@ const folder = (v: unknown): string => {
     throw new Bad(400, 'Give the folder a name with only letters, digits, dots, dashes and underscores.');
   return v;
 };
-export type Asked = Action | BoardAction | GitAction | PlaceAction;
+/** The files someone picked. Which of them exist is checked against what Git lists. */
+const names = (v: unknown): string[] => {
+  if (
+    !Array.isArray(v) ||
+    !v.length ||
+    v.length > 300 ||
+    !v.every((x) => typeof x === 'string' && x && x.length <= 1000)
+  )
+    throw new Bad(400, 'Pick at least one file, and no more than 300.');
+  return v;
+};
+export type Asked = Action | BoardAction | GitAction | PlaceAction | { type: 'alert-test' };
 export function parseAction(b: any): Asked {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
   switch (b.type) {
@@ -144,6 +155,8 @@ export function parseAction(b: any): Asked {
       return { type: 'card-remove', card: cardID(b.card) };
     case 'cards-clear':
       return { type: 'cards-clear' };
+    case 'alert-test':
+      return { type: 'alert-test' };
     case 'git-clone':
       return { type: 'git-clone', url: text(b.url, 500, 'The address'), repo: b.repo ? folder(b.repo) : '' };
     case 'git-new':
@@ -169,6 +182,7 @@ export function parseAction(b: any): Asked {
         type: 'git-commit',
         repo: folder(b.repo),
         message: text(b.message, 4000, 'The message'),
+        files: b.files === undefined ? null : names(b.files),
         anyway: b.anyway === true,
       };
     case 'start':
@@ -249,6 +263,8 @@ export interface Desk {
   act(a: Asked): Promise<void>;
   git: GitDesk;
   spent(days: number): Promise<Spent[]>;
+  /** Asks how much of each subscription is used by now. Answers with what stood in the way, if anything. */
+  plans(): Promise<string>;
   models(): Promise<Models>;
   history(id: string): Promise<void>;
   prompt(card: string): Promise<string>;
@@ -452,7 +468,12 @@ export function serve(
         res.setHeader('set-cookie', baked(cookie, '', 0));
         return json(res, 200, { ok: true });
       }
+      if (path === '/api/here' && req.method === 'POST') {
+        store.here = Date.now();
+        return json(res, 200, { ok: true });
+      }
       if (path === '/api/act' && req.method === 'POST') {
+        store.here = Date.now();
         await desk.act(parseAction(await body(req)));
         return json(res, 200, { ok: true });
       }
@@ -496,7 +517,7 @@ export function serve(
           risky: files
             .filter((f) => f.status !== 'deleted' && RISKY.test(f.file))
             .map((f) => f.file)
-            .slice(0, 20),
+            .slice(0, 300),
         });
       }
       if (path === '/api/spent' && req.method === 'GET') {
@@ -504,10 +525,12 @@ export function serve(
         if (![1, 7, 30].includes(days)) throw new Bad(400, 'Not understood.');
         return json(res, 200, { models: await desk.spent(days) });
       }
+      if (path === '/api/plans' && req.method === 'GET') return json(res, 200, { trouble: await desk.plans() });
       if (path === '/api/models' && req.method === 'GET') return json(res, 200, await desk.models());
       if (path === '/api/stream' && req.method === 'GET') {
         if (streams.size >= 12) throw new Bad(429, "Fixer's Booth is open in too many tabs.");
         streams.set(res, token(req));
+        store.pages = streams.size;
         // Every update carries how everything stands, and most of that is the same as before. Compressed in one go, a repeat costs next to nothing.
         const small = accepts(req).includes('gzip') ? createGzip({ level: 5 }) : null;
         if (small) {
@@ -538,6 +561,7 @@ export function serve(
         }, 20_000);
         res.on('close', () => {
           streams.delete(res);
+          store.pages = streams.size;
           off();
           clearInterval(beat);
           small?.destroy();

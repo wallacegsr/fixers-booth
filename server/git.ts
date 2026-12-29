@@ -11,7 +11,8 @@ export type GitAction =
   /** "aim" is what the page got with the project, so a push only happens if everything is still as it was shown. */
   | { type: 'git-push'; repo: string; aim: string }
   | { type: 'git-switch'; repo: string; branch: string; create: boolean; anyway: boolean }
-  | { type: 'git-commit'; repo: string; message: string; anyway: boolean };
+  /** "files" is null for everything. */
+  | { type: 'git-commit'; repo: string; message: string; files: string[] | null; anyway: boolean };
 /** The most that is read of what a script printed. */ export const MOST_OUT = 4_000_000;
 /** Files that often hold passwords or keys, so they should not end up in Git by accident. */
 export const RISKY =
@@ -110,6 +111,15 @@ const DO = {
   'git-switch': `${IN}git switch "$2"`,
   'git-branch': `${IN}git switch -c "$2"`,
   'git-commit': `${IN}git add -A && git commit -q -m "$2" && git log -1 --format='%h %s'`,
+  // Only the files that were picked, as they are now. Everything else stays as it was, also what was already added for a commit.
+  // A folder that was swapped for a link would bring in files from somewhere else, so that is refused. Files that are new to Git
+  // have to be added first, and are taken out again when the commit fails.
+  'git-pick': `${IN}m=$2; shift 2; new=
+for f do d=$f; while case $d in */*) ;; *) false;; esac; do d=\${d%/*}; [ ! -L "$d" ] || { echo 'A folder has become a link'; exit 1; }; done; done
+undo() { for f do case $new in +*) git --literal-pathspecs rm -q --cached -f -- "$f" >/dev/null 2>&1;; esac; new=\${new#?}; done; exit 1; }
+for f do if { [ ! -e "$f" ] && [ ! -L "$f" ]; } || git --literal-pathspecs ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then new=$new-; else git --literal-pathspecs add -- "$f" || undo "$@"; new=$new+; fi; done
+git --literal-pathspecs commit -q -m "$m" --only -- "$@" || undo "$@"
+git log -1 --format='%h %s'`,
 };
 const WORDS = {
   'git-clone': ['Cloning', 'Cloned', 'Could not clone this'],
@@ -167,7 +177,16 @@ const HINTS: [RegExp, string][] = [
     'This branch belongs to another server than the one shown here. Push it in a terminal.',
   ],
   [/^No branch is checked out/m, 'No branch is checked out, so there is nothing to push.'],
-  [/nothing to commit/, 'There is nothing to commit.'],
+  [/nothing (?:added )?to commit|no changes added to commit/, 'There is nothing to commit.'],
+  [
+    /cannot do a partial commit during a (?:merge|cherry-pick|rebase)/,
+    'A merge is not finished here, so everything has to go into one commit. Pick all files, or ask an agent to finish the merge.',
+  ],
+  [
+    /^A folder has become a link/m,
+    'A folder in here was swapped for a link, so picking files is not safe. Look at it in a terminal.',
+  ],
+  [/pathspec [^\n]{0,1200} did not match any file\(s\) known/, 'One of the files is gone. Look at the list again.'],
   [/invalid reference|did not match any file/, 'That branch does not exist.'],
   [/a branch named [^\n]{0,300}? already exists/, 'There is already a branch with that name.'],
   [
@@ -384,6 +403,23 @@ export class Git implements GitDesk {
       void this.#start(a.type, a.repo, [a.repo, g.to, g.branch, g.commit], 300, true);
       return;
     }
+    if (a.type === 'git-commit' && a.files) {
+      const files = [...new Set(a.files)];
+      if (Buffer.byteLength(files.join('')) > 60_000)
+        throw new Refused('These are too many files to pick one by one. Commit all of them, or use a terminal.');
+      const now = new Set((await this.look(a.repo)).files.map((f) => f.file)); // so only files that Git itself lists get in
+      const gone = files.find((f) => !now.has(f));
+      if (gone) throw new Refused(`${clean(gone, 200)} has no changes any more. Look at the list again.`);
+      // A file in the place of a folder, or the other way around. Git would mix the two up when it gets only one of them.
+      const swapped = files.find((f) => [...now].some((x) => x.startsWith(f + '/') || f.startsWith(x + '/')));
+      if (swapped)
+        throw new Refused(
+          `${clean(swapped, 200)} is part of a folder that was swapped for a file or a link, so it cannot be committed by itself. Look at it well, then commit all files.`,
+        );
+      this.#free(a.repo);
+      void this.#start('git-pick', a.repo, [a.repo, a.message, ...files], 120, true);
+      return;
+    }
     void (a.type === 'git-commit'
       ? this.#start(a.type, a.repo, [a.repo, a.message], 120, true)
       : a.type === 'git-switch'
@@ -395,7 +431,7 @@ export class Git implements GitDesk {
   }
   /** Does one thing and keeps the page up to date on how it goes. It can take minutes, so nobody waits for it. */
   async #start(what: keyof typeof DO, repo: string, args: string[], seconds: number, look = false): Promise<void> {
-    const words = WORDS[what === 'git-branch' ? 'git-switch' : what];
+    const words = WORDS[what === 'git-branch' ? 'git-switch' : what === 'git-pick' ? 'git-commit' : what];
     const { state } = this.#store;
     this.#busy.add(repo);
     const work = {

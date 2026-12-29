@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -288,6 +289,83 @@ test('looking at a project starts nothing that its own settings name', async () 
   execFileSync('git', ['status'], { cwd: dir, env, stdio: 'ignore' });
   assert.ok(existsSync(mark), 'the trap itself works');
   rmSync(dir, { recursive: true });
+});
+test('commits only the files you pick, and leaves the rest as it was', async () => {
+  const dir = join(work, 'Picky');
+  await go({ type: 'git-new', repo: 'Picky' });
+  const put = (name, text) => writeFileSync(join(dir, name), text);
+  const odd = ['a b.txt', "it's.txt", '-m', '*.md', ':(top)x', '$(touch pwned)'];
+  for (const f of ['keep.txt', 'gone.txt', 'also gone.txt', 'one.md', ...odd]) put(f, 'old\n');
+  await go({ type: 'git-commit', repo: 'Picky', message: 'Start' });
+  for (const f of ['keep.txt', 'one.md', ...odd, 'new.txt', 'other.txt', 'staged.txt']) put(f, 'new\n');
+  rmSync(join(dir, 'gone.txt'));
+  git(dir, 'rm', '-q', 'also gone.txt');
+  git(dir, 'add', 'staged.txt');
+  const files = [...odd, 'new.txt', 'gone.txt', 'also gone.txt'];
+  await assert.rejects(
+    desk.act({ type: 'git-commit', repo: 'Picky', message: 'x', files: ['../Shop/a.txt'], anyway: true }),
+    /no changes any more/,
+  );
+  const w = await go({ type: 'git-commit', repo: 'Picky', message: 'Some', files });
+  assert.equal(w.status, 'done', w.out);
+  const names = (...a) =>
+    git(dir, '-c', 'core.quotePath=false', ...a)
+      .split('\n')
+      .sort();
+  assert.deepEqual(names('show', '--name-only', '--format='), [...files].sort());
+  assert.ok(!existsSync(join(dir, 'pwned')));
+  assert.deepEqual(names('diff', '--name-only', '--cached'), ['staged.txt'], 'still added, as before');
+  assert.deepEqual((await desk.look('Picky')).files.map((f) => f.file).sort(), [
+    'keep.txt',
+    'one.md',
+    'other.txt',
+    'staged.txt',
+  ]);
+  git(dir, 'commit', '-q', '-m', 'Staged');
+  git(dir, 'stash', '-q', '-u');
+  git(dir, 'switch', '-q', '-c', 'side', 'HEAD~1');
+  put('staged.txt', 'other\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'Side');
+  assert.throws(() => git(dir, 'merge', 'main'));
+  const m = await go({ type: 'git-commit', repo: 'Picky', message: 'x', files: ['staged.txt'] });
+  assert.match(m.text, /A merge is not finished here/);
+  rmSync(dir, { recursive: true });
+  await desk.refresh();
+});
+test('picking files brings in nothing from outside the project, and a commit that fails leaves nothing behind', async () => {
+  const dir = join(work, 'Sly');
+  const out = join(root, 'outside');
+  await go({ type: 'git-new', repo: 'Sly' });
+  mkdirSync(join(dir, 'conf'));
+  mkdirSync(join(dir, 'logs'));
+  mkdirSync(out);
+  for (const f of ['conf/keys.json', 'logs/a.txt', 'a.txt']) writeFileSync(join(dir, f), 'old\n');
+  writeFileSync(join(out, 'keys.json'), 'from outside\n');
+  writeFileSync(join(out, 'a.txt'), 'from outside\n');
+  await go({ type: 'git-commit', repo: 'Sly', message: 'Start' });
+  rmSync(join(dir, 'conf'), { recursive: true });
+  symlinkSync(out, join(dir, 'conf'));
+  const pick = (...files) => ({ type: 'git-commit', repo: 'Sly', message: 'x', files });
+  for (const f of ['conf/keys.json', 'conf'])
+    await assert.rejects(desk.act({ ...pick(f), anyway: false }), /swapped for a file or a link/);
+  // the same, with a link that Git does not list
+  rmSync(join(dir, 'logs'), { recursive: true });
+  symlinkSync(out, join(dir, 'logs'));
+  writeFileSync(join(dir, '.git/info/exclude'), 'logs\n');
+  assert.match((await go(pick('logs/a.txt'))).text, /swapped for a link/);
+  assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '1');
+  // everything at once is fine: Git then takes the links as links
+  assert.equal((await go({ type: 'git-commit', repo: 'Sly', message: 'All' })).status, 'done');
+  assert.ok(!git(dir, 'log', '-p').includes('from outside'));
+
+  writeFileSync(join(dir, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  for (const f of ['a.txt', 'new 1.txt', 'new 2.txt', 'mine.txt']) writeFileSync(join(dir, f), 'new\n');
+  git(dir, 'add', 'mine.txt');
+  assert.equal((await go(pick('new 1.txt', 'a.txt', 'mine.txt', 'new 2.txt'))).status, 'failed');
+  assert.equal(git(dir, 'diff', '--cached', '--name-only'), 'mine.txt', 'only what was added before');
+  rmSync(dir, { recursive: true });
+  await desk.refresh();
 });
 test('a push only goes to the address you were shown', async () => {
   const dir = join(work, 'Detour');
