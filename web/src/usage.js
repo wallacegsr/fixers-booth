@@ -7,6 +7,14 @@ const left = (t) => { const m = Math.max(1, Math.round((t - Date.now()) / 60_000
 const now = (m) => { const over = m.resets > 0 && m.resets < Date.now(); return { ...m, over, percent: over ? 0 : m.percent }; };
 const bar = (m) => { const fill = el('i'); fill.style.width = m.percent + '%'; return el('span', { class: 'bar', 'data-level': level(m.percent), 'aria-hidden': 'true' }, fill); };
 
+/** Why Claude has no bar. */
+const CLAUDE = {
+  ready: 'Claude is connected. Its bar appears with its next reply in OpenCode, if Claude Code is signed in with a subscription.',
+  signin: 'Claude has to be signed in again. Connect Claude Agent once more in OpenCode.',
+  key: 'Claude is connected with an API key, which has no subscription to measure. To use your plan, connect Claude Agent in OpenCode. The README shows how.',
+  none: 'Claude is not connected in this OpenCode. To use your plan, connect Claude Agent there. The README shows how.',
+};
+
 export function createUsage(hud, box, { spent, count }) {
   let state = null; let days = 7; let turn = 0; const plans = el('div', { class: 'plans' }); const table = el('div', { class: 'spent' });
   const range = el('div', { class: 'range', role: 'group', 'aria-label': 'Period' }, ...[[1, 'Last 24 hours'], [7, '7 days'], [30, '30 days']].map(([n, name]) => el('button', { type: 'button', 'data-days': n, 'aria-pressed': String(n === days), onclick: () => { days = n; for (const b of range.children) b.setAttribute('aria-pressed', String(Number(b.dataset.days) === n)); void load(); } }, name)));
@@ -22,7 +30,8 @@ export function createUsage(hud, box, { spent, count }) {
   function draw() {
     if (!box.open) return; const up = state.links.opencode === 'up';
     plans.replaceChildren(...state.plans.map((p) => el('section', {}, el('h3', {}, p.name, el('small', {}, `as of ${ago(p.at)}`)), ...p.meters.map(now).map((m) => el('div', { class: 'meter' }, el('span', {}, m.label), bar(m), el('b', {}, `${Math.round(m.percent)}%`), el('small', {}, m.over ? 'Started over since' : m.resets ? `Starts over in ${left(m.resets)}` : ''))))),
-      ...(state.plans.length ? [] : [el('p', { class: 'hint' }, 'No subscription has said anything yet. ChatGPT, GitHub Copilot, Claude (through Claude Agent) and OpenCode Go do so with their next reply in OpenCode. An API key has no subscription to measure; see its cost below.')]),
+      ...(state.plans.length ? [] : [el('p', { class: 'hint' }, 'No subscription has said anything yet. ChatGPT, GitHub Copilot, Claude and OpenCode Go do so with their next reply in OpenCode. An API key has no subscription to measure; see its cost below.')]),
+      ...(up && CLAUDE[state.claude] && !state.plans.some((p) => p.id === 'claude') ? [el('p', { class: 'hint' }, CLAUDE[state.claude])] : []),
       ...(up && !state.canMeter ? [el('p', { class: 'hint warn' }, 'For ChatGPT and GitHub Copilot, the plugin in OpenCode needs an update. The README shows how.')] : []));
   }
   const show = () => { box.showModal(); draw(); void load(); }; hud.addEventListener('click', show); setInterval(() => { if (state) { draw(); small(); } }, 30_000);

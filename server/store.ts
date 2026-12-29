@@ -45,7 +45,9 @@ export interface Snapshot { name: string; demo: boolean;
   /** The model for new jobs in each place, or null to leave it to OpenCode. */
   places: Record<Place, Choice | null>;
   /** Whether the plugin in OpenCode is new enough to pass on what ChatGPT and Copilot say about their limits. */
-  canMeter: boolean }
+  canMeter: boolean;
+  /** How Claude is connected in OpenCode, to say why it has no bar. Empty while that is not known. */
+  claude: '' | 'ready' | 'signin' | 'key' | 'none' }
 
 const SECRETS = [
   /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
@@ -79,7 +81,7 @@ export const LONG = 16_000; /** The longest prompt. A whole answer fits in it, s
 export class Store {
   state: Snapshot; cards = '{"saved":true,"cards":[]}'; #lines = new Map<string, Line[]>(); #listeners = new Set<Listener>(); #timer: NodeJS.Timeout | null = null; #last = '';
   constructor(name: string, demo: boolean, gauge = 1_000_000) {
-    this.state = { name, demo, pages: { opencode: '', hermes: '' }, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [], projects: [], git: [], plans: [], places: { street: null, room: null, alley: null }, canMeter: false };
+    this.state = { name, demo, pages: { opencode: '', hermes: '' }, gauge, canPause: false, links: { opencode: 'off', hermes: 'off' }, hermes: { status: 'idle', now: '', tokens: 0, ask: null }, jobs: [], repos: [], projects: [], git: [], plans: [], places: { street: null, room: null, alley: null }, canMeter: false, claude: '' };
   }
   /** Call after any edit. Bursts are sent as one update, and identical states are not sent. */
   changed(): void {

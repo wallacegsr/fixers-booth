@@ -83,10 +83,10 @@ The bars at the top left show how much of your subscriptions is used: yellow fro
 | Subscription | Where the numbers come from |
 |---|---|
 | ChatGPT, GitHub Copilot | They send them along with every reply. The plugin in OpenCode passes them on |
-| Claude | Claude Code, when you use it in OpenCode as Claude Agent |
+| Claude | Claude Code, when you use it in OpenCode as [Claude Agent](#use-your-claude-subscription) |
 | OpenCode Go and budgets | OpenCode itself, when it is signed in to the OpenCode Console |
 
-Nothing extra is asked of ChatGPT, Copilot or Claude, so their bars appear after the first reply and are as old as the last one. What you use outside OpenCode counts in the percentages, but shows only after the next reply here. An API key has no subscription to measure, so look at its cost instead.
+Nothing extra is asked of ChatGPT, Copilot or Claude, so their bars appear after the first reply in OpenCode and are as old as the last one. If Claude has no bar, **Usage** says why. What you use outside OpenCode counts in the percentages, but shows only after the next reply here. An API key has no subscription to measure, so look at its cost instead.
 
 ## The activity window
 
@@ -161,6 +161,17 @@ Use HTTPS if you open it from another machine; otherwise your password and your 
 
 Pull the new image and start the container again. If **Usage** then says that the plugin needs an update, copy that file to OpenCode again too.
 
+### Use your Claude subscription
+
+OpenCode reaches a Claude plan through Claude Code, which has to be installed and signed in inside the OpenCode container. A sign-in on your own computer doesn't count there. Open the container's console as the user OpenCode runs as (for example `node`), and:
+
+1. Run `claude --version`. If it isn't found, install it with `curl -fsSL https://claude.ai/install.sh | bash`.
+2. Run `~/.local/bin/claude auth login`, open the link it shows, and paste the code back.
+3. Tell OpenCode where it is: add `OPENCODE_CLAUDE_PATH: /home/node/.local/bin/claude` to the `environment` of the OpenCode service, with the home folder of that user, and update the stack.
+4. In OpenCode, type `/connect` and pick **Claude Agent**. Then choose a Claude model for a place in **Places** and give it a job. The bar appears with the first reply.
+
+Keep that user's home folder in a volume, or the sign-in is gone when the container is made again. Anyone who can open that container can use your Claude sign-in, and so can the agents that run commands in it.
+
 ### Let Git sign in
 
 Needed for private repositories, and to commit and push. Do this once in a console of the OpenCode container, **as the user OpenCode runs as**, for example with `docker exec -it -u <user> <container> sh`:
@@ -224,7 +235,7 @@ Please report security problems [privately](SECURITY.md).
 - If Hermes soon says that a conversation has grown too long, check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service.
 - For Hermes there is no list of changed files.
 - If Projects says that a folder belongs to another user, Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R`.
-- The usage bars were tested with made-up replies in the format each provider uses, not with a real account of each. Providers can change that format at any time; then a bar stays away.
+- The Claude bar was checked against real replies from Claude Agent. The other usage bars were only tested with made-up replies in the format each provider uses. Providers can change that format at any time; then a bar stays away.
 - Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation and source, and tested against a stand-in.
 
 ## Development

@@ -118,7 +118,7 @@ export class OpenCode implements Backend {
       const [asks, forms] = await Promise.all([this.#api<{ data: any[] }>('GET', `/api/session/${id}/permission`), this.#api<{ data: any[] }>('GET', `/api/session/${id}/form`)]);
       for (const a of asks.data) this.#permission(s, a); for (const f of forms.data) this.#form(s, f);
     }));
-    await this.#checkHold(); await this.#repos(); void this.#plans();
+    await this.#checkHold(); await this.#repos(); void this.#plans(); void this.#recall();
     this.#store.state.links.opencode = 'up'; this.#say('OpenCode is connected.'); const late = this.#backlog ?? []; this.#backlog = null; for (const e of late) this.#apply(e);
     for (const s of this.#sessions.values()) if (s.running && !s.parent) void this.#branch(s); this.#publish();
   }
@@ -130,15 +130,26 @@ export class OpenCode implements Backend {
   async #plans(): Promise<void> {
     const at = this.#at(this.#config.workspace);
     try { const { output } = await this.#api<{ output: { seen: any[] } }>('POST', `/api/rpc/booth-usage/get?${at}`, { input: {} }); this.#store.state.canMeter = true; for (const s of output.seen) this.#plan(usage.seen(s.provider, s.headers, s.at)); } catch { this.#store.state.canMeter = false; }
+    if (!this.#store.state.plans.some((p) => p.id === 'claude')) await this.#claude(at);
     if (Date.now() - this.#limits < 300_000) return; this.#limits = Date.now();
     try { const { data } = await this.#api<{ data: any }>('GET', `/api/experimental/usage/limits?${at}`, undefined, 20_000); const plan = usage.opencode(data, Date.now()); if (plan) this.#plan(plan); else this.#store.state.plans = this.#store.state.plans.filter((p) => p.id !== 'opencode'); } catch { /* not signed in there, or an older OpenCode */ }
+  }
+  /** Looks how Claude is connected. Only Claude Agent says how much of a plan is used; an API key has no plan. */
+  async #claude(at: string): Promise<void> {
+    const ways = (id: string): Promise<any[] | null> => this.#api<{ data: any }>('GET', `/api/integration/${id}?${at}`).then((r) => r.data.connections ?? [], () => null); const [agent, key] = await Promise.all([ways('claude-agent'), ways('anthropic')]);
+    this.#store.state.claude = !agent ? '' : agent.some((c) => c.status?.status !== 'needs_auth') ? 'ready' : agent.length ? 'signin' : key?.length ? 'key' : 'none'; this.#store.changed();
+  }
+  /** What Claude last said about its plan, from the replies OpenCode kept, so the bar is there after a restart too. */
+  async #recall(): Promise<void> {
+    const recent = [...this.#sessions.values()].filter((s) => !s.model || s.model.providerID === 'claude-agent').sort((a, b) => b.updated - a.updated).slice(0, 8);
+    try { for (const s of recent) { const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${s.id}/message?type=assistant&limit=20&order=desc`); for (const m of data) { const plan = usage.claude(m.native, m.time.completed ?? m.time.created); if (plan) { this.#plan(plan); return; } } } } catch { /* the next reply brings it */ }
   }
   #plan(p: Plan | null): void { if (!p) return; const { state } = this.#store; const old = state.plans.find((x) => x.id === p.id); if (old && old.at >= p.at) return; state.plans = [...state.plans.filter((x) => x.id !== p.id), p].sort((a, b) => a.name.localeCompare(b.name)); this.#store.changed(); }
   /** Tokens and cost per model, as OpenCode counted them itself. */
   async spent(days: number): Promise<Spent[]> {
     if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
     const [{ data }, names] = await Promise.all([this.#api<{ data: any }>('GET', `/api/experimental/session/stats?from=${Date.now() - days * 86_400_000}&tools=none`, undefined, 30_000), this.#api<{ data: { id: string; name: string }[] }>('GET', `/api/provider?${this.#at(this.#config.workspace)}`).then((r) => new Map(r.data.map((p) => [p.id, p.name])), () => new Map<string, string>())]);
-    return (data.models ?? []).map((m: any) => ({ provider: clean(names.get(m.model.providerID) ?? m.model.providerID, 80), model: clean(m.model.id, 120), steps: m.steps, tokens: m.tokens.input + m.tokens.output + m.tokens.reasoning + m.tokens.cache.write, cached: m.tokens.cache.read, cost: m.cost })).slice(0, 60);
+    return (data.models ?? []).map((m: any) => ({ provider: clean(names.get(m.model.providerID) ?? m.model.providerID, 80), model: clean(m.model.id + (m.model.variant && m.model.variant !== 'default' ? ` (${m.model.variant})` : ''), 120), steps: m.steps, tokens: m.tokens.input + m.tokens.output + m.tokens.reasoning + m.tokens.cache.write, cached: m.tokens.cache.read, cost: m.cost })).slice(0, 60);
   }
   /** Who can work in a folder. OpenCode reads its settings in the background when a folder is first used, so an empty list can mean "not yet". */
   async #workers(dir: string): Promise<Worker[]> { for (let i = 0; ; i++) { const { data } = await this.#api<{ data: Worker[] }>('GET', `/api/agent?${this.#at(dir)}`); if (data.length || i > 9) return data; await new Promise((r) => setTimeout(r, 300)); } }
