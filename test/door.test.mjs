@@ -17,6 +17,7 @@ test('requests from other sites are refused', async () => {
 });
 test('the page has a strict policy and nothing else is served', async () => {
   const r = await booth.get('/'); const csp = r.headers.get('content-security-policy'); assert.match(csp, /default-src 'none'/); assert.ok(!/unsafe|https?:|\*/.test(csp)); assert.ok(!/<script(?![^>]*src=)|\sstyle=|\son\w+=/i.test(await r.text())); assert.equal(r.headers.get('access-control-allow-origin'), null);
+  const icon = await booth.get('/icon.svg'); assert.equal(icon.status, 200); assert.equal(icon.headers.get('content-type'), 'image/svg+xml'); assert.ok(!/<script|\son\w+=|href=/i.test(await icon.text()));
   for (const p of ['/../package.json', '/%2e%2e/package.json', '/server/main.ts', '/.env', '/app.js.map']) assert.equal((await booth.get(p)).status, 404);
 });
 test('signing in, bad input and signing out', async () => {

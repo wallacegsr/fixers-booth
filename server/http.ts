@@ -86,7 +86,7 @@ export interface Desk {
 
 export function serve(config: Config, store: Store, desk: Desk, dist = join(import.meta.dirname, '../web/dist')): Server {
   const secure = config.url.protocol === 'https:'; const cookie = secure ? '__Host-booth' : 'booth';
-  const files = new Map<string, { body: Buffer; type: string; tag: string }>(([['/', 'index.html', 'text/html; charset=utf-8'], ['/app.js', 'app.js', 'text/javascript; charset=utf-8'], ['/style.css', 'style.css', 'text/css; charset=utf-8']] as const).map(([path, name, type]) => { const body = readFileSync(join(dist, name)); return [path, { body, type, tag: `"${digest(body.toString('latin1')).toString('hex').slice(0, 20)}"` }]; }));
+  const files = new Map<string, { body: Buffer; type: string; tag: string }>(([['/', 'index.html', 'text/html; charset=utf-8'], ['/app.js', 'app.js', 'text/javascript; charset=utf-8'], ['/style.css', 'style.css', 'text/css; charset=utf-8'], ['/icon.svg', 'icon.svg', 'image/svg+xml']] as const).map(([path, name, type]) => { const body = readFileSync(join(dist, name)); return [path, { body, type, tag: `"${digest(body.toString('latin1')).toString('hex').slice(0, 20)}"` }]; }));
   const hosts = new Set([config.url.host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]); const origins = new Set([config.url.origin, `http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`]);
   const sessions = new Map<string, { until: number; idle: number }>(); const tries = new Map<string, number[]>(); const wanted = digest(config.password); let streams = 0;
 

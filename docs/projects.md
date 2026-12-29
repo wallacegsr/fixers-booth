@@ -1,0 +1,26 @@
+# Projects
+
+**Projects**, next to the board, lists the folders in your workspace with their branch,
+changed files, and what there is to push or to get. From there you can:
+
+- **Clone** a repository. `owner/name` means GitHub, and any `https` or `ssh` address works
+  too. Or make a **New empty project**.
+- **Check for updates** and get them. Only if that needs no merge; otherwise it changes
+  nothing and says so.
+- Switch to another branch or create one.
+- See what changed, line by line, **commit** all of it, and **push**. It asks before a
+  push, and before a commit with a file that often holds passwords or keys.
+- Start a job there.
+
+![A project with changes, ready to commit](images/projects.jpg)
+
+Git runs in the OpenCode container and no agent or model is involved, so it costs no
+tokens. It never forces a push, throws away changes or deletes anything; ask an agent for
+that, or for a merge. If an agent is at work in a project, it asks before changing anything
+there.
+
+**Only clone what you trust.** OpenCode also uses settings, instructions and plugins that
+come with a project, and those can run commands.
+
+Public repositories work right away. For private ones, and to commit and push,
+[let the container sign in](install.md#let-git-sign-in).

@@ -1,0 +1,102 @@
+# The three places
+
+- [Reading the scene](#reading-the-scene)
+- [What each place is for](#what-each-place-is-for)
+- [Choosing a model for each](#choosing-a-model-for-each)
+- [Finding your way around](#finding-your-way-around)
+- [The Steep End](#the-steep-end)
+- [Chrome & Tonic](#chrome--tonic)
+- [Neon & Nori](#neon--nori)
+
+## Reading the scene
+
+Each job is a person at a desk. Their screen, the lights around their seat and the sign
+over their head show how it is going:
+
+| Colour | Meaning |
+|---|---|
+| Cyan | Working |
+| Yellow | Needs you: a permission or a question |
+| Blue | Paused |
+| Red | Stopped with an error |
+| Green | Finished, waiting on the side until you mark it as seen |
+
+Drones are helpers (subagents), and the tank fills with the tokens used by the jobs shown.
+Finished jobs sit apart from the active ones, and quiet ones doze in the seats that are
+left.
+
+## What each place is for
+
+Each place is for one kind of work, with a model of its own. You choose when you start an
+OpenCode job, and the place you are looking at is already picked.
+
+| Place | For | Rules |
+|---|---|---|
+| 茶 **The Steep End**, the café out front | **Think**: plans, research and questions | Can't edit files. Commands that only look, such as `git log` or `ls`, run right away, and all others ask you first |
+| 酒 **Chrome & Tonic**, the bar inside | **Build**: features and fixes | Your own OpenCode rules |
+| 麺 **Neon & Nori**, the ramen and sushi place in the alley | **Quick orders**: reviews, tests, docs and small fixes | Your own OpenCode rules |
+
+**Build this**, on a job at The Steep End, puts its last answer in a new job for Chrome &
+Tonic. You can change the text before you start it. The conversation behind the plan
+doesn't go along, so you don't pay for it again, but the new job may have to read some
+files itself.
+
+Jobs that Hermes or you start elsewhere are at Chrome & Tonic, or at The Steep End if they
+use OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.
+
+## Choosing a model for each
+
+**Places**, below the picture, sets the model and effort for each. With a fast, cheap model
+in Neon & Nori, your best one is left for work that needs it. Until you pick one, OpenCode
+uses its usual model. A change is for new jobs only.
+
+![Picking a model for each place](images/places.jpg)
+
+## Finding your way around
+
+- **Tabs and doors.** Point at a place's tab, or at a door in the scene, to see what it is
+  for and how things stand there. Every place has a door to the other two: click it to go
+  there.
+- **Nobody waits out of sight.** The list on the side always has every job, and a yellow
+  number on a tab means that someone there needs you. Click **waiting for you** at the top
+  to go to them.
+- **Up close.** Click a lit window on the street, or the place in a job's details, to go to
+  whoever is working on it. Click the place's tab to see all of it again.
+- **Looking around.** Drag to turn the scene and scroll to zoom, or use the arrow keys and
+  plus and minus.
+- **All jobs at once.** To see all jobs in every place, choose that under **Places**.
+
+## The Steep End
+
+Hermes runs all three places, and pours tea at the counter here. This is also the lookout
+over all of them. Each has four windows upstairs, close to its own door: 茶 on the left for
+the café, 酒 at the corner for the bar, and 麺 on the right for the restaurant.
+
+- Click a window to go to whoever is working on that job, and to open its activity.
+- The line above the windows and the light over each door show the most urgent status in
+  that place, and a number such as +3 on its sign counts jobs without a window.
+- The roof screen and the light on the street are about all jobs together, and each project
+  is a koi.
+- While work is under way there is traffic, and the tea bag in the big cup goes up and
+  down.
+- Finished jobs of its own wait at the bus stop.
+
+![The Steep End, with one agent waiting for permission](images/street.jpg)
+
+## Chrome & Tonic
+
+Hermes mixes drinks. Active jobs sit at the five desks and finished ones at the bar. A
+drink goes round on the rail for each job that is running, up to three, and the board lists
+who is up next. The curtain with 茶 on it leads to the café, and the shutter at the back
+opens on the alley.
+
+![Chrome & Tonic](images/bar.jpg)
+
+## Neon & Nori
+
+Hermes cooks the noodles. Active jobs sit at the counter and at the shrine of servers, and
+finished ones wait on the bench. The train and the sushi belt run while there is work under
+way, and a lit capsule window is a quiet job. The red gate under the train line leads to
+the street, and the stairs at the other end of the alley go down to the bar.
+
+![Neon & Nori](images/alley.jpg)

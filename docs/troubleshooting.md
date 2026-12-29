@@ -1,0 +1,22 @@
+# Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| No Pause button, or no bar for ChatGPT or Copilot | [Add the plugin to OpenCode](install.md#add-the-plugin-to-opencode), or replace it with the newest one if **Usage** says so |
+| No bar for Claude | Open **Usage**: it says why. Usually Claude Agent is [not connected in the container](install.md#use-your-claude-subscription) |
+| No bar for another provider | Bars appear after the first reply in OpenCode. If there is still none, the provider may have changed its format |
+| Hermes refuses the key | It made its own when it first ran, and that one wins. [Remove it](install.md#turn-on-the-hermes-api) |
+| Hermes soon says that a conversation has grown too long | Check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service |
+| Projects says that a folder belongs to another user | Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R` |
+| A repository can't be cloned or pushed | If it's private, or for a push, [let Git sign in](install.md#let-git-sign-in) |
+| The board is empty after a restart | It needs [a volume on `/data`](install.md#settings) |
+
+## Known limits
+
+- Pause takes effect before the next model call or tool call. A command that is already
+  running finishes first.
+- Chats you have with Hermes elsewhere are not shown, but the OpenCode jobs they start do
+  appear.
+- For Hermes there is no list of changed files.
+- Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation
+  and source, and tested against a stand-in.

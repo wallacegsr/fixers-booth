@@ -11,8 +11,8 @@ const bar = (m) => { const fill = el('i'); fill.style.width = m.percent + '%'; r
 const CLAUDE = {
   ready: 'Claude is connected. Its bar appears with its next reply in OpenCode, if Claude Code is signed in with a subscription.',
   signin: 'Claude has to be signed in again. Connect Claude Agent once more in OpenCode.',
-  key: 'Claude is connected with an API key, which has no subscription to measure. To use your plan, connect Claude Agent in OpenCode. The README shows how.',
-  none: 'Claude is not connected in this OpenCode. To use your plan, connect Claude Agent there. The README shows how.',
+  key: 'Claude is connected with an API key, which has no subscription to measure. To use your plan, connect Claude Agent in OpenCode. The install guide on GitHub shows how.',
+  none: 'Claude is not connected in this OpenCode. To use your plan, connect Claude Agent there. The install guide on GitHub shows how.',
 };
 
 export function createUsage(hud, box, { spent, count }) {
@@ -32,7 +32,7 @@ export function createUsage(hud, box, { spent, count }) {
     plans.replaceChildren(...state.plans.map((p) => el('section', {}, el('h3', {}, p.name, el('small', {}, `as of ${ago(p.at)}`)), ...p.meters.map(now).map((m) => el('div', { class: 'meter' }, el('span', {}, m.label), bar(m), el('b', {}, `${Math.round(m.percent)}%`), el('small', {}, m.over ? 'Started over since' : m.resets ? `Starts over in ${left(m.resets)}` : ''))))),
       ...(state.plans.length ? [] : [el('p', { class: 'hint' }, 'No subscription has said anything yet. ChatGPT, GitHub Copilot, Claude and OpenCode Go do so with their next reply in OpenCode. An API key has no subscription to measure; see its cost below.')]),
       ...(up && CLAUDE[state.claude] && !state.plans.some((p) => p.id === 'claude') ? [el('p', { class: 'hint' }, CLAUDE[state.claude])] : []),
-      ...(up && !state.canMeter ? [el('p', { class: 'hint warn' }, 'For ChatGPT and GitHub Copilot, the plugin in OpenCode needs an update. The README shows how.')] : []));
+      ...(up && !state.canMeter ? [el('p', { class: 'hint warn' }, 'For ChatGPT and GitHub Copilot, the plugin in OpenCode needs an update. The install guide on GitHub shows how.')] : []));
   }
   const show = () => { box.showModal(); draw(); void load(); }; hud.addEventListener('click', show); setInterval(() => { if (state) { draw(); small(); } }, 30_000);
   let shown = ''; function small() {

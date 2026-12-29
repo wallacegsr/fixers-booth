@@ -62,12 +62,12 @@ const WORDS = {
 /** What to do about the usual problems. */
 const HINTS: [RegExp, string][] = [
   [/dubious ownership/, 'This folder belongs to another user in the container, for example the one Hermes runs as, so Git leaves it alone. Give it to the user OpenCode runs as.'],
-  [/could not read (?:Username|Password)|Authentication failed|terminal prompts disabled|Permission denied \(publickey|Repository not found|repository '.*' not found/i, 'Either that repository does not exist, or it is private and the OpenCode container is not signed in to it. The README shows how to sign in.'],
+  [/could not read (?:Username|Password)|Authentication failed|terminal prompts disabled|Permission denied \(publickey|Repository not found|repository '.*' not found/i, 'Either that repository does not exist, or it is private and the OpenCode container is not signed in to it. The install guide on GitHub shows how to sign in.'],
   [/The requested URL returned error: 403|Permission to .* denied|Write access to repository not granted/i, 'The OpenCode container is signed in, but may not do this in that repository.'],
   [/Host key verification failed/, 'The container does not know that server yet. Use the https address, or connect to it once with ssh in the container.'],
   [/Could not resolve host|unable to access|Connection (?:refused|timed out)|Network is unreachable/i, 'The container cannot reach that server.'],
   [/already exists and is not an empty directory/, 'There is already something in that folder. Pick another name.'],
-  [/tell me who you are|empty ident|unable to auto-detect email/i, 'Git needs a name and an email address for commits. Set them once in the OpenCode container. The README shows how.'],
+  [/tell me who you are|empty ident|unable to auto-detect email/i, 'Git needs a name and an email address for commits. Set them once in the OpenCode container. The install guide on GitHub shows how.'],
   [/fast-forward, aborting|divergent|diverging/i, 'There are new commits both here and on the server. Ask an agent to merge them.'],
   [/would be overwritten|Please commit your changes/i, 'Changes that are not committed are in the way. Commit them first.'],
   [/fetch first|non-fast-forward|\[rejected\]/i, 'The server has newer commits. Get the updates first.'],

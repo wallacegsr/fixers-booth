@@ -1,0 +1,56 @@
+# Security
+
+Whoever signs in can tell your agents what to do, so treat the password like one for the
+server itself. Use HTTPS if you open Fixer's Booth from another machine: see
+[Open it](install.md#open-it).
+
+- [Signing in](#signing-in)
+- [What agents may do](#what-agents-may-do)
+- [What is kept, and what is sent](#what-is-kept-and-what-is-sent)
+- [The container](#the-container)
+
+Please report security problems [privately](../SECURITY.md).
+
+## Signing in
+
+- The browser never gets the OpenCode password or the Hermes key. It can only ask for a
+  fixed list of actions.
+- Five wrong passwords a minute from one address, or thirty from everywhere, and new
+  sign-ins have to wait. A browser that has signed in before is counted apart, so strangers
+  who keep guessing can't lock you out. It is recognised by a cookie that opens nothing by
+  itself and stops working when you change the password. Behind a reverse proxy, the address
+  comes from the `X-Forwarded-For` header the proxy adds.
+- The links to OpenCode and Hermes carry no password. Those pages have a sign-in of their
+  own, so check that it is on before you make them reachable.
+
+## What agents may do
+
+- There is no "always allow". Every approval counts once.
+- At The Steep End, OpenCode takes the editing tools away from the job and its helpers,
+  also if your own settings allow everything. Commands that can write or start something
+  else need your approval, and what your settings refuse stays refused. This guards against
+  mistakes, not against an agent that is set on getting around it. Tools from MCP servers
+  and plugins follow your own OpenCode rules.
+- Git commands are fixed. What you type goes along as separate text that is never run as a
+  command. Addresses with a password or token in them are refused, because Git would save
+  them readable in the project.
+- A Git or Claude sign-in in the OpenCode container can be used by the agents that run
+  there. Give a token [only the repositories you need](install.md#let-git-sign-in).
+
+## What is kept, and what is sent
+
+- The page loads nothing from other sites and sends nothing to them. There is no tracking.
+- Only the board and the model of each place are saved, in two files in the `/data` volume
+  that only the app can read. The board is not encrypted, and it holds prompts exactly as
+  you wrote them, so keep passwords out of them.
+- What agents write is neither saved nor logged, and a restart signs everyone out. History
+  is read from Hermes when you open it.
+- Anything an agent writes is shown as plain text, never as part of the page. Things that
+  look like keys or passwords are masked, but don't rely on that to catch everything.
+- For the usage bars, the plugin keeps only what ChatGPT and Copilot say about limits,
+  which comes in a few headers or in a message of its own. It passes over everything else
+  and doesn't touch sign-ins or keys.
+
+## The container
+
+It runs as an ordinary user with a read-only disk, no extra rights and no access to Docker.
