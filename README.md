@@ -60,8 +60,8 @@ Each job is a person at a desk, and the lights around them show how it's going.
 | | For | Where | Rules |
 |---|---|---|---|
 | <img src="web/plan.svg" width="24" height="24" alt=""> **Plan** | Plans, research and questions | **The Steep End**, the café out front | Can't edit files, and asks before every command |
-| <img src="web/build.svg" width="24" height="24" alt=""> **Build** | Features and fixes | **Chrome & Tonic**, the bar inside | Your own OpenCode rules |
-| <img src="web/review.svg" width="24" height="24" alt=""> **Review** | Reviews, tests, docs and small fixes | **Neon & Nori**, the ramen and sushi place in the alley | Your own OpenCode rules |
+| <img src="web/build.svg" width="24" height="24" alt=""> **Build** | Features, fixes, tests and docs | **Chrome & Tonic**, the bar inside | Your own OpenCode rules |
+| <img src="web/review.svg" width="24" height="24" alt=""> **Review** | Looking over code and changes | **Neon & Nori**, the ramen and sushi place in the alley | Can't edit files, and asks before every command |
 
 <table>
   <tr>
@@ -74,9 +74,9 @@ Each job is a person at a desk, and the lights around them show how it's going.
   </tr>
 </table>
 
-A plan from the café can go straight to a new job at the bar, and a fast, cheap model in
-the alley leaves your best one for work that needs it. [The three places](docs/places.md)
-has the rest, down to what the koi mean.
+A plan goes to Build with one click, and so does what a review found. Each place can have
+a model of its own. [The three places](docs/places.md) has the rest, down to what the koi
+mean.
 
 ## Getting started
 

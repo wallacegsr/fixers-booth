@@ -4,7 +4,7 @@ import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
 import { MOST_OUT } from './git.ts';
 import { sse, whole } from './sse.ts';
-import { thinking, type Rule } from './places.ts';
+import { readOnly, type Rule } from './places.ts';
 import {
   LONG,
   MOST_ASKED,
@@ -1452,11 +1452,14 @@ export class OpenCode implements Backend {
       this.#gated.delete(id);
     }
   }
-  /** A job that thinks uses the "plan" agent when there is one, and rules of its own that keep it from changing files. */
-  async #thinker(dir: string): Promise<{ agent?: string; permissions: Rule[] }> {
+  /**
+   * Who plans or reviews, with rules that keep them from changing files. A plan is for the "plan" agent when there is one. A
+   * review is for the usual one, which comes first in the list, because "plan" is told to write plans.
+   */
+  async #reader(dir: string, place: Place): Promise<{ agent?: string; permissions: Rule[] }> {
     const all = (await this.#workers(dir)).filter((w) => w.mode !== 'subagent' && !w.hidden);
-    const plan = all.find((w) => w.id === 'plan');
-    return { ...(plan ? { agent: 'plan' } : {}), permissions: thinking((plan ?? all[0])?.permissions ?? []) };
+    const who = (place === 'street' && all.find((w) => w.id === 'plan')) || all[0];
+    return { ...(who ? { agent: who.id } : {}), permissions: readOnly(who?.permissions ?? []) };
   }
   async #begin(repo: string, text: string, place: Place, pictures?: string[]): Promise<string> {
     if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');
@@ -1471,7 +1474,7 @@ export class OpenCode implements Backend {
       ...(pick
         ? { model: { providerID: pick.provider, id: pick.id, ...(pick.variant ? { variant: pick.variant } : {}) } }
         : {}),
-      ...(place === 'street' ? await this.#thinker(directory) : {}),
+      ...(place === 'room' ? {} : await this.#reader(directory, place)),
     });
     if (!this.#sessions.has(data.id)) this.#add(data);
     await this.#api('POST', `/api/session/${data.id}/prompt`, { text, ...attached(pictures) }, 30_000);

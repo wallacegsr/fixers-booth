@@ -4,22 +4,22 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { fits, thinking } from '../server/places.ts';
+import { fits, readOnly } from '../server/places.ts';
 import { startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
 const all = { action: '*', resource: '*', effect: 'allow' };
 const shell = (resource, effect) => ({ action: 'shell', resource, effect });
 /** What the rules say about a command: the last one that fits counts, as in OpenCode. */
-const asks = (own, command) => thinking(own).findLast((r) => r.action === 'shell' && fits(r.resource, command))?.effect;
+const asks = (own, command) => readOnly(own).findLast((r) => r.action === 'shell' && fits(r.resource, command))?.effect;
 
-test('thinking: every command asks, and nothing can be edited', () => {
+test('planning and reviewing: every command asks, and nothing can be edited', () => {
   for (const c of ['ls', 'git log', 'cat README.md', 'npm test', 'ls > x', 'X=1 git diff'])
     assert.equal(asks([all], c), 'ask', c);
-  assert.deepEqual(thinking([all]).at(-1), { action: 'edit', resource: '*', effect: 'deny' });
+  assert.deepEqual(readOnly([all]).at(-1), { action: 'edit', resource: '*', effect: 'deny' });
   assert.equal(asks([], 'ls'), 'ask', 'also when nothing is known');
 });
-test('thinking: never looser than your own rules', () => {
+test('planning and reviewing: never looser than your own rules', () => {
   const strict = [
     all,
     shell('rm *', 'deny'),
@@ -67,7 +67,7 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     rmSync(data, { recursive: true, force: true });
   });
 
-  test('someone who thinks cannot change files, and neither can a helper', async () => {
+  test('someone who plans cannot change files, and neither can a helper', async () => {
     const was = readFileSync(file('README.md'), 'utf8');
     await start('swap demo-shop changed', 'street');
     const j = await booth.is('swap demo-shop changed', 'done');
@@ -103,13 +103,36 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     await until(() => ['idle', 'done'].includes(booth.job('delegate run touch three.txt').status), 'the end'); // done when it had already finished and only its helper was left
     assert.deepEqual(readdirSync(rig.work + '/demo-shop').sort(), ['.git', 'README.md']);
   });
-  test('the other places can, and a job from elsewhere is placed by its agent', async () => {
+  test('a review cannot change files either, and is not told to write a plan', async () => {
+    const was = readFileSync(file('README.md'), 'utf8');
+    await start('swap demo-shop reviewed', 'alley');
+    const j = await booth.is('swap demo-shop reviewed', 'done');
+    assert.equal(j.place, 'alley');
+    assert.equal(readFileSync(file('README.md'), 'utf8'), was);
+    const { tools } = call('demo-shop reviewed');
+    assert.ok(tools.includes('read') && tools.includes('shell'));
+    assert.ok(!tools.includes('edit') && !tools.includes('write'));
+    assert.equal((await rig.api('GET', '/api/session/' + j.id)).data.agent, 'build');
+    // More work in the same conversation is held to the same rules, and so is a helper.
+    await booth.act({ type: 'say', id: j.id, text: 'run touch five.txt', when: 'now' });
+    let k = await booth.is('swap demo-shop reviewed', 'needs');
+    assert.deepEqual(k.ask.detail, ['touch five.txt']);
+    await booth.act({ type: 'stop', id: k.id });
+    await start('delegate swap demo-shop helped', 'alley');
+    await booth.is('delegate swap demo-shop helped', 'done');
+    assert.equal(readFileSync(file('README.md'), 'utf8'), was);
+    assert.ok(!call('demo-shop helped').tools.includes('edit'));
+    // A command you approve does run, so a review can look at what changed.
+    await start('run git status --short', 'alley');
+    k = await booth.is('run git status --short', 'needs');
+    await booth.act({ type: 'approve', id: k.id, ask: k.ask.id });
+    await booth.is('run git status --short', 'done');
+    assert.deepEqual(readdirSync(rig.work + '/demo-shop').sort(), ['.git', 'README.md']);
+  });
+  test('building can, and a job from elsewhere is placed by its agent', async () => {
     await start('run touch built.txt');
     assert.equal((await booth.is('run touch built.txt', 'done')).place, 'room', 'building is the usual');
     assert.ok(existsSync(file('built.txt')));
-    await start('run touch quick.txt', 'alley');
-    assert.equal((await booth.is('run touch quick.txt', 'done')).place, 'alley');
-    assert.ok(existsSync(file('quick.txt')));
     for (const [title, agent, place] of [
       ['Planned elsewhere', 'plan', 'street'],
       ['Built elsewhere', 'build', 'room'],

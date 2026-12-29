@@ -1,5 +1,5 @@
-// The three places, each for one stage of the work: thinking on the street, building in the bar and
-// reviews and small jobs in the alley. Each can have a model of its own. Those choices are kept in one file.
+// The three places, each for one stage of the work: planning on the street, building in the bar and
+// reviewing in the alley. Each can have a model of its own. Those choices are kept in one file.
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLACES, Refused, type Backend, type Choice, type Place, type PlaceAction, type Store } from './store.ts';
@@ -39,12 +39,12 @@ export function fits(pattern: string, text: string): boolean {
 }
 
 /**
- * What a job that is only meant to think may do, on top of what OpenCode says for its agent. Choosing the "plan" agent is
- * not enough: a general "allow" in someone's settings also lets that one edit files. Editing is taken away here, and every
+ * What a job that plans or reviews may do, on top of what OpenCode says for its agent. Choosing the "plan" agent is not
+ * enough: a general "allow" in someone's settings also lets that one edit files. Editing is taken away here, and every
  * command asks. No command is free, not even "ls": OpenCode does not ask about "export" in front of it, and that can make
  * "ls" start any program. The agent has tools of its own to read and search. Nothing gets looser than it was.
  */
-export function thinking(own: Rule[]): Rule[] {
+export function readOnly(own: Rule[]): Rule[] {
   const shell = own.filter((r) => fits(r.action, 'shell'));
   const from = Math.max(
     0,

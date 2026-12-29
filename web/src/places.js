@@ -16,7 +16,7 @@ export const PLACES = {
     sign: '酒',
     icon: 'build.svg',
     what: 'Build',
-    hint: 'Features and fixes.',
+    hint: 'Features, fixes, tests and docs.',
   },
   alley: {
     name: 'Neon & Nori',
@@ -24,7 +24,7 @@ export const PLACES = {
     sign: '麺',
     icon: 'review.svg',
     what: 'Review',
-    hint: 'Reviews, tests, docs and small fixes.',
+    hint: "Looks over code and changes. Can't edit files.",
   },
 };
 export const modelName = (c) =>
@@ -212,7 +212,7 @@ export function createPlaces(box, { load, set, together, onTogether }) {
             'div',
             {},
             el('h3', {}, p.name, el('small', {}, p.what)),
-            el('p', { class: 'hint' }, id === 'street' ? `${p.hint} Every command asks you first.` : p.hint),
+            el('p', { class: 'hint' }, id === 'room' ? p.hint : `${p.hint} Every command asks you first.`),
             el('div', { class: 'row' }, model, effort),
             m?.price &&
               el('p', { class: 'hint' }, `${money(m.price[0])} in and ${money(m.price[1])} out per million tokens`),

@@ -33,9 +33,9 @@ Please report security problems [privately](../SECURITY.md).
   what a tool is given. Characters you could not see are spelled out. Nothing is masked
   here, because a mask could hide what a command does, though Hermes masks keys itself
   before it asks. If the page can't show everything, you can only deny it here.
-- At The Steep End, OpenCode takes the editing tools away from the job and its helpers,
-  also if your own settings allow everything. Every command needs your approval. The agent
-  still reads and searches files with tools of its own.
+- Under **Plan** and **Review**, OpenCode takes the editing tools away from the job and its
+  helpers, also if your own settings allow everything. Every command needs your approval.
+  The agent still reads and searches files with tools of its own.
     - What your settings refuse the job stays refused. A helper that may run no commands by
       your settings can ask you here.
     - OpenCode never asks about a line with only `cd` or `export` in it, and with `>` such a

@@ -101,6 +101,8 @@ and alerts are the same.
   away, the card starts when both are back, up to an hour late. After that it is skipped:
   the card says why, and [your phone](#alerts) gets an alert if you set that up.
 - The time follows the clock where you were when you set it, also in summer.
+- Under Plan and Review every command asks you first, so a job that starts at night can be
+  waiting for you in the morning.
 - Every time is a new request and costs tokens like one. With Hermes it joins the
   conversation that is open then, so that gets longer.
 - Pictures can't wait on the board. They only go along with something you start now.

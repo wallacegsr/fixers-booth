@@ -33,25 +33,29 @@ OpenCode job, and the place you are looking at is already picked.
 | | For | Where | Rules |
 |---|---|---|---|
 | <img src="../web/plan.svg" width="24" height="24" alt=""> **Plan** | Plans, research and questions | **The Steep End**, the café out front | Has no editing tools, and every command asks you first. Reading and searching files is free |
-| <img src="../web/build.svg" width="24" height="24" alt=""> **Build** | Features and fixes | **Chrome & Tonic**, the bar inside | Your own OpenCode rules |
-| <img src="../web/review.svg" width="24" height="24" alt=""> **Review** | Reviews, tests, docs and small fixes | **Neon & Nori**, the ramen and sushi place in the alley | Your own OpenCode rules |
+| <img src="../web/build.svg" width="24" height="24" alt=""> **Build** | Features, fixes, tests and docs | **Chrome & Tonic**, the bar inside | Your own OpenCode rules |
+| <img src="../web/review.svg" width="24" height="24" alt=""> **Review** | Looking over code and changes | **Neon & Nori**, the ramen and sushi place in the alley | The same as Plan |
 
 The buttons at the top have these names and icons, and the list of agents shows the icon of
 the place each one is in.
 
-**Build this**, on a job at The Steep End, puts its last answer in a new job for Chrome &
-Tonic. You can change the text before you start it. The conversation behind the plan
-doesn't go along, so you don't pay for it again, but the new job may have to read some
-files itself.
+A finished plan has a **Build this** button, and a finished review has **Back to Build**.
+Both put the last answer in a new Build job for the same project. Nothing starts until you
+say so, and you can change the text first, for example to leave out what doesn't need
+fixing. The conversation behind it doesn't go along, so you don't pay for it again, but the
+new job may have to read some files itself.
 
-Jobs that Hermes or you start elsewhere are at Chrome & Tonic, or at The Steep End if they
-use OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.
+A review often starts with a command such as `git diff` to see what changed, and asks you
+first. Name the files or the commit in your prompt, and it needs fewer of those.
+
+Jobs that Hermes or you start elsewhere are under Build, or under Plan if they use
+OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.
 
 ## Choosing a model for each
 
-**Places**, below the picture, sets the model and effort for each. With a fast, cheap model
-in Neon & Nori, your best one is left for work that needs it. Until you pick one, OpenCode
-uses its usual model. A change is for new jobs only.
+**Places**, below the picture, sets the model and effort for each. A review by another
+model than the one that built it is more likely to see what that one missed. Until you pick
+one, OpenCode uses its usual model. A change is for new jobs only.
 
 ![Picking a model for each place](images/places.jpg)
 

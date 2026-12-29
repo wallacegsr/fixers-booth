@@ -29,7 +29,7 @@ export interface Wait {
   id: string;
   text: string;
 }
-/** Where a job belongs: planning on the street, building in the room, reviews and small jobs in the alley. */
+/** Where a job belongs: planning on the street, building in the room, reviewing in the alley. */
 export type Place = 'street' | 'room' | 'alley';
 export const PLACES: readonly Place[] = ['street', 'room', 'alley'];
 export interface Job {

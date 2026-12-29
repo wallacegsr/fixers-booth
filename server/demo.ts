@@ -42,15 +42,15 @@ const STEPS: Record<string, string[]> = {
     'Running: npm test -- limits',
     'Editing src/server.ts',
   ],
-  RAVEN: ['Reading docs/install.md', 'Running: npm run docs', 'Editing docs/install.md'],
+  RAVEN: ['Reading docs/install.md', 'Running: npm run docs', 'Searching the code for BASE_URL'],
   EMBER: [
+    'Running: git diff main --stat',
+    'Reading test/cart.test.ts',
     'Searching the code for describe(',
-    'Editing test/cart.test.ts',
     'Running: npm test',
-    'Editing test/login.test.ts',
-    'Editing package.json',
+    'Reading package.json',
   ],
-  LYNX: ['Searching the code for icons/', 'Editing src/icons/index.ts', 'Running: npm run build'],
+  LYNX: ['Running: git diff main --stat', 'Searching the code for icons/', 'Reading src/icons/index.ts'],
   HALO: ['Reading src/checkout/index.ts', 'Searching the code for coupon', 'Running: git log --oneline -5'],
   NOVA: [
     'Reading src/icons/build.ts',
@@ -95,15 +95,17 @@ const QUESTION: Ask = {
 const START: [string, string, string, string, Status, Place][] = [
   ['KITE', 'Fix the cart total rounding', 'demo-shop', 'fix-cart-total', 'needs', 'room'],
   ['MOTH', 'Add a rate limit to the API', 'demo-api', 'rate-limit', 'working', 'room'],
-  ['RAVEN', 'Update the install guide', 'demo-docs', 'main', 'paused', 'alley'],
-  ['EMBER', 'Move the tests to the new runner', 'demo-shop', 'new-runner', 'working', 'alley'],
-  ['LYNX', 'Tidy up unused icons', 'demo-app', 'tidy-icons', 'done', 'alley'],
+  ['RAVEN', 'Check the install guide', 'demo-docs', 'main', 'paused', 'alley'],
+  ['EMBER', 'Review the move to the new test runner', 'demo-shop', 'new-runner', 'working', 'alley'],
+  ['LYNX', 'Review the icon clean-up', 'demo-app', 'tidy-icons', 'done', 'alley'],
   ['HALO', 'Plan a faster checkout', 'demo-shop', 'main', 'done', 'street'],
   ['NOVA', 'Compare ways to keep built icons', 'demo-app', 'main', 'working', 'street'],
   ['FLINT', 'Rename the settings file', 'demo-app', 'main', 'idle', 'room'],
 ];
 const PLAN =
   'The checkout asks for the same address twice and waits for three requests in a row. **Two changes fix most of it.**\n\n| Step | Now | After |\n|---|---:|---:|\n| Address | 2 forms | 1 form |\n| Shipping and coupons | 1.9 s | 0.7 s |\n\n### What to do\n\n1. In `src/checkout/index.ts`, ask for shipping costs and coupons at the same time instead of one after the other.\n2. In `src/checkout/address.ts`, use the shipping address for the bill unless someone changes it.\n3. Add a test for a cart with a coupon and one without.\n\nNothing else needs to change. The payment step stays as it is.';
+const REVIEW =
+  'Nearly ready. **One thing has to change first.**\n\n1. `src/icons/index.ts` still exports `OldCart`, but its file is gone. The build fails as soon as a page uses it.\n2. `src/icons/build.ts` draws every icon again on each run. It did so before, so that can wait.\n\nThe other 14 icons that were removed are not used anywhere.';
 const MODELS: Models['models'] = [
   ['openai', 'OpenAI', 'gpt-6.1-sol', 'GPT-6.1 Sol', null],
   ['openai', 'OpenAI', 'gpt-6.1-luna', 'GPT-6.1 Luna', null],
@@ -169,7 +171,7 @@ export function ideas(): BoardAction[] {
     text,
     repo,
     to: 'todo',
-    place: i === 3 ? 'alley' : '',
+    place: i === 3 ? 'room' : '',
     timing: i === 3 ? { to: 'opencode', at: at.getTime(), every: 'weekday', zone: timeZone } : null,
   }));
 }
@@ -190,7 +192,7 @@ const TALKS: [string, number, number, [Line['kind'], string][]][] = [
         "Most of it is one step: the icons are drawn again on every run, 26 of the 40 minutes. The rest is normal.\n\nThis would keep them until an icon changes:\n\n```yaml\n- uses: actions/cache\n  with:\n    path: .cache/icons\n    key: icons-${{ hashFiles('src/icons/**') }}\n```\n\nShall I give that to OpenCode?",
       ],
       ['you', 'Yes, in demo-app please.'],
-      ['agent', 'LYNX has it. I will check the build time tomorrow morning.'],
+      ['agent', 'OpenCode has it. I will check the build time tomorrow morning.'],
     ],
   ],
   [
@@ -300,6 +302,7 @@ export class Demo implements Backend {
       this.#store.line(j.id, 'you', title);
       this.#tool(j.id, this.#step(j, 0));
       if (code === 'HALO') this.#store.line(j.id, 'agent', PLAN);
+      if (code === 'LYNX') this.#store.line(j.id, 'agent', REVIEW);
     });
     this.#store.line('hermes', 'you', 'Add a rate limit to the demo API and fix the cart rounding bug.');
     this.#store.line(
@@ -461,7 +464,7 @@ export class Demo implements Backend {
     };
   }
   #step(j: Job, n: number): string {
-    const list = STEPS[j.code] ?? ANY;
+    const list = STEPS[j.code] ?? ANY.filter((s) => j.place === 'room' || !s.startsWith('Editing'));
     return list[n % list.length]!;
   }
   #set(j: Job, status: Status): void {

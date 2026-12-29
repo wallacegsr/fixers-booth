@@ -14,6 +14,12 @@ const span = (ms) => {
   return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
+/** What plans or reviews can't change files itself, so what it says can go to someone who builds. */
+const HAND_ON = {
+  street: { button: 'Build this', title: 'Build this plan', start: (t) => `Build: ${t}\n\nCarry out this plan:` },
+  alley: { button: 'Back to Build', title: 'Back to Build', start: (t) => `Fix: ${t}\n\nFix what this review found:` },
+};
+
 export function createPanel(
   root,
   {
@@ -475,9 +481,9 @@ export function createPanel(
     const page =
       a.id === 'hermes' ? state.pages.hermes : state.pages.opencode && state.pages.opencode + encodeURIComponent(a.id);
     changes.show(a.id === 'hermes' ? '' : a.id, `${a.edited}/${a.status}`);
-    const made = a.place === 'street' && !live && !!answer(a.id);
+    const made = !!HAND_ON[a.place] && !live && !!answer(a.id);
     section('acts', [a.id, a.status, up, state.canPause, page, made], () => [
-      made && button('Build this', 'main', () => build(a), !up || hidden),
+      made && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
       a.id !== 'hermes' &&
         a.status === 'working' &&
         state.canPause &&
@@ -594,7 +600,7 @@ export function createPanel(
     fresh.querySelector(`[name=place][value=${place}]`).checked = true;
   };
   const slot = () => (card ? 'card ' + card.id : plan ? 'plan ' + plan.id : 'new');
-  /** The last thing an agent said: for a job that was thinking, its plan. */
+  /** The last thing an agent said: a plan, or what a review found. */
   const answer = (id) => (logs.get(id) ?? []).findLast((l) => l.kind === 'agent')?.text ?? '';
   const via = () => fresh.querySelector('[name=via]:checked').value;
   function renderNew() {
@@ -617,7 +623,7 @@ export function createPanel(
     const same = card && card.lane === to;
     const job = $('job');
     job.readOnly = !!live;
-    $('fresh-title').textContent = card ? 'Card' : plan ? 'Build this plan' : 'New job';
+    $('fresh-title').textContent = card ? 'Card' : plan ? HAND_ON[plan.place].title : 'New job';
     $('via').querySelector('legend').textContent = card ? 'Who should have it?' : 'Who should take it?';
     jobShots.use(slot());
     $('job-add').hidden = !!live;
@@ -723,7 +729,7 @@ export function createPanel(
     $('job').focus();
     fresh.scrollIntoView({ block: 'nearest' });
   }
-  /** Hands a plan to someone who builds: a new job with only the plan in it, not the conversation behind it. You see it first and can still change it. */
+  /** Hands a plan, or what a review found, to someone who builds: a new job with only that in it, not the conversation behind it. You see it first and can still change it. */
   function build(a) {
     const text = answer(a.id);
     card = null;
@@ -731,7 +737,7 @@ export function createPanel(
     view = 'new';
     setTime(null);
     note.hidden = true;
-    $('job').value = drafts.get(slot()) ?? `Build: ${a.title}\n\nCarry out this plan:\n\n${text}`;
+    $('job').value = drafts.get(slot()) ?? `${HAND_ON[a.place].start(a.title)}\n\n${text}`;
     fresh.querySelector('[value=opencode]').checked = true;
     aim('room');
     render();
@@ -740,7 +746,7 @@ export function createPanel(
     fresh.scrollTop = 0;
     fresh.scrollIntoView({ block: 'nearest' });
     if (text.length >= 16_000 && text.endsWith('…'))
-      warn('This plan is too long to take over whole. Its end is missing here.');
+      warn('This is too long to take over whole. Its end is missing here.');
   }
   function close() {
     card = plan = null;
