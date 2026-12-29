@@ -101,7 +101,7 @@ export async function startBridge(env) {
       .finally(() => {
         booth.closed = true;
       });
-    await until(() => booth.state, 'the first state');
+    await until(() => booth.state && booth.board, 'the first state');
   };
   booth.card = (title) => booth.board?.cards.find((c) => c.title === title);
   booth.lane = (title, lane, status) =>

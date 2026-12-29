@@ -46,8 +46,10 @@ describe('the board with Hermes', () => {
     assert.equal(asked('plan the week\nwith details'), 1);
   });
   test('an earlier prompt can be used again', async () => {
-    await move(booth, booth.card('plan the week'), 'hermes');
+    const before = booth.card('plan the week');
+    await move(booth, before, 'hermes');
     await until(() => asked('plan the week\nwith details') === 2, 'the second time');
+    await until(() => booth.card('plan the week').ref !== before.ref, 'the news about it'); // until then, it still says that the first time is done
     await booth.lane('plan the week', 'done', 'done');
     assert.equal(booth.board.cards.filter((c) => c.title === 'plan the week').length, 1);
   });
@@ -226,6 +228,7 @@ describe('the board with a real OpenCode', { skip: missing }, () => {
     await booth.lane('fail', 'done', 'error');
     await until(() => booth.state.jobs.find((j) => j.id === c.ref).status === 'idle', 'the alarm to go off');
     await booth.act({ type: 'card-remove', card: c.id });
+    await until(() => !booth.card('fail'), 'the card to go');
     await sleep(400);
     assert.equal(booth.card('fail'), undefined, 'a deleted card stays away');
     assert.equal(booth.board.cards.length, 4);

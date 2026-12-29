@@ -393,14 +393,15 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
       'the first step',
     );
     await booth.act({ type: 'say', id: j.id, text: 'say after that', when: 'next' });
-    await until(() => booth.job('loop 3').queued === 1, 'the waiting message');
+    const waited = () => booth.seen.some((s) => s.jobs.some((x) => x.id === j.id && x.queued === 1));
+    await until(waited, 'the waiting message');
     await booth.is('loop 3', 'done');
     const lines = await until(async () => {
       const l = await booth.lines(j.id);
       return l.some((x) => x.text === 'after that') && l;
     }, 'the second answer');
     assert.ok(lines.findIndex((l) => l.text === 'Finished.') < lines.findIndex((l) => l.text === 'say after that'));
-    assert.equal(booth.job('loop 3').queued, 0);
+    await until(() => booth.job('loop 3').queued === 0, 'nothing left waiting');
   });
 
   test('a helper counts towards its job and is paused with it', async () => {

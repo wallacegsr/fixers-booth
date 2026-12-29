@@ -157,7 +157,7 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     await booth.act({ type: 'card-move', card: c.id, to: 'opencode', place: 'street' });
     c = await booth.lane('say from a card', 'done', 'done');
     assert.equal(c.place, 'street');
-    assert.equal(booth.job('say from a card').place, 'street');
+    await until(() => booth.job('say from a card')?.place === 'street', 'the place of the job');
     assert.equal(booth.card('Planned elsewhere').place, 'street');
   });
   test('only known places and models are accepted', async () => {

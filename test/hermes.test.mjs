@@ -71,8 +71,7 @@ test('what a step printed can be read, in full once Hermes has saved it', async 
   await until(async () => (await step()) === 'call_run_3', 'the step');
   assert.deepEqual((await output('call_run_3'))[0], 409);
   await booth.act({ type: 'stop', id: 'hermes' });
-  await me('idle');
-  assert.match((await output('call_run_3'))[1].text, /did not say/, 'a stopped step does not run forever');
+  await until(async () => /did not say/.test((await output('call_run_3'))[1].text), 'the end of a stopped step');
   assert.equal((await output('call_other'))[0], 409);
 });
 test('links to its own conversation on the Hermes page', async () => {
@@ -304,8 +303,10 @@ test('without names, nothing can be approved once Hermes has asked for something
   await say('silent swap');
   const { ask } = await me('needs');
   assert.equal(ask.locked, '');
-  await sleep(600);
+  hermes.ask('ls -la');
+  await sleep(400);
   assert.equal(booth.state.hermes.ask.locked, '', 'the same request again changes nothing');
+  hermes.ask('rm -rf /srv');
   await until(() => booth.state.hermes.ask?.locked, 'the lock');
   const [status, error] = await reply({ type: 'approve', ask: ask.id });
   assert.equal(status, 409);

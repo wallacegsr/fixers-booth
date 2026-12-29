@@ -12,7 +12,9 @@ export async function fakeHermes(key) {
   const locked = new Map();
   const kept = [];
   const calls = [];
-  let n = 0; // Newest first, the way Hermes lists them. The one in the middle was shrunk, so it goes on under another ID.
+  let n = 0;
+  let swap;
+  // Newest first, the way Hermes lists them. The one in the middle was shrunk, so it goes on under another ID.
   const sessions = [
     ...Array.from({ length: 200 }, (_, i) => ({
       id: `cli-${i}`,
@@ -167,13 +169,11 @@ export async function fakeHermes(key) {
         else if (/silent swap/.test(run.input)) {
           run.old = [];
           run.status = 'waiting_for_approval';
-          const next = (command) => {
+          swap = (command) => {
             run.approval = { command };
             emit(run, 'approval.request', { command });
           };
-          next('ls -la');
-          setTimeout(next, 400, 'ls -la');
-          setTimeout(next, 900, 'rm -rf /srv');
+          swap('ls -la');
         } else if (/nameless/.test(run.input)) {
           run.old = ['rm -rf /srv'];
           run.status = 'waiting_for_approval';
@@ -331,6 +331,8 @@ export async function fakeHermes(key) {
   };
   return {
     expire,
+    /** Asks for another command, without a name. */
+    ask: (command) => swap(command),
     url: `http://127.0.0.1:${port}`,
     calls,
     restart,
