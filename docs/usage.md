@@ -17,8 +17,8 @@ tokens and cost per model over the last 24 hours, 7 days or 30 days.
 
 How new the numbers are:
 
-- **Claude** is asked every 10 minutes while the page is open, and when you open **Usage**,
-  at most once a minute. The answer has everything you used, also in the Claude app or on
+- **Claude** is asked when you open the page, then every 5 minutes while it is open, and
+  when you open **Usage**, at most once a minute. The answer has everything you used, also in the Claude app or on
   another computer. Asking is not a prompt: it's what `/usage` does in Claude Code, and it
   costs no tokens. Every reply from Claude in OpenCode brings new numbers too.
 - **ChatGPT and Copilot** only tell with a reply, so their bars appear after the first one

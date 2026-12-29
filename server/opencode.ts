@@ -232,7 +232,7 @@ const VERB: Record<string, string> = {
 };
 
 /** How often Claude Code is asked how much is used, while a page is open. */
-const ASK_EVERY = 600_000;
+const ASK_EVERY = 300_000;
 
 export class OpenCode implements Backend {
   #config: Config;
@@ -430,7 +430,7 @@ export class OpenCode implements Backend {
       this.#store.state.canMeter = false;
     }
     if (!this.#store.state.plans.some((p) => p.id === 'claude')) await this.#claude(at);
-    if (this.#store.pages && Date.now() - this.#polled > ASK_EVERY) void this.#ask();
+    this.watched();
     if (Date.now() - this.#limits < 300_000) return;
     this.#limits = Date.now();
     try {
@@ -441,6 +441,11 @@ export class OpenCode implements Backend {
     } catch {
       /* not signed in there, or an older OpenCode */
     }
+  }
+  /** While someone has the page open, the numbers are kept fresh. Opening it counts right away, without waiting for the next check. */
+  watched(): void {
+    const { state, pages } = this.#store;
+    if (pages && state.links.opencode === 'up' && Date.now() - this.#polled > ASK_EVERY) void this.#ask();
   }
   /** Asks Claude Code for the numbers of now. Answers with why that did not work, if so. */
   #ask(): Promise<string> {

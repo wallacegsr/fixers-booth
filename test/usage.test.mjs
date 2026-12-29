@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import plugin from '../opencode-plugin/index.js';
 import { answered, claude, merge, opencode, seen, span } from '../server/usage.ts';
-import { startBridge, until } from './bridge.mjs';
+import { sleep, startBridge, until } from './bridge.mjs';
 
 const soon = 1_893_456_000; // seconds
 test('reads what each provider says about its plan', () => {
@@ -355,10 +355,11 @@ test('asks Claude Code itself for the numbers of now, without a prompt and not t
   const plans = async () => (await booth.get('/api/plans')).json();
   try {
     await booth.login();
+    await sleep(1500);
+    assert.ok(!existsSync(log), 'nobody is looking');
     await booth.watch();
-    await until(() => booth.state.links.opencode === 'up' && booth.state.plans.length, 'what is known');
+    await until(() => booth.state.plans[0]?.at > 1000, 'the new numbers, only from opening the page', 5000);
     assert.deepEqual(await plans(), { trouble: '' });
-    await until(() => booth.state.plans[0].at > 1000, 'the new numbers');
     assert.deepEqual(
       booth.state.plans[0].meters.map((m) => [m.label, m.percent]),
       [

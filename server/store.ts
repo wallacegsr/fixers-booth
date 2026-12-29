@@ -402,6 +402,7 @@ export interface Backend {
   /** What each model used in the last days. */
   spent?(days: number): Promise<Spent[]>;
   plans?(): Promise<string>;
+  watched?(): void;
   /** The models it can use. */
   models?(): Promise<Models>;
   /** Stops the work with this ID. It may take a moment to end. */

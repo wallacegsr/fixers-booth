@@ -60,6 +60,7 @@ const server = serve(config, store, {
   git,
   spent: async (days) => (await opencode?.spent?.(days)) ?? [],
   plans: async () => (await opencode?.plans?.()) ?? '',
+  watched: () => opencode?.watched?.(),
   models: async () => {
     if (!opencode?.models) throw new Refused('OpenCode is not set up.');
     return opencode.models();

@@ -265,6 +265,8 @@ export interface Desk {
   spent(days: number): Promise<Spent[]>;
   /** Asks how much of each subscription is used by now. Answers with what stood in the way, if anything. */
   plans(): Promise<string>;
+  /** A page was opened. */
+  watched(): void;
   models(): Promise<Models>;
   history(id: string): Promise<void>;
   prompt(card: string): Promise<string>;
@@ -531,6 +533,7 @@ export function serve(
         if (streams.size >= 12) throw new Bad(429, "Fixer's Booth is open in too many tabs.");
         streams.set(res, token(req));
         store.pages = streams.size;
+        desk.watched();
         // Every update carries how everything stands, and most of that is the same as before. Compressed in one go, a repeat costs next to nothing.
         const small = accepts(req).includes('gzip') ? createGzip({ level: 5 }) : null;
         if (small) {
