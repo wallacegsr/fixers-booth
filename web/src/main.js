@@ -398,6 +398,7 @@ function travel(to, who) {
   keep('place', name);
 }
 for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
+$('home').addEventListener('click', () => travel('street')); // the street shows everyone, so that is the main view
 const hush = (on) => {
   $('hide').setAttribute('aria-pressed', String(on));
   save('hide', on);

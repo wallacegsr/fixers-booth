@@ -54,6 +54,8 @@ uses its usual model. A change is for new jobs only.
 
 ## Finding your way around
 
+- **Back to the start.** Click the name at the top left to go to the street, which shows
+  everyone, from wherever you are.
 - **Tabs and doors.** Point at a place's tab, or at a door in the scene, to see what it is
   for and how things stand there. Every place has a door to the other two: click it to go
   there.

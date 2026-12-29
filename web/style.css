@@ -202,6 +202,25 @@ button:disabled {
   font-size: 24px;
   line-height: 1.1;
 }
+#home {
+  padding: 0;
+  white-space: nowrap;
+}
+/* Twice or three times its 16 pixels, so they stay sharp. It hangs over the line, so the bar stays as low as it was. */
+#home img {
+  width: 32px;
+  height: 32px;
+  margin: -6px 9px -6px 0;
+  vertical-align: -2px;
+}
+#home:focus-visible {
+  outline-offset: 4px;
+}
+@media (hover: hover) {
+  #home:hover {
+    color: var(--cyan);
+  }
+}
 .link b {
   font-weight: 500;
 }
@@ -298,6 +317,15 @@ button:disabled {
   }
 }
 @container (max-width:520px) {
+  #top {
+    gap: 4px 11px;
+  }
+  #home img {
+    width: 24px;
+    height: 24px;
+    margin-right: 5px;
+    vertical-align: 3px;
+  }
   #places button {
     padding: 0 10px;
   }
@@ -699,13 +727,19 @@ textarea {
   }
   #top {
     padding: 10px 12px;
-    gap: 2px 14px;
+    gap: 2px 7px;
   }
   #places button {
     padding: 0 11px;
   }
   #top h1 {
     font-size: 19px;
+  }
+  #home img {
+    width: 24px;
+    height: 24px;
+    margin-right: 5px;
+    vertical-align: 1px;
   }
   #tools {
     left: 8px;
