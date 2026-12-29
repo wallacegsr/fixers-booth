@@ -13,8 +13,8 @@ const STEPS: Record<string, string[]> = {
   HALO: ['Reading src/checkout/index.ts', 'Searching the code for coupon', 'Running: git log --oneline -5'],
   NOVA: ['Reading src/icons/build.ts', 'Searching the code for cache', 'Running: git log --oneline -5', 'Reading package.json'],
 };
-const ASK: Ask = { id: 'demo-ask', kind: 'permission', title: 'Wants to run a command', detail: ['npm install decimal.js'], fields: [], locked: '', until: 0 };
-const QUESTION: Ask = { id: 'demo-question', kind: 'question', title: 'How should old orders be handled?', detail: [], fields: [{ key: 'plan', label: 'Old orders', hint: 'How should old orders be handled?', type: 'one', required: true, free: true, options: [{ value: 'keep', label: 'Leave them as they are', hint: 'Only new orders use the new rounding' }, { value: 'fix', label: 'Recalculate them', hint: 'Slower, and totals on old receipts can change' }] }], locked: '', until: 0 };
+const ASK: Ask = { id: 'demo-ask', kind: 'permission', title: 'Wants to run a command', detail: ['npm install decimal.js'], changes: [], fields: [], locked: '', until: 0 };
+const QUESTION: Ask = { id: 'demo-question', kind: 'question', title: 'How should old orders be handled?', detail: [], changes: [], fields: [{ key: 'plan', label: 'Old orders', hint: 'How should old orders be handled?', type: 'one', required: true, free: true, options: [{ value: 'keep', label: 'Leave them as they are', hint: 'Only new orders use the new rounding' }, { value: 'fix', label: 'Recalculate them', hint: 'Slower, and totals on old receipts can change' }] }], locked: '', until: 0 };
 const START: [string, string, string, string, Status, Place][] = [
   ['KITE', 'Fix the cart total rounding', 'demo-shop', 'fix-cart-total', 'needs', 'room'], ['MOTH', 'Add a rate limit to the API', 'demo-api', 'rate-limit', 'working', 'room'], ['RAVEN', 'Update the install guide', 'demo-docs', 'main', 'paused', 'alley'],
   ['EMBER', 'Move the tests to the new runner', 'demo-shop', 'new-runner', 'working', 'alley'], ['LYNX', 'Tidy up unused icons', 'demo-app', 'tidy-icons', 'done', 'alley'], ['HALO', 'Plan a faster checkout', 'demo-shop', 'main', 'done', 'street'], ['NOVA', 'Compare ways to keep built icons', 'demo-app', 'main', 'working', 'street'], ['FLINT', 'Rename the settings file', 'demo-app', 'main', 'idle', 'room']];
@@ -31,7 +31,7 @@ function pretend(step: string): string {
 }
 const PATCH = '@@ -12,7 +12,9 @@ export function total(rows) {\n   let sum = 0;\n   for (const row of rows) {\n-    sum += Math.round(row.price * row.count * 100) / 100;\n+    sum += row.price * row.count;\n   }\n-  return sum;\n+  // Round once, at the end, so small errors do not add up.\n+  return Math.round(sum * 100) / 100;\n }';
 
-const PROJECT: Project = { name: '', git: true, branch: 'main', remote: '', to: '', upstream: true, ahead: 0, behind: 0, changed: 0, last: '', at: 0, trouble: '' };
+const PROJECT: Project = { name: '', git: true, branch: 'main', remote: '', aim: '', to: '', upstream: true, ahead: 0, behind: 0, changed: 0, last: '', at: 0, trouble: '' };
 /** Cards that wait on the demo board. */
 export const IDEAS: [string, string][] = [['Write release notes for the last two weeks', 'demo-docs'], ['Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.', 'demo-app'], ['Add a dark theme to the settings page', '']];
 

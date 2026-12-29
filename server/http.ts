@@ -50,7 +50,8 @@ export function parseAction(b: any): Asked {
     case 'git-clone': return { type: 'git-clone', url: text(b.url, 500, 'The address'), repo: b.repo ? folder(b.repo) : '' };
     case 'git-new': return { type: 'git-new', repo: folder(b.repo) };
     case 'git-check': return { type: 'git-check' };
-    case 'git-pull': case 'git-push': return { type: b.type, repo: folder(b.repo), anyway: b.anyway === true };
+    case 'git-pull': return { type: 'git-pull', repo: folder(b.repo), anyway: b.anyway === true };
+    case 'git-push': return { type: 'git-push', repo: folder(b.repo), aim: word(b.aim, 64) };
     case 'git-switch': if (typeof b.branch !== 'string' || !BRANCH.test(b.branch)) throw new Bad(400, 'That is not a name a branch can have.'); return { type: 'git-switch', repo: folder(b.repo), branch: b.branch, create: b.create === true, anyway: b.anyway === true };
     case 'git-commit': return { type: 'git-commit', repo: folder(b.repo), message: text(b.message, 4000, 'The message'), anyway: b.anyway === true };
     case 'start': return { type: 'start', repo: text(b.repo, 100, 'The project'), text: text(b.text, PROMPT, 'The job'), place: maybe(b.place) || 'room' };
@@ -134,6 +135,7 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
 
       if (path === '/api/me' && req.method === 'GET') return json(res, 200, { name: config.name, in: signedIn(req), demo: config.demo });
       if (path === '/api/login' && req.method === 'POST') {
+        if (req.headers['x-booth-key'] === undefined) throw new Bad(409, 'Fixer\'s Booth was updated. Reload this page, then sign in.'); // a page from before the update has no use for the keys
         const { password } = await body(req, 2000); const from = visitor(req.socket.remoteAddress ?? '', String(req.headers['x-forwarded-for'] ?? '')); const mine = browser(req); const who = mine ? 'browser ' + mine : from; if (recent(who).length >= 5 || (!mine && recent('*').length >= 30)) throw new Bad(429, 'Too many tries. Wait a minute and try again.');
         if (config.demo || typeof password !== 'string' || !timingSafeEqual(digest(password), wanted)) { wrong(who); if (!mine) wrong('*'); console.warn('Wrong password from', from); throw new Bad(401, 'That password is not right.'); }
         const [value, key, stream] = [0, 0, 0].map(() => randomBytes(32).toString('base64url')) as [string, string, string]; if (sessions.size > 50) sessions.delete(sessions.keys().next().value!); sessions.set(digest(value).toString('hex'), { until: Date.now() + 7 * DAY, idle: Date.now() + DAY, key: digest(key), stream: digest(stream) }); const id = mine || randomBytes(16).toString('base64url'); res.setHeader('set-cookie', [baked(cookie, value, 7 * 86_400), baked(known, `${id}.${sign(id)}`, 180 * 86_400)]); return json(res, 200, { ok: true, key, stream });
@@ -155,7 +157,7 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
         if (streams.size >= 12) throw new Bad(429, 'Fixer\'s Booth is open in too many tabs.'); streams.set(res, token(req));
         // Every update carries how everything stands, and most of that is the same as before. Compressed in one go, a repeat costs next to nothing.
         const small = accepts(req).includes('gzip') ? createGzip({ level: 5 }) : null; if (small) { res.setHeader('content-encoding', 'gzip'); small.on('error', () => res.destroy()); small.pipe(res); }
-        const write = (s: string): void => { if (res.writableLength + (small?.writableLength ?? 0) > 8_000_000) res.destroy(); else if (small) { small.write(s); small.flush(constants.Z_SYNC_FLUSH); } else res.write(s); };
+        const write = (s: string): void => { if (res.writableEnded) return; if (res.writableLength + (small?.writableLength ?? 0) > 8_000_000) res.destroy(); else if (small) { small.write(s); small.flush(constants.Z_SYNC_FLUSH); } else res.write(s); };
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); const send = (event: string, data: string): void => write(`event: ${event}\ndata: ${data}\n\n`);
         send('state', JSON.stringify(store.state)); send('cards', store.cards); const off = store.subscribe(send); const beat = setInterval(() => { if (signedIn(req, live)) write(': still here\n\n'); else res.end(); }, 20_000);
         res.on('close', () => { streams.delete(res); off(); clearInterval(beat); small?.destroy(); }); return;
@@ -167,5 +169,5 @@ export function serve(config: Config, store: Store, desk: Desk, dist = join(impo
       console.error('Request failed:', (e as Error).message); json(res, 502, { error: 'That did not go through. Check the connection to your agents and try again.' });
     }
   });
-  server.headersTimeout = 10_000; server.requestTimeout = 30_000; server.maxHeadersCount = 60; server.maxConnections = 200; return server;
+  server.headersTimeout = 10_000; server.requestTimeout = 30_000; server.maxHeadersCount = 60; server.maxConnections = 1000; return server;
 }

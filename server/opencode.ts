@@ -5,7 +5,7 @@ import type { Config } from './config.ts';
 import { MOST_OUT } from './git.ts';
 import { sse, whole } from './sse.ts';
 import { thinking, type Rule } from './places.ts';
-import { LONG, MOST_ASKED, PLACES, Refused, clean, exact, hunks, printed, type Action, type Ask, type Backend, type Field, type FileChange, type Job, type Line, type Models, type Place, type Plan, type Spent, type Store } from './store.ts';
+import { LONG, MOST_ASKED, MOST_CHANGED, PLACES, Refused, clean, exact, hunks, printed, type Action, type Ask, type Backend, type Field, type FileChange, type Job, type Line, type Models, type Place, type Plan, type Spent, type Store } from './store.ts';
 import * as usage from './usage.ts';
 
 interface Tokens { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
@@ -18,8 +18,10 @@ interface Info {
 interface Session {
   id: string; parent: string; dir: string; project: string; title: string; tokens: Tokens; created: number; updated: number; idle: number; viewed: number;
   outcome: string; running: boolean; now: string; error: string; branch: string; asks: Map<string, Ask>; waiting: Map<string, string>; tools: Map<string, string>;
-  /** The whole command of each shell step that has not ended yet. */
-  commands: Map<string, string>; edited: number; agent: string; model: Ref | null; place: Place | '';
+  /** The whole command of each shell step that has not ended yet, and the folder it names, if any. */
+  commands: Map<string, string[]>;
+  /** When it had last changed at the previous check. */
+  checked: number; edited: number; agent: string; model: Ref | null; place: Place | '';
 }
 interface Diff { file: string; patch: string; additions: number; deletions: number; status: string; more?: boolean }
 interface Event { type: string; created: number; location?: { directory: string }; data: Record<string, any> }
@@ -120,7 +122,7 @@ export class OpenCode implements Backend {
       const s = this.#sessions.get(id) ?? this.#add((await this.#api<{ data: Info }>('GET', `/api/session/${id}`)).data); s.running = true;
       const list = (what: string): Promise<any[]> => this.#api<{ data: any[] }>('GET', `/api/session/${id}/${what}`).then((r) => r.data); const [asks, forms, inbox] = await Promise.all([list('permission'), list('form'), list('inbox')]);
       for (const i of inbox) if (i.type === 'user') s.waiting.set(i.id, i.payload.text);
-      if (asks.some((a) => a.action === 'shell')) for (const m of await list('message?type=assistant&limit=3&order=desc')) for (const c of m.content ?? []) if (c.type === 'tool' && typeof c.state?.input?.command === 'string') s.commands.set(c.id, c.state.input.command);
+      if (asks.length) for (const m of await list('message?type=assistant&limit=3&order=desc')) for (const c of m.content ?? []) if (c.type === 'tool') this.#command(s, c.id, c.state?.input);
       for (const a of asks) this.#permission(s, a); for (const f of forms) this.#form(s, f);
     }));
     await this.#checkHold(); await this.#repos(); void this.#plans(); void this.#recall();
@@ -187,25 +189,35 @@ export class OpenCode implements Backend {
     if (this.#store.state.links.opencode !== 'up' || this.#backlog || this.#checking) return; this.#checking = true;
     try {
       const { data } = await this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active');
-      const wrong = [...this.#sessions.values()].some((s) => s.running !== s.id in data) || Object.keys(data).some((id) => !this.#sessions.has(id));
+      const wrong = [...this.#sessions.values()].some((s) => s.running !== s.id in data) || Object.keys(data).some((id) => !this.#sessions.has(id)) || await this.#unheard();
       this.#missed = wrong ? this.#missed + 1 : 0; if (this.#missed > 1) { this.#missed = 0; throw new Error('events no longer arrive'); }
       if (wrong) { this.#backlog = []; await this.#sync().finally(() => { this.#backlog = null; }); } else { await this.#checkHold(3); await this.#repos(); void this.#plans(); this.#tidy(); this.#publish(); }
     } catch (e) { console.error('OpenCode check failed:', (e as Error).message); this.#line.abort(); /* the event stream may be dead without having said so */ } finally { this.#checking = false; }
   }
 
+  /** Whether someone waits for an answer that we do not know of, or no longer waits. Only asked for jobs that have been quiet since the last check. */
+  async #unheard(): Promise<boolean> {
+    const quiet = [...this.#sessions.values()].filter((s) => { const same = s.checked === s.updated; s.checked = s.updated; return s.running && same; });
+    const wrong = await Promise.all(quiet.map(async (s) => { const [asks, forms] = await Promise.all(['permission', 'form'].map((what) => this.#api<{ data: { id: string }[] }>('GET', `/api/session/${s.id}/${what}`))); const now = [...asks!.data, ...forms!.data]; return now.length !== s.asks.size || now.some((x) => !s.asks.has(x.id)); }));
+    return wrong.includes(true);
+  }
+
   // ------------------------------------------------------------ events
   #add(i: Info): Session {
     const s: Session = { id: i.id, parent: i.parentID ?? '', dir: i.location.directory, project: i.projectID, title: i.title ?? '', tokens: i.tokens ?? none(), created: i.time.created, updated: i.time.updated,
-      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map(), commands: new Map(), edited: 0, agent: i.agent ?? '', model: i.model ?? null, place: placeIn(i.metadata) };
+      idle: i.time.idle ?? 0, viewed: i.time.viewed ?? 0, outcome: i.outcome ?? '', running: false, now: '', error: '', branch: '', asks: new Map(), waiting: new Map(), tools: new Map(), commands: new Map(), checked: 0, edited: 0, agent: i.agent ?? '', model: i.model ?? null, place: placeIn(i.metadata) };
     this.#sessions.set(i.id, s); return s;
   }
-  #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string; metadata?: { files?: { patch?: unknown }[] }; source?: { id?: string } }): void {
+  #command(s: Session, id: string, input: any): void { if (typeof input?.command === 'string') s.commands.set(id, [input.command, ...(typeof input.workdir === 'string' ? [`In the folder ${input.workdir}`] : [])]); }
+  #permission(s: Session, a: { id: string; action: string; resources: string[]; message?: string; metadata?: { input?: unknown; files?: Partial<Diff>[] }; source?: { id?: string } }): void {
     // OpenCode asks about each command in a line on its own. What will run is the whole line, so that is what you see.
-    const line = a.action === 'shell' ? s.commands.get(a.source?.id ?? '') : undefined; const parts = [...(line ? [line] : a.resources), ...(a.message ? [a.message] : [])];
-    let room = MOST_ASKED; let whole = true; const detail: string[] = [];
-    for (const p of parts) { const e = exact(p, room); whole &&= e.whole; room -= e.text.length; if (e.text) detail.push(e.text); }
-    for (const f of a.metadata?.files ?? []) if (typeof f?.patch === 'string') { const at = f.patch.search(/^@@ /m); if (at < 0) continue; const change = exact(f.patch.slice(at).trimEnd(), room); room -= change.text.length; detail.push(change.text + (change.whole ? '' : '\n[ The rest of this change does not fit here. ]')); }
-    s.asks.set(a.id, { id: a.id, kind: 'permission', title: VERB[a.action] ?? `Wants to use ${clean(a.action, 60).replaceAll('_', ' ')}`, detail, fields: [], locked: whole ? '' : 'This is too long to show here in full. Read it in OpenCode, and approve it there.', until: 0 });
+    const line = s.commands.get(a.source?.id ?? ''); const shell = a.action === 'shell'; const known = Object.hasOwn(VERB, a.action); const more = a.metadata?.input ?? (known ? null : a.metadata); const files = Array.isArray(a.metadata?.files) ? a.metadata.files : [];
+    const parts = shell && line ? [...line] : [...a.resources.filter((r) => (r !== '*' || !more) && !files.some((f) => f.file === r)), ...(line ?? [])]; if (more && typeof more === 'object' && Object.keys(more).length) parts.push(JSON.stringify(more, null, 2)); if (a.message) parts.push(a.message);
+    let room = MOST_ASKED; let whole = true; const fit = (text: unknown): string => { const e = exact(text, room); whole &&= e.whole; room -= e.text.length; return e.text; }; const detail = parts.map(fit).filter(Boolean);
+    room += MOST_CHANGED; const changes = files.map((f) => { const patch = String(f.patch ?? ''); const at = patch.search(/^@@ /m); if (f.more || (at < 0 && (f.additions || f.deletions))) whole = false; return { file: fit(f.file) + (f.status === 'deleted' ? ' (deleted)' : f.status === 'added' ? ' (new)' : ''), patch: at < 0 ? '' : fit(patch.slice(at).trimEnd()) }; });
+    if (a.action === 'edit' && !files.length) detail.push('OpenCode does not say what would change.');
+    const locked = !whole ? 'This is too long to show here in full. Read it in OpenCode, and approve it there.' : shell && !line ? 'This is only a part of what will run, and OpenCode does not say the rest here. Read it in OpenCode, and approve it there.' : '';
+    s.asks.set(a.id, { id: a.id, kind: 'permission', title: known ? VERB[a.action]! : `Wants to use ${clean(a.action, 60).replaceAll('_', ' ')}`, detail, changes, fields: [], locked, until: 0 });
   }
   #form(s: Session, f: { id: string; title: string; fields: any[] }): void {
     const fields: Field[] = []; let plain = (f.fields?.length ?? 0) <= 30; const fits = (v: unknown): boolean => String(v).length <= 500; // what goes back has to be exactly this, so it cannot be shortened
@@ -215,7 +227,7 @@ export class OpenCode implements Backend {
       fields.push({ key: String(x.key), label: clean(x.title ?? x.key, 300), hint: clean(x.description, 600), type: kind, required: !!x.required, free: kind === 'one' ? !!x.custom : false,
         options: (x.options ?? []).map((o: any) => ({ value: String(o.value), label: clean(o.label ?? o.value, 200), hint: clean(o.description, 300) })) });
     }
-    s.asks.set(f.id, { id: f.id, kind: plain ? 'question' : 'elsewhere', title: (plain && fields.length === 1 && (fields[0]!.hint || fields[0]!.label)) || (fields.length > 1 ? `Has ${fields.length} questions for you` : clean(f.title, 300) || 'Has a question for you'), detail: plain ? [] : ['This question can only be answered in OpenCode.'], fields: plain ? fields : [], locked: '', until: 0 });
+    s.asks.set(f.id, { id: f.id, kind: plain ? 'question' : 'elsewhere', title: (plain && fields.length === 1 && (fields[0]!.hint || fields[0]!.label)) || (fields.length > 1 ? `Has ${fields.length} questions for you` : clean(f.title, 300) || 'Has a question for you'), detail: plain ? [] : ['This question can only be answered in OpenCode.'], changes: [], fields: plain ? fields : [], locked: '', until: 0 });
   }
 
   #apply({ type, data, created, location }: Event): void {
@@ -249,7 +261,7 @@ export class OpenCode implements Backend {
       case 'session.step.started': s.now = 'Thinking'; s.agent = data.agent; s.model = data.model; break;
       case 'session.step.ended': if (data.files?.length) root.edited = created; this.#plan(usage.claude(data.native, created)); break;
       case 'session.tool.input.started': s.tools.set(data.id, data.name); break;
-      case 'session.tool.called': { if (typeof data.input?.command === 'string') s.commands.set(data.id, data.input.command); const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text, `${data.assistantMessageID}/${data.id}`); break; }
+      case 'session.tool.called': { this.#command(s, data.id, data.input); const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300); s.now = text; say('tool', text, `${data.assistantMessageID}/${data.id}`); break; }
       case 'session.tool.success': s.tools.delete(data.id); s.commands.delete(data.id); break;
       case 'session.tool.failed': s.tools.delete(data.id); s.commands.delete(data.id); say('error', clean(data.error?.message, 400)); break;
       case 'session.text.ended': say('agent', data.text); break;
@@ -265,7 +277,7 @@ export class OpenCode implements Backend {
     }
     this.#publish();
   }
-  #asked(s: Session, id: string): string { const a = s.asks.get(id); return a ? `${a.title}: ${a.detail.filter((d) => !d.startsWith('@@ ')).join(', ')}` : ''; }
+  #asked(s: Session, id: string): string { const a = s.asks.get(id); return a ? `${a.title}: ${[...a.detail, ...a.changes.map((c) => c.file)].join(', ')}` : ''; }
   #ended(s: Session, outcome: string, at: number): void {
     s.running = false; s.outcome = outcome; s.idle = at; s.now = ''; s.asks.clear(); s.tools.clear(); s.commands.clear();
     if (this.#held.has(s.id)) { this.#held.delete(s.id); this.#gated.delete(s.id); void this.#rpc('release', [s.id], s.dir).catch(() => {}); } // nothing left to hold
@@ -294,7 +306,7 @@ export class OpenCode implements Backend {
       const family = families.get(s.id)!; const busy = family.filter((x) => x.running); const asker = family.find((x) => x.asks.size); const ask = asker ? [...asker.asks.values()][0]! : null;
       const held = busy.length > 0 && this.#held.has(s.id); const seen = s.viewed >= s.idle && s.idle > 0;
       const status = ask ? 'needs' : held ? 'paused' : busy.length ? 'working' : s.outcome === 'failed' && !seen ? 'error' : s.outcome === 'succeeded' && !seen ? 'done' : 'idle';
-      const now = ask ? `${ask.title}${ask.detail[0] ? `: ${ask.detail[0]}` : ''}` : held ? (busy.every((x) => this.#gated.has(x.id)) ? 'On hold before its next step' : 'Finishing its current step, then holding')
+      const about = ask?.detail[0] ?? ask?.changes[0]?.file; const now = ask ? `${ask.title}${about ? `: ${about}` : ''}` : held ? (busy.every((x) => this.#gated.has(x.id)) ? 'On hold before its next step' : 'Finishing its current step, then holding')
         : busy.length ? (s.running ? s.now || 'Working' : `Waiting for a helper: ${busy[0]!.title || 'side job'}`) : s.outcome === 'failed' ? s.error : s.outcome === 'succeeded' ? 'Finished' : s.outcome === 'interrupted' ? 'Stopped' : 'Not started';
       const t = family.reduce((a, x) => ({ n: a.n + x.tokens.input + x.tokens.output + x.tokens.reasoning + x.tokens.cache.write, c: a.c + x.tokens.cache.read }), { n: 0, c: 0 });
       jobs.push({ id: s.id, code: this.#name(s.id, used), look: hash(s.id + 'look') % LOOKS, title: clean(s.title, 160) || 'Untitled job', repo: clean(this.#projects.get(s.project) ?? basename(s.dir), 80), branch: s.branch, status, now: clean(now, 400),

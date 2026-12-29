@@ -20,7 +20,7 @@ async function call(path, body) {
 }
 const act = (action) => call('/api/act', action);
 /** Asks before something that cannot be taken back. */
-const sure = (title, text, yes) => new Promise((done) => { const d = $('sure'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }); d.showModal(); }); for (const b of $('sure').querySelectorAll('button')) b.addEventListener('click', () => $('sure').close(b.value));
+const sure = (title, text, yes) => new Promise((done) => { const d = $('sure'); d.querySelector('h2').textContent = title; d.querySelector('p').textContent = text; d.querySelector('[value=yes]').textContent = yes; d.returnValue = ''; d.addEventListener('close', () => done(d.returnValue === 'yes'), { once: true }); d.showModal(); d.querySelector('[value=""]').focus(); }); for (const b of $('sure').querySelectorAll('button')) b.addEventListener('click', () => $('sure').close(b.value));
 
 const together = () => saved('together');
 /** Who is in a place, and its mood. The street is the lookout: it takes on the mood of everyone, so nobody waits out of sight. */

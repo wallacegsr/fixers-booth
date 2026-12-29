@@ -1,7 +1,7 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
 import { createChanges } from './changes.js';
 import { LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable } from './dom.js';
-import { createLog } from './log.js';
+import { createLog, join } from './log.js';
 import { PLACES, modelName } from './places.js';
 import { ORDER } from './seats.js';
 
@@ -38,7 +38,7 @@ export function createPanel(root, { act, onChoose, onPlace, here, lines, prompt,
   async function load(id) {
     const late = []; reading.set(id, late); let got = null; try { got = await lines(id); } catch { /* new lines still arrive on their own */ }
     if (reading.get(id) !== late) return; reading.delete(id); // asked again, or replaced by something newer
-    const same = (l) => JSON.stringify([l.kind, l.ref, l.text]); const before = JSON.stringify(logs.get(id)); if (got) { const has = new Set(got.map(same)); logs.set(id, [...got, ...late.filter((l) => !has.has(same(l)))]); }
+    const before = JSON.stringify(logs.get(id)); if (got) logs.set(id, join(got, late));
     if (id === chosen) { if (!before || JSON.stringify(logs.get(id)) !== before) showLog(); render(); }
   }
   function addLine(id, line) { reading.get(id)?.push(line); const l = logs.get(id); if (!l) return; l.push(line); if (l.length > 120) l.shift(); if (id === chosen) log.add(line); }
@@ -46,8 +46,8 @@ export function createPanel(root, { act, onChoose, onPlace, here, lines, prompt,
   const showLog = () => log.show(logs.get(chosen) ?? [], reading.has(chosen) ? 'Reading…' : chosen === 'hermes' ? 'Nothing yet. Ask Hermes for something below.' : 'Nothing yet.');
 
   function askBox(a) {
-    const q = a.ask; if (!q) return []; const why = () => input.value.trim(); const change = (d) => d.startsWith('@@ '); const app = a.id === 'hermes' ? 'Hermes' : 'OpenCode';
-    const head = [el('h3', {}, say(q.title)), ...q.detail.map((d) => el('pre', { class: change(d) ? 'change' : '' }, !hidden && change(d) ? diff(d) : say(d))), q.until > 0 && el('p', { class: 'hint' }, `${app} waits for an answer until ${new Date(q.until).toLocaleTimeString([], { timeStyle: 'short' })}.`)];
+    const q = a.ask; if (!q) return []; const why = () => input.value.trim(); const app = a.id === 'hermes' ? 'Hermes' : 'OpenCode';
+    const head = [el('h3', {}, say(q.title)), ...q.detail.map((d) => el('pre', {}, say(d))), ...q.changes.flatMap((c) => [el('p', { class: 'file' }, say(c.file)), el('pre', { class: 'change' }, hidden ? 'Hidden' : c.patch ? diff(c.patch) : 'No lines change.')]), q.until > 0 && el('p', { class: 'hint' }, `${app} waits for an answer until ${new Date(q.until).toLocaleTimeString([], { timeStyle: 'short' })}.`)];
     if (q.kind === 'elsewhere') return [...head, el('div', { class: 'row' }, button('Skip the question', 'stop', { type: 'deny', id: a.id, ask: q.id }))];
     // The next request can turn up in the same spot while you are still clicking, so approving starts to work a moment later.
     const yes = q.kind === 'permission' && button('Approve once', 'main', { type: 'approve', id: a.id, ask: q.id }, true); if (yes && !hidden && !q.locked) setTimeout(() => { yes.disabled = false; }, 700);

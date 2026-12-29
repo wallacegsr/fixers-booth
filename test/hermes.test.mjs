@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { request } from 'node:http';
 import { after, before, test } from 'node:test';
 import { fakeHermes } from './fake-hermes.mjs';
 import { startBridge, until } from './bridge.mjs';
@@ -63,10 +64,14 @@ test('two approvals at once: each answer goes to the command that was shown', as
   h = await until(() => booth.state.hermes.ask?.id === 'appr_b' && booth.state.hermes, 'the second one'); assert.deepEqual([h.status, h.ask.detail], ['needs', ['rm -rf /srv']]); await reply({ type: 'deny', ask: 'appr_b' }); await until(async () => (await last()) === 'Heard appr_a=once and appr_b=deny.', 'the end'); await me('idle');
 });
 test('only what can be read in full can be approved', async () => {
-  for (const [text, id, why] of [['too long', 'appr_long', /too long to show here in full/], ['pick jobs', 'appr_jobs', /only works in Hermes itself/]]) {
+  for (const [text, id, why] of [['too long', 'appr_long', /too long to show here in full/], ['cut change', 'appr_cut', /too long to show here in full/], ['pick jobs', 'appr_jobs', /only works in Hermes itself/]]) {
     await say(text); const h = await me('needs'); assert.match(h.ask.locked, why); const [status, error] = await reply({ type: 'approve', ask: id }); assert.equal(status, 409); assert.match(error, why);
     await reply({ type: 'deny', ask: id }); await until(async () => (await last()) === `Heard ${id}=deny.`, 'the end'); await me('idle');
   }
+});
+test('a late approval does not count for the next request, even when Hermes gives those no name', async () => {
+  await say('nameless'); const first = (await me('needs')).ask; assert.deepEqual([first.detail, first.changes], [['ls -la'], [{ file: 'a.txt', patch: '@@ -1 +1 @@\n-a\n+b' }]]); assert.equal((await reply({ type: 'approve', ask: first.id }))[0], 200); const next = await until(() => booth.state.hermes.ask?.detail[0] === 'rm -rf /srv' && booth.state.hermes.ask, 'the next one');
+  assert.notEqual(next.id, first.id); assert.equal((await reply({ type: 'approve', ask: first.id }))[0], 409); await reply({ type: 'deny', ask: next.id }); await until(async () => (await last()) === 'Heard once and deny.', 'the end'); await me('idle');
 });
 test('questions can be answered or skipped', async () => {
   await say('a question'); let h = await me('needs'); assert.deepEqual([h.ask.kind, h.ask.title, h.ask.fields[0].type, h.ask.fields[0].options.map((o) => o.value)], ['question', 'Which colour?', 'one', ['Red', 'Blue']]); assert.ok(h.ask.until > Date.now() && h.ask.until < Date.now() + 95_000);
@@ -77,4 +82,12 @@ test('questions can be answered or skipped', async () => {
 test('a question that was answered elsewhere or ran out goes away', async () => {
   await say('a question'); await me('needs'); hermes.expire('clar_1'); await me('working'); await booth.act({ type: 'stop', id: 'hermes' }); await me('idle');
   await say('a question'); await me('needs'); hermes.expire('clar_1', true); const [status, error] = await reply({ type: 'reply', ask: 'clar_1', answer: { answer: 'Red' } }); assert.equal(status, 409); assert.match(error, /no longer waits/); await me('working'); await booth.act({ type: 'stop', id: 'hermes' }); await me('idle');
+});
+test('signing out while a page is not reading does not stop the server', async () => {
+  const b = await startBridge({ HERMES_URL: hermes.url, HERMES_KEY: 'stub-key' }); let stalled; try {
+    await b.login(); await b.watch(); await until(() => b.state.links.hermes === 'up', 'Hermes'); const mine = { cookie: b.cookie, 'x-booth-key': b.key };
+    const res = await new Promise((done) => { stalled = request({ host: '127.0.0.1', port: b.port, path: '/api/stream?key=' + b.live, headers: { host: `localhost:${b.port}`, cookie: b.cookie } }, done); stalled.on('error', () => {}); stalled.end(); }); res.on('error', () => {}); res.pause();
+    await b.login(); for (let i = 0; i < 250; i++) await b.act({ type: 'say', id: 'hermes', text: `${i} `.repeat(3500), when: 'next' }).catch(() => {}); assert.equal((await b.post('/api/logout', {}, mine)).status, 200); await b.act({ type: 'say', id: 'hermes', text: 'after that', when: 'next' }).catch(() => {});
+    assert.equal(await fetch(b.origin + '/healthz').then((r) => r.ok, () => false), true, b.output().slice(-300));
+  } finally { stalled?.destroy(); await b.stop(); }
 });

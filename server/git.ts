@@ -1,12 +1,15 @@
 // Git for the projects in the workspace. Commands run in the OpenCode container, through its API, because that is where the
 // projects are. No model is involved. The scripts below are fixed: what someone types only reaches Git as a separate argument.
+import { createHash } from 'node:crypto';
 import { Refused, clean, hunks, printed, type FileChange, type Project, type Store } from './store.ts';
 
 export type GitAction =
   | { type: 'git-clone'; url: string; repo: string }
   | { type: 'git-new'; repo: string }
   | { type: 'git-check' }
-  | { type: 'git-pull' | 'git-push'; repo: string; anyway: boolean }
+  | { type: 'git-pull'; repo: string; anyway: boolean }
+  /** "aim" is what the page got with the project, so a push only happens if everything is still as it was shown. */
+  | { type: 'git-push'; repo: string; aim: string }
   | { type: 'git-switch'; repo: string; branch: string; create: boolean; anyway: boolean }
   | { type: 'git-commit'; repo: string; message: string; anyway: boolean };
 /** The most that is read of what a script printed. */ export const MOST_OUT = 4_000_000;
@@ -43,11 +46,12 @@ const SETUP = 'export GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=https:http:ssh GI
 const OFF = 'off() { n=${GIT_CONFIG_COUNT:-0}; export "GIT_CONFIG_KEY_$n=$1" "GIT_CONFIG_VALUE_$n=$2" GIT_CONFIG_COUNT=$((n + 1)); }\noff core.fsmonitor false\n';
 const IN = `${SETUP}${OFF}cd -- "$1" || exit 1\n`;
 /**
- * Only for looking: turns off the filters in a project's own Git settings. An agent that may edit files but has to ask before it
- * runs a command could otherwise put a command there, and opening Projects would run it. "core.fsmonitor" can do the same.
+ * Only for looking: turns off the filters in a project's own Git settings, and anything over the network. An agent that may edit
+ * files but has to ask before it runs a command could otherwise put a command there, and opening Projects would run it. The same
+ * goes for "core.fsmonitor", and for a sign-in helper when Git tries to download something that is missing.
  */
 const CALM = [
-  'export GIT_OPTIONAL_LOCKS=0; tab=$(printf "\\t")', 'calm() { set -f; IFS="', // the line break is the separator
+  'export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none; tab=$(printf "\\t")', 'calm() { set -f; IFS="', // the line break is the separator
   '"; for l in $(git config --show-scope --name-only --get-regexp "^filter\\..*\\.(clean|smudge|process|required)$" 2>/dev/null); do case $l in local*|worktree*) off "${l#*"$tab"}" "";; esac; done; unset IFS; set +f; }', ''].join('\n');
 const BASE = 'base=HEAD; git rev-parse -q --verify HEAD >/dev/null || base=$(git hash-object -t tree /dev/null)\n';
 /** Between the parts of an answer. No name in Git can hold these characters in this order, so no file can pass for the end of a part. */
@@ -59,12 +63,15 @@ const LOOK = `${IN}${CALM}calm\n${BASE}git diff --no-ext-diff --no-textconv --no
 ${MARK}; git diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=dirty --name-status -z "$base" --; ${MARK}; git ls-files --others --exclude-standard -z; ${MARK}
 git for-each-ref --sort=-committerdate --count=300 --format='%(refname)' refs/heads refs/remotes`;
 const PATCH = `${IN}${CALM}calm\n${BASE}if [ "$3" = new ]; then git diff --no-ext-diff --no-textconv --no-index -- /dev/null "./$2"; else git --literal-pathspecs diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=dirty "$base" -- "$2"; fi; true`;
-/** Sends the branch to the address that was shown. A project's settings can name another one for pushing, or change it in between. */
+/**
+ * Sends one commit to one branch at the addresses that were shown, and to nothing else. On the server the branch gets the name it
+ * has here, also when it was made from another one there: that name is what you saw.
+ */
 const PUSH = `${IN}b=$(git symbolic-ref --short -q HEAD) || { echo 'No branch is checked out'; exit 1; }
 to=$(git remote get-url --push --all origin 2>/dev/null) || { echo 'No configured push destination'; exit 1; }
-[ "$to" = "$2" ] || { echo 'The push address has changed'; exit 1; }
-r=$(git config "branch.$b.remote"); m=$(git config "branch.$b.merge")
-if [ -z "$r" ] || [ -z "$m" ]; then git push --no-recurse-submodules -u origin "HEAD:refs/heads/$b"; elif [ "$r" = origin ]; then git push --no-recurse-submodules origin "HEAD:$m"; else echo 'This branch follows another remote'; exit 1; fi`;
+[ "$to" = "$2" ] && [ "$b" = "$3" ] && [ "$(git rev-parse -q --verify HEAD)" = "$4" ] || { echo 'The project has changed'; exit 1; }
+r=$(git config "branch.$b.remote"); [ "\${r:-origin}" = origin ] || { echo 'This branch follows another remote'; exit 1; }
+git push --no-recurse-submodules --no-follow-tags origin "$4:refs/heads/$b" && git config "branch.$b.remote" origin && git config "branch.$b.merge" "refs/heads/$b"`;
 const DO = {
   'git-clone': `${SETUP}git clone -- "$2" "$1"`,
   'git-new': `${SETUP}[ ! -e "$1" ] || [ -z "$(ls -A -- "$1")" ] || { echo "already exists and is not an empty directory"; exit 1; }; mkdir -p -- "$1" && cd -- "$1" && git init -q -b main`,
@@ -92,7 +99,7 @@ const HINTS: [RegExp, string][] = [
   [/would be overwritten|Please commit your changes/i, 'Changes that are not committed are in the way. Commit them first.'],
   [/fetch first|non-fast-forward|\[rejected\]/i, 'The server has newer commits. Get the updates first.'],
   [/no tracking information|no such ref was fetched/i, 'This branch is not on the server yet.'], [/does not appear to be a git repository|No configured push destination/i, 'This project has no server to push to yet.'],
-  [/^The push address has changed/m, 'The address to push to was just changed in this project. Look at it again before you push.'], [/^This branch follows another remote/m, 'This branch belongs to another server than the one shown here. Push it in a terminal.'], [/^No branch is checked out/m, 'No branch is checked out, so there is nothing to push.'],
+  [/^The project has changed/m, 'The project was changed just now. Check where the push goes, then try again.'], [/^This branch follows another remote/m, 'This branch belongs to another server than the one shown here. Push it in a terminal.'], [/^No branch is checked out/m, 'No branch is checked out, so there is nothing to push.'],
   [/nothing to commit/, 'There is nothing to commit.'], [/invalid reference|did not match any file/, 'That branch does not exist.'], [/a branch named [^\n]{0,300}? already exists/, 'There is already a branch with that name.'],
   [/Permission denied|could not create (?:work tree|leading)|cannot mkdir|Read-only file system/i, 'The user OpenCode runs as may not write there.'], [/git: (?:command )?not found/, 'Git is not installed in the OpenCode container.'],
 ];
@@ -101,16 +108,18 @@ export const hint = (out: string): string => { const end = out.slice(-20_000); r
 
 /** The address of a repository for people: without a name or token that may be in it. */
 const place = (url: string): string => clean(url.trim().replace(/^[a-z+]+:\/\//i, '').replace(/^[^/@]*@/, '').replace(/^([^/:]+):(?!\d+\/)/, '$1/').replace(/\.git\/?$/, ''), 200);
-/** "to" gets the exact addresses that a push goes to. */
-export function readStatus(out: string, to = new Map<string, string>()): Project[] {
+/** Exactly where a push goes: the addresses, the branch and the commit. */
+interface Goal { aim: string; to: string; branch: string; commit: string }
+export function readStatus(out: string, goals = new Map<string, Goal>()): Project[] {
   return out.split('\u001e').slice(1).map((block) => {
-    const [name = '', status, last = '', remote = '', push = ''] = block.split('\u001f'); to.set(name, push.trimEnd()); const p: Project = { name, git: status !== undefined, branch: '', remote: place(remote), to: push.trim().split('\n').map(place).join(' and '), upstream: false, ahead: 0, behind: 0, changed: 0, last: '', at: 0, trouble: '' }; if (status === undefined) return p;
+    const [name = '', status, last = '', remote = '', push = ''] = block.split('\u001f'); const goal: Goal = { aim: '', to: push.trimEnd(), branch: '', commit: '' }; goals.set(name, goal); const p: Project = { name, git: status !== undefined, branch: '', remote: place(remote), aim: '', to: push.trim().split('\n').map(place).join(' and '), upstream: false, ahead: 0, behind: 0, changed: 0, last: '', at: 0, trouble: '' }; if (status === undefined) return p;
     if (/^fatal: /m.test(status)) p.trouble = hint(status) || clean(status, 300);
     for (const l of status.split('\n')) {
-      const [, key, value = ''] = l.match(/^# branch\.(\w+) (.*)$/) ?? []; if (key === 'head') p.branch = clean(value === '(detached)' ? 'no branch' : value, 200); else if (key === 'upstream') p.upstream = true;
+      const [, key, value = ''] = l.match(/^# branch\.(\w+) (.*)$/) ?? []; if (key === 'oid') goal.commit = value; else if (key === 'head') { goal.branch = value; p.branch = clean(value === '(detached)' ? 'no branch' : value, 200); } else if (key === 'upstream') p.upstream = true;
       else if (key === 'ab') { const [, a, b] = value.match(/^\+(\d+) -(\d+)$/) ?? []; p.ahead = Number(a ?? 0); p.behind = Number(b ?? 0); } else if (/^[12u?] /.test(l)) p.changed++;
     }
-    const [, at, text = ''] = last.match(/^(\d+) (.*)/) ?? []; p.at = Number(at ?? 0) * 1000; p.last = clean(text, 200); return p;
+    const [, at, text = ''] = last.match(/^(\d+) (.*)/) ?? []; p.at = Number(at ?? 0) * 1000; p.last = clean(text, 200);
+    p.aim = goal.aim = createHash('sha256').update(JSON.stringify([goal.to, goal.branch, goal.commit])).digest('hex').slice(0, 32); return p;
   });
 }
 export function readLook(out: string): Look {
@@ -121,7 +130,7 @@ export function readLook(out: string): Look {
 }
 
 export class Git implements GitDesk {
-  #store: Store; #run: Run; #names: () => Promise<void>; #busy = new Set<string>(); #going: Promise<void> | null = null; #to = new Map<string, string>();
+  #store: Store; #run: Run; #names: () => Promise<void>; #busy = new Set<string>(); #going: Promise<void> | null = null; #goals = new Map<string, Goal>();
   constructor(store: Store, run: Run, names: () => Promise<void>) { this.#store = store; this.#run = run; this.#names = names; }
   #ready(): void { if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now, and the projects are in its container.'); }
   #known(repo: string): void { this.#ready(); if (!this.#store.state.repos.includes(repo)) throw new Refused('That project is no longer there.'); }
@@ -130,14 +139,14 @@ export class Git implements GitDesk {
   refresh(): Promise<void> { this.#ready(); return (this.#going ??= this.#read().finally(() => { this.#going = null; })); }
   async #read(): Promise<void> {
     await this.#names(); const { repos } = this.#store.state; const { out } = repos.length ? await this.#run(STATUS, repos, 60) : { out: '' };
-    this.#to.clear(); this.#store.state.projects = readStatus(out, this.#to); this.#store.state.git = this.#store.state.git.filter((w) => w.status === 'running' || Date.now() - w.at < 600_000); this.#store.changed();
+    this.#goals.clear(); this.#store.state.projects = readStatus(out, this.#goals); this.#store.state.git = this.#store.state.git.filter((w) => w.status === 'running' || Date.now() - w.at < 600_000); this.#store.changed();
   }
   async look(repo: string): Promise<Look> { this.#known(repo); const { code, out } = await this.#run(LOOK, [repo], 30); if (code) throw new Refused(hint(out) || 'Git could not read this project.'); if (out.length >= MOST_OUT) throw new Refused('There are too many changes to show here.'); return readLook(out); }
   async patch(repo: string, file: string): Promise<string> {
     const f = (await this.look(repo)).files.find((x) => x.file === file); if (!f) throw new Refused('That file is no longer changed.'); // so only files that Git itself lists can be read
     const { out } = await this.#run(PATCH, [repo, file, f.status === 'added' ? await this.#tracked(repo, file) : ''], 30); return hunks(out) || 'Not a text file, or an empty one.';
   }
-  async #tracked(repo: string, file: string): Promise<string> { return (await this.#run(`${IN}git --literal-pathspecs ls-files --error-unmatch -- "$2" >/dev/null 2>&1`, [repo, file], 15)).code ? 'new' : ''; }
+  async #tracked(repo: string, file: string): Promise<string> { return (await this.#run(`${IN}${CALM}git --literal-pathspecs ls-files --error-unmatch -- "$2" >/dev/null 2>&1`, [repo, file], 15)).code ? 'new' : ''; }
 
   async act(a: GitAction): Promise<void> {
     this.#ready();
@@ -145,8 +154,9 @@ export class Git implements GitDesk {
     if (a.type === 'git-clone') { const { url, name } = source(a.url); const repo = a.repo || name; if (!FOLDER.test(repo)) throw new Refused('Give the folder a name with only letters, digits, dots, dashes and underscores.'); this.#free(repo); void this.#start('git-clone', repo, [repo, url], 1800, true); return; }
     if (a.type === 'git-new') { this.#free(a.repo); void this.#start('git-new', a.repo, [a.repo], 30, true); return; }
     this.#known(a.repo); this.#free(a.repo);
-    const live = this.#store.state.jobs.filter((j) => j.repo === a.repo && ['working', 'needs', 'paused'].includes(j.status)); if (live.length && !a.anyway && a.type !== 'git-push') throw new Refused(`${live.map((j) => j.code).join(', ')} ${live.length > 1 ? 'are' : 'is'} still at work in this project.`);
-    void (a.type === 'git-commit' ? this.#start(a.type, a.repo, [a.repo, a.message], 120, true) : a.type === 'git-switch' ? this.#start(a.create ? 'git-branch' : a.type, a.repo, [a.repo, a.branch], 60, true) : this.#start(a.type, a.repo, a.type === 'git-push' ? [a.repo, this.#to.get(a.repo) ?? ''] : [a.repo], 300, true));
+    const live = this.#store.state.jobs.filter((j) => j.repo === a.repo && ['working', 'needs', 'paused'].includes(j.status)); if (live.length && a.type !== 'git-push' && !a.anyway) throw new Refused(`${live.map((j) => j.code).join(', ')} ${live.length > 1 ? 'are' : 'is'} still at work in this project.`);
+    if (a.type === 'git-push') { const g = this.#goals.get(a.repo); if (!g || g.aim !== a.aim) throw new Refused('This project has changed since you looked at it. Check where the push goes, then try again.'); void this.#start(a.type, a.repo, [a.repo, g.to, g.branch, g.commit], 300, true); return; }
+    void (a.type === 'git-commit' ? this.#start(a.type, a.repo, [a.repo, a.message], 120, true) : a.type === 'git-switch' ? this.#start(a.create ? 'git-branch' : a.type, a.repo, [a.repo, a.branch], 60, true) : this.#start(a.type, a.repo, [a.repo], 300, true));
   }
   #free(repo: string): void { if (this.#busy.has(repo)) throw new Refused('Git is still busy in this project.'); }
   /** Does one thing and keeps the page up to date on how it goes. It can take minutes, so nobody waits for it. */

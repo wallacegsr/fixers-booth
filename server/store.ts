@@ -1,7 +1,9 @@
 // What is being shown right now. Backends write to it and browsers get copies.
 export type Status = 'idle' | 'working' | 'needs' | 'paused' | 'error' | 'done';
 export interface Field { key: string; label: string; hint: string; type: 'text' | 'number' | 'yesno' | 'one' | 'many'; required: boolean; free: boolean; options: { value: string; label: string; hint: string }[] }
-export interface Ask { id: string; kind: 'permission' | 'question' | 'elsewhere'; title: string; detail: string[]; fields: Field[];
+export interface Ask { id: string; kind: 'permission' | 'question' | 'elsewhere'; title: string; detail: string[];
+  /** What changes in files, as patches. */
+  changes: { file: string; patch: string }[]; fields: Field[];
   /** Why this cannot be approved from here, for example because not all of it can be shown. Denying always works. */
   locked: string;
   /** When the agent stops waiting for an answer, if it said so. */
@@ -26,6 +28,8 @@ export interface Model { provider: string; maker: string; id: string; name: stri
 export interface Models { models: Model[]; usual: Record<Place, string> }
 /** A folder in the workspace, and how it stands in Git. */
 export interface Project { name: string; git: boolean; branch: string; remote: string;
+  /** Stands for the address, branch and commit of a push as they were when this was read. */
+  aim: string;
   /** Where a push goes. Usually the same address, but a project can name another one. */
   to: string; upstream: boolean; ahead: number; behind: number; changed: number; last: string; at: number; trouble: string }
 /** The latest thing Git did in a project, or is doing. */
@@ -75,14 +79,13 @@ export function clean(text: unknown, max = 2000): string {
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 /**
- * Something you are asked to approve. What is shown has to be what will happen, so nothing is dropped silently: characters
- * you could not see are spelled out, and only tokens told by their shape are masked. Hiding what follows "token=" would also
- * hide a command: in a shell, "token= ./script" runs that script. "Whole" is false when it did not fit.
+ * Something you are asked to approve. What is shown has to be what will happen, so nothing is dropped: characters you could
+ * not see, or would take for a space, are spelled out. Nothing is masked either, because anything can be named so that it
+ * looks like a key. "Whole" is false when it did not fit.
  */
 export function exact(text: unknown, max: number): { text: string; whole: boolean } {
   const all = typeof text === 'string' ? text : text == null ? '' : String(text);
-  const s = tokens(all.slice(0, max * 2).replace(/\r\n/g, '\n'))
-    .replace(/[^\P{C}\n\t]|[\u2028\u2029\u115f\u1160\u3164\uffa0\u2800]/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`);
+  const s = all.slice(0, max * 2).replace(/[^\P{C}\n\t]|[^\P{Z} ]|\p{Default_Ignorable_Code_Point}|\u2800/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`);
   return { text: s.slice(0, max), whole: all.length <= max * 2 && s.length <= max };
 }
 
@@ -98,7 +101,8 @@ export function printed(text: string, head = 4000, tail = 12_000): string {
 export const hunks = (patch: string): string => { const at = patch.search(/^@@ /m); return at < 0 ? '' : clean(patch.slice(at), 60_000).trimEnd(); };
 
 type Listener = (event: 'state' | 'line' | 'lines' | 'cards', data: string) => void;
-/** The most text shown of something to approve. */ export const MOST_ASKED = 20_000;
+/** The most text shown of something to approve, and of what changes in files. */
+export const MOST_ASKED = 20_000; export const MOST_CHANGED = 100_000;
 /** Answers and prompts can hold whole files, so they may be long. */
 export const LONG = 16_000; /** The longest prompt. A whole answer fits in it, so a plan can be handed on. */ export const PROMPT = 20_000; const MOST_TEXT = 400_000;
 

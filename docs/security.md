@@ -29,22 +29,25 @@ Please report security problems [privately](../SECURITY.md).
 ## What agents may do
 
 - There is no "always allow". Every approval counts once.
-- You see all of what you approve: the whole command, or the lines that change in a file.
-  Characters you could not see are spelled out, and what follows words like `token=` is
-  not masked here, because that could hide a command. What is too long to show can only be
-  denied.
+- You see all of what you approve: the whole command, the lines that change in a file, or
+  what a tool is given. Characters you could not see are spelled out. Nothing is masked
+  here, because a mask could hide what a command does, though Hermes masks keys itself
+  before it asks. What can't be shown in full can only be denied.
 - At The Steep End, OpenCode takes the editing tools away from the job and its helpers,
-  also if your own settings allow everything. A short list of commands that only look is
-  free. Everything else needs your approval, also `find`, `rg` and most forms of `git log`
-  and `git diff`, because the right option makes those write files or start programs. What
-  your settings refuse stays refused. Tools from MCP servers and plugins follow your own
-  OpenCode rules.
+  also if your own settings allow everything. Every command needs your approval. The agent
+  still reads and searches files with tools of its own.
+    - What your settings refuse the job stays refused. A helper that may run no commands by
+      your settings can ask you here.
+    - OpenCode never asks about a line with only `cd` or `export` in it, and with `>` such a
+      line can still make or empty a file.
+    - Tools from MCP servers and plugins follow your own OpenCode rules.
 - Git commands are fixed. What you type goes along as separate text that is never run as a
   command. Addresses with a password or token in them are refused, because Git would save
   them readable in the project.
-- Looking at a project starts nothing that its own Git settings name, and a push only goes
-  to the address you were shown. Committing, switching and getting updates do use the
-  project's hooks and filters, as Git does anywhere.
+- Looking at a project starts nothing that its own Git settings name. A push only sends the
+  commits, to the branch and the address, that you were shown. Committing, switching,
+  pushing and getting updates do use the project's hooks and settings, as Git does
+  anywhere.
 - An agent that may edit files but has to ask before it runs a command can put a command
   in the `.git` folder, where Git runs it later. To prevent that, add this at the end of
   `permissions` in your OpenCode settings:

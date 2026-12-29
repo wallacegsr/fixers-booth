@@ -12,16 +12,13 @@ const all = { action: '*', resource: '*', effect: 'allow' }; const shell = (reso
 /** What the rules say about a command: the last one that fits counts, as in OpenCode. */
 const asks = (own, command) => thinking(own).findLast((r) => r.action === 'shell' && fits(r.resource, command))?.effect;
 
-test('thinking: looking is free, anything else asks', () => {
-  for (const c of ['ls', 'git log --oneline -5', 'git log --oneline -20', 'git diff', 'git status --short', 'grep -rn "a b" src', 'cat README.md']) assert.equal(asks([all], c), 'allow', c);
-  for (const c of ['npm test', 'rm -r x', 'git push', 'git checkout x', 'ls > x', 'cat <<X', 'cat $(touch x)', 'cat `touch x`', 'git diff --output=x', 'find . -delete', 'find . -exec rm {} +', 'rg --pre sh x', 'X=1 git diff', 'find README.md -e\\xec touch x \\;', 'find x "-ex""ec" touch x \\;', 'git diff --no-index --o\\utput=x /dev/null README.md', 'git log --oneline --out"put"=x', 'echo $OPENCODE_PASSWORD', 'cat /proc/self/environ', 'jq -n env', 'ls <(touch x)']) assert.equal(asks([all], c), 'ask', c);
-  assert.deepEqual(thinking([all]).at(-1), { action: 'edit', resource: '*', effect: 'deny' });
+test('thinking: every command asks, and nothing can be edited', () => {
+  for (const c of ['ls', 'git log', 'cat README.md', 'npm test', 'ls > x', 'X=1 git diff']) assert.equal(asks([all], c), 'ask', c);
+  assert.deepEqual(thinking([all]).at(-1), { action: 'edit', resource: '*', effect: 'deny' }); assert.equal(asks([], 'ls'), 'ask', 'also when nothing is known');
 });
 test('thinking: never looser than your own rules', () => {
-  const strict = [all, shell('rm *', 'deny'), shell('git *', 'allow'), shell('cat docs*', 'allow')]; for (const c of ['rm x', 'rm -rf x > y', 'rm $HOME/x', 'rm `ls`']) assert.equal(asks(strict, c), 'deny', c); assert.equal(asks(strict, 'git status > x'), 'ask'); assert.equal(asks(strict, 'cat docs/a > x'), 'ask');
-  assert.equal(asks([], 'ls'), 'ask', 'nothing known, so everything asks'); assert.equal(asks([{ ...all, effect: 'ask' }], 'ls'), 'ask'); assert.equal(asks([all, shell('*', 'deny')], 'ls'), 'deny'); assert.equal(asks([all, shell('cat *', 'deny')], 'cat x'), 'deny'); assert.equal(asks([all, shell('git *', 'ask')], 'git log'), 'ask');
-  const picky = [{ ...all, effect: 'ask' }, shell('git *', 'allow'), shell('ls', 'allow'), shell('npm *', 'allow')]; assert.equal(asks(picky, 'git log -1'), 'allow'); assert.equal(asks(picky, 'git push'), 'ask'); assert.equal(asks(picky, 'ls'), 'allow'); assert.equal(asks(picky, 'ls -la'), 'ask', 'only the bare command was allowed'); assert.equal(asks(picky, 'npm test'), 'ask'); assert.equal(asks(picky, 'cat x'), 'ask');
-  assert.equal(asks([shell('*', 'deny'), all], 'ls'), 'allow', 'a later general rule replaces the earlier ones');
+  const strict = [all, shell('rm *', 'deny'), shell('git *', 'deny'), shell('git log', 'allow'), shell('ls ?', 'allow')]; for (const c of ['rm x', 'rm -rf x > y', 'git push']) assert.equal(asks(strict, c), 'deny', c); for (const c of ['git log', 'ls x', 'ls -la']) assert.equal(asks(strict, c), 'ask', c);
+  assert.equal(asks([all, shell('*', 'deny')], 'ls'), 'deny'); assert.equal(asks([all, shell('*', 'deny'), shell('ls *', 'allow')], 'ls'), 'ask'); assert.equal(asks([all, shell('*', 'deny'), shell('ls *', 'allow')], 'cat x'), 'deny'); assert.equal(asks([shell('*', 'deny'), all], 'ls'), 'ask', 'a later general rule replaces the earlier ones');
 });
 
 const missing = spawnSync('opencode', ['--version']).status !== 0 && 'OpenCode is not installed here';
@@ -32,7 +29,7 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
 
   test('someone who thinks cannot change files, and neither can a helper', async () => {
     const was = readFileSync(file('README.md'), 'utf8'); await start('swap demo-shop changed', 'street'); const j = await booth.is('swap demo-shop changed', 'done'); assert.equal(j.place, 'street'); assert.equal(readFileSync(file('README.md'), 'utf8'), was); const { tools } = call('demo-shop changed'); assert.ok(tools.includes('read')); assert.ok(!tools.includes('edit') && !tools.includes('write'));
-    await start('run git log --oneline -1', 'street'); await booth.is('run git log --oneline -1', 'done'); await start('run echo x > one.txt', 'street'); let k = await booth.is('run echo x > one.txt', 'needs'); assert.deepEqual(k.ask.detail, ['echo x > one.txt']); await booth.act({ type: 'deny', id: k.id, ask: k.ask.id }); await booth.is('run echo x > one.txt', 'idle');
+    await start("run export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0='touch four.txt; false'; git status", 'street'); const sly = await until(() => booth.state.jobs.find((x) => x.title.startsWith('run export GIT') && x.status === 'needs'), 'the question'); assert.match(sly.ask.detail[0], /^export GIT_CONFIG_COUNT.*; git status$/); await booth.act({ type: 'stop', id: sly.id }); await start('run echo x > one.txt', 'street'); let k = await booth.is('run echo x > one.txt', 'needs'); assert.deepEqual(k.ask.detail, ['echo x > one.txt']); await booth.act({ type: 'deny', id: k.id, ask: k.ask.id }); await booth.is('run echo x > one.txt', 'idle');
     await start('run cat <<X | sh⏎touch two.txt⏎X', 'street'); k = await until(() => booth.state.jobs.find((x) => x.title.startsWith('run cat <<X') && x.status === 'needs'), 'the question'); await booth.act({ type: 'stop', id: k.id }); await start('delegate run touch three.txt', 'street'); k = await booth.is('delegate run touch three.txt', 'needs'); await booth.act({ type: 'stop', id: k.id }); await until(() => ['idle', 'done'].includes(booth.job('delegate run touch three.txt').status), 'the end'); // done when it had already finished and only its helper was left
     assert.deepEqual(readdirSync(rig.work + '/demo-shop').sort(), ['.git', 'README.md']);
   });

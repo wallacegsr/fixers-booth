@@ -32,7 +32,7 @@ OpenCode job, and the place you are looking at is already picked.
 
 | Place | For | Rules |
 |---|---|---|
-| 茶 **The Steep End**, the café out front | **Think**: plans, research and questions | Can't edit files. Commands that only look, such as `git log` or `ls`, run right away, and all others ask you first |
+| 茶 **The Steep End**, the café out front | **Think**: plans, research and questions | Has no editing tools, and every command asks you first. Reading and searching files is free |
 | 酒 **Chrome & Tonic**, the bar inside | **Build**: features and fixes | Your own OpenCode rules |
 | 麺 **Neon & Nori**, the ramen and sushi place in the alley | **Quick orders**: reviews, tests, docs and small fixes | Your own OpenCode rules |
 

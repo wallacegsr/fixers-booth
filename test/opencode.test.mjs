@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { connect, createServer } from 'node:net';
+import { writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import { connect, createServer as listen } from 'node:net';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { openCodeRig } from './rig.mjs';
 import { sleep, startBridge, until } from './bridge.mjs';
@@ -52,8 +55,31 @@ test('a change to a file is shown before you approve it', async () => {
   const other = await openCodeRig({ permissions: [{ action: '*', resource: '*', effect: 'allow' }, { action: 'edit', resource: '*', effect: 'ask' }] }); const b = await startBridge({ OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work });
   try {
     await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); await b.act({ type: 'start', repo: 'demo-shop', text: 'swap demo-shop other-name' }); const j = await b.is('swap demo-shop other-name', 'needs');
-    assert.equal(j.ask.title, 'Wants to change files'); assert.equal(j.ask.detail[0], 'README.md'); assert.equal(j.ask.detail[1], '@@ -1,1 +1,1 @@\n-# demo-shop\n+# other-name'); await b.act({ type: 'approve', id: j.id, ask: j.ask.id }); await b.is('swap demo-shop other-name', 'done');
+    assert.equal(j.ask.title, 'Wants to change files'); assert.deepEqual(j.ask.detail, []); assert.equal(j.now, 'Wants to change files: README.md'); assert.deepEqual(j.ask.changes, [{ file: 'README.md', patch: '@@ -1,1 +1,1 @@\n-# demo-shop\n+# other-name' }]); await b.act({ type: 'approve', id: j.id, ask: j.ask.id }); await b.is('swap demo-shop other-name', 'done');
+    const file = join(other.work, 'demo-shop/long.txt'); const asked = async (title) => until(() => b.state.jobs.find((x) => x.title.startsWith(title) && x.ask), title); for (const [size, locked] of [[30_000, false], [120_000, true]]) {
+      writeFileSync(file, `${'a'.repeat(size)}\nhook${size}\n`); await b.act({ type: 'start', repo: 'demo-shop', text: `swap hook${size} HIDDEN long.txt` }); const k = await asked(`swap hook${size}`); assert.equal(!!k.ask.locked, locked); assert.equal(k.ask.changes[0].patch.includes('+HIDDEN'), !locked); if (locked) await assert.rejects(b.act({ type: 'approve', id: k.id, ask: k.ask.id }), /409 This is too long to show here in full/); await b.act({ type: 'deny', id: k.id, ask: k.ask.id });
+    }
+    await b.act({ type: 'start', repo: 'demo-shop', text: 'swap missing x long.txt' }); assert.match((await asked('swap missing')).ask.detail[1], /does not say what would change/);
   } finally { await b.stop(); await other.stop(); }
+});
+
+test('a tool shows what it was given, and a part of a program cannot be approved', async () => {
+  const other = await openCodeRig({ permissions: [{ action: '*', resource: '*', effect: 'allow' }, { action: 'shell', resource: 'npm *', effect: 'ask' }, { action: 'x_delete_repo', resource: '*', effect: 'ask' }], settings: { experimental: { full_codemode: true }, mcp: { servers: { x: { type: 'local', command: [process.execPath, join(import.meta.dirname, 'fake-mcp.mjs')], codemode: false } } } } }); const b = await startBridge({ OPENCODE_URL: other.url, OPENCODE_PASSWORD: other.password, BOOTH_WORKSPACE: other.work });
+  try {
+    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); const asked = async (title) => until(() => b.state.jobs.find((x) => x.title.startsWith(title) && x.ask), title);
+    await b.act({ type: 'start', repo: 'demo-shop', text: 'tool x_delete_repo {"name":"production"}' }); let j = await asked('tool x_delete_repo'); assert.equal(j.ask.title, 'Wants to use x delete repo'); assert.deepEqual(j.ask.detail, ['{\n  "name": "production"\n}']); assert.equal(j.ask.locked, ''); await b.act({ type: 'stop', id: j.id });
+    await b.act({ type: 'start', repo: 'demo-shop', text: 'tool execute ' + JSON.stringify({ code: "return await tools.shell({ command: 'export PATH=./tools:$PATH; npm --version' })" }) }); j = await asked('tool execute'); assert.match(j.ask.locked, /only a part of what will run/); await assert.rejects(b.act({ type: 'approve', id: j.id, ask: j.ask.id }), /409/); await b.act({ type: 'stop', id: j.id });
+    await b.act({ type: 'start', repo: 'demo-shop', text: 'tool shell {"command":"npm --version","workdir":".git"}' }); j = await asked('tool shell'); assert.deepEqual([j.ask.detail, j.ask.locked], [['npm --version', 'In the folder .git'], '']);
+  } finally { await b.stop(); await other.stop(); }
+});
+
+test('a question is found even when the live updates have gone silent', async () => {
+  const live = new Set(); let silent = false; const to = new URL(rig.url); const relay = createServer((q, s) => { const r = request({ host: to.hostname, port: to.port, path: q.url, method: q.method, headers: q.headers }, (a) => { s.writeHead(a.statusCode, a.headers); if (!q.url.startsWith('/api/event')) return a.pipe(s); live.add(s); s.flushHeaders(); a.on('data', (d) => { if (!silent) s.write(d); }); return a.on('end', () => s.end()); }); r.on('error', () => s.destroy()); s.on('close', () => { live.delete(s); r.destroy(); }); q.pipe(r); });
+  const b = await startBridge({ ...env(), OPENCODE_URL: `http://127.0.0.1:${await new Promise((r) => relay.listen(0, '127.0.0.1', () => r(relay.address().port)))}`, BOOTH_CHECK_SECONDS: '1' });
+  try {
+    await b.login(); await b.watch(); await until(() => b.state.links.opencode === 'up', 'OpenCode'); await b.act({ type: 'start', repo: 'demo-shop', text: 'loop 6' }); const j = await until(() => b.job('loop 6')?.now.includes('step 1') && b.job('loop 6'), 'the first step');
+    silent = true; await rig.api('POST', `/api/session/${j.id}/prompt`, { text: 'run npm --version', delivery: 'steer' }); assert.deepEqual((await b.is('loop 6', 'needs')).ask.detail, ['npm --version']); await b.act({ type: 'stop', id: j.id });
+  } finally { await b.stop(); relay.closeAllConnections(); relay.close(); }
 });
 
 test('answers a question', async () => {
@@ -103,7 +129,7 @@ test('jobs started elsewhere appear, and only listed projects can be used', asyn
 
 test('catches up after a dropped connection, even a silent one', async () => {
   const pairs = new Set(); let mode = 'open'; const port = Number(new URL(rig.url).port);
-  const proxy = createServer((a) => { if (mode === 'cut') return a.destroy(); const b = connect(port, '127.0.0.1'); const pair = [a, b]; pairs.add(pair); for (const [x, y] of [[a, b], [b, a]]) { x.on('data', (d) => { if (mode !== 'silent') y.write(d); }); x.on('error', () => {}); x.on('close', () => { y.destroy(); pairs.delete(pair); }); } });
+  const proxy = listen((a) => { if (mode === 'cut') return a.destroy(); const b = connect(port, '127.0.0.1'); const pair = [a, b]; pairs.add(pair); for (const [x, y] of [[a, b], [b, a]]) { x.on('data', (d) => { if (mode !== 'silent') y.write(d); }); x.on('error', () => {}); x.on('close', () => { y.destroy(); pairs.delete(pair); }); } });
   await new Promise((r) => proxy.listen(0, '127.0.0.1', r)); const other = await startBridge({ ...env(), OPENCODE_URL: `http://127.0.0.1:${proxy.address().port}`, BOOTH_CHECK_SECONDS: '1' }); const quietly = async (title) => { const { data } = await rig.api('POST', '/api/session', { location: { directory: rig.work + '/demo-api' }, title }); await rig.api('POST', `/api/session/${data.id}/prompt`, { text: 'say missed' }); };
   try {
     await other.login(); await other.watch(); await until(() => other.state.links.opencode === 'up', 'the first connection');

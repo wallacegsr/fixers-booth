@@ -6,17 +6,6 @@ import { PLACES, Refused, type Backend, type Choice, type Place, type PlaceActio
 
 export interface Rule { action: string; resource: string; effect: 'allow' | 'deny' | 'ask' }
 
-/** Commands that only look, whatever comes after them. Someone who is thinking may run these, if OpenCode allows them anyway. */
-const LOOK = ['cd', 'pwd', 'ls', 'cat', 'head', 'tail', 'wc', 'nl', 'cut', 'stat', 'du', 'echo', 'realpath', 'basename', 'dirname', 'which', 'grep', 'git status', 'git ls-files', 'git rev-parse', 'git describe'];
-/**
- * Commands that can also write a file or start a program, with the right option. A shell offers too many ways to spell that
- * option to catch them all, so only these exact forms are free. That is also why "find" and "rg" ask: the agent has search
- * tools of its own. A "?" is any one character.
- */
-const FORMS = ['git log', 'git log -?', 'git log -??', 'git log --oneline', 'git log --oneline -?', 'git log --oneline -??', 'git diff', 'git diff --stat', 'git diff --staged', 'git diff --cached', 'git diff HEAD', 'git show', 'git show HEAD', 'git show --stat', 'git branch --show-current'];
-/** What makes any command do more than look: writing to a file, starting another command, or reading passwords from the environment. */
-const TRICKS = ['*>*', '*<<*', '*<(*', '*$*', '*`*', '*/proc/*', '*environ*'];
-
 /** Whether a pattern covers a whole text. "*" stands for any text and "?" for one character. */
 function covers(pattern: string, text: string): boolean {
   let p = 0; let t = 0; let star = -1; let from = 0;
@@ -35,21 +24,14 @@ export function fits(pattern: string, text: string): boolean {
 
 /**
  * What a job that is only meant to think may do, on top of what OpenCode says for its agent. Choosing the "plan" agent is
- * not enough: a general "allow" in someone's settings also lets that one edit files. Editing is taken away here, and a
- * command that does more than look has to ask. Nothing gets looser than it was, so refusals and questions stay.
+ * not enough: a general "allow" in someone's settings also lets that one edit files. Editing is taken away here, and every
+ * command asks. No command is free, not even "ls": OpenCode does not ask about "export" in front of it, and that can make
+ * "ls" start any program. The agent has tools of its own to read and search. Nothing gets looser than it was.
  */
 export function thinking(own: Rule[]): Rule[] {
-  const out: Rule[] = []; const put = (resource: string, effect: Rule['effect']): void => { out.push({ action: 'shell', resource, effect }); }; put('*', 'ask');
   const shell = own.filter((r) => fits(r.action, 'shell')); const from = Math.max(0, shell.findLastIndex((r) => r.resource === '*')); // the last rule that fits counts, so nothing before a general one matters
-  for (const r of shell.slice(from)) {
-    if (r.effect !== 'allow') { put(r.resource, r.effect); continue; } const general = r.resource === '*'; if (!general) put(r.resource, 'ask');
-    // The tricks only go with what is allowed here. On their own they would turn an earlier refusal into a question.
-    const allow = (resource: string): void => { put(resource, 'allow'); if (!general && resource.endsWith('*')) for (const t of TRICKS) put(resource.slice(0, -1) + t, 'ask'); };
-    for (const c of LOOK) if (fits(r.resource, `${c} x`)) allow(`${c} *`); else if (r.resource === c || r.resource.startsWith(`${c} `)) allow(r.resource);
-    for (const f of FORMS) if (fits(r.resource, f)) put(f, 'allow');
-    if (general) for (const t of TRICKS) put(t, 'ask');
-  }
-  return [...out, { action: 'edit', resource: '*', effect: 'deny' }];
+  const rules = shell.slice(from).map((r): Rule => ({ action: 'shell', resource: r.resource, effect: r.effect === 'deny' ? 'deny' : 'ask' }));
+  return [{ action: 'shell', resource: '*', effect: 'ask' }, ...rules, { action: 'edit', resource: '*', effect: 'deny' }];
 }
 
 const text = (v: unknown, max: number): string => (typeof v === 'string' && v.length <= max ? v : '');

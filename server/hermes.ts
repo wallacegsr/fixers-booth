@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.ts';
 import { sse, whole } from './sse.ts';
-import { LONG, MOST_ASKED, Refused, clean, exact, printed, type Action, type Ask, type Backend, type Field, type CardStatus, type Line, type Store, type Talk, type TalkText } from './store.ts';
+import { LONG, MOST_ASKED, MOST_CHANGED, Refused, clean, exact, printed, type Action, type Ask, type Backend, type Field, type CardStatus, type Line, type Store, type Talk, type TalkText } from './store.ts';
 
 /** Something Hermes waits for: your approval, or an answer to a question. */
 interface Control { kind?: string; prompt_id?: string; request_id?: string; execution_generation?: number; command?: string; description?: string; why?: string; runs_on?: string; file_diff?: { path?: string; diff?: string; partial?: boolean };
@@ -47,7 +47,7 @@ function unwrap(content: unknown): string {
 
 export class HermesLink implements Backend {
   #config: Config; #store: Store; #abort = new AbortController(); #timer: NodeJS.Timeout | null = null;
-  #said = ''; #session = ''; #runs = new Set<string>(); #asks = new Map<string, Waiting>(); #stopped = new Set<string>(); #earlier = new Map<string, string>();
+  #said = ''; #session = ''; #runs = new Set<string>(); #asks = new Map<string, Waiting>(); #nameless = 0; #stopped = new Set<string>(); #earlier = new Map<string, string>();
   /** Steps that can be opened: the conversation they are in and, once they are done, how their output starts. */
   #steps = new Map<string, { session: string; start: string | null }>();
 
@@ -190,21 +190,22 @@ export class HermesLink implements Backend {
     if (this.#runs.has(run)) this.#wait(run, c);
   }
   #wait(run: string, c: Control): void {
-    const id = String(c.prompt_id ?? c.request_id ?? ''); const key = id || run; if (this.#asks.has(key)) return;
+    const id = String(c.prompt_id ?? c.request_id ?? ''); if (id ? this.#asks.has(id) : [...this.#asks.values()].some((w) => w.run === run && !w.known)) return;
+    const key = id || `${run}.${++this.#nameless}`; // so an answer that comes late never counts for the next one
     const ask = c.kind === 'clarify' ? this.#question(key, c) : this.#approval(key, c); this.#asks.set(key, { run, generation: c.execution_generation, known: !!id, ask });
     this.#store.line(HERMES, 'note', this.#words(ask)); this.#show('working', 'Thinking');
   }
   #approval(id: string, c: Control): Ask {
     let room = MOST_ASKED; let whole = true; const detail: string[] = []; const put = (label: string, v: unknown): void => { if (typeof v !== 'string' || !v.trim()) return; const e = exact(v, room); whole &&= e.whole; room -= e.text.length; detail.push(label + e.text); };
     put('', c.command || c.preview || c.description || c.tool); if (c.command) put('', c.description); put('Why it asks: ', c.why); put('Runs on: ', c.runs_on); for (const j of c.jobs ?? []) put('', `${j.name ?? 'Job'}: ${j.summary ?? ''}`);
-    if (typeof c.file_diff?.diff === 'string') { const at = c.file_diff.diff.search(/^@@ /m); const e = exact(at < 0 ? '' : c.file_diff.diff.slice(at), room); if (e.text) detail.push(e.text + (e.whole ? '' : '\n[ The rest of this change does not fit here. ]')); }
+    const changes: Ask['changes'] = []; if (typeof c.file_diff?.diff === 'string') { const { path, diff, partial } = c.file_diff; const e = exact(diff.slice(Math.max(0, diff.search(/^@@ /m))), MOST_CHANGED); whole &&= e.whole && !partial; changes.push({ file: exact(path, 1000).text, patch: e.text }); }
     const locked = c.jobs?.length ? 'This has several parts to choose from. That only works in Hermes itself.' : whole ? '' : 'This is too long to show here in full. Read it in Hermes, and approve it there.';
-    return { id, kind: 'permission', title: 'Wants your approval', detail, fields: [], locked, until: moment(c.deadline_at) };
+    return { id, kind: 'permission', title: 'Wants your approval', detail, changes, fields: [], locked, until: moment(c.deadline_at) };
   }
   #question(id: string, c: Control): Ask {
     const choices = (Array.isArray(c.choices) ? c.choices : []).slice(0, 30).map(String); const title = clean(c.question, 600) || 'Has a question for you';
     const field: Field = { key: 'answer', label: title, hint: title, type: !choices.length ? 'text' : c.multi_select ? 'many' : 'one', required: true, free: choices.length > 0 && !c.multi_select, options: choices.map((v) => ({ value: v, label: clean(v, 300), hint: '' })) };
-    return { id, kind: 'question', title, detail: [], fields: [field], locked: '', until: moment(c.deadline_at) };
+    return { id, kind: 'question', title, detail: [], changes: [], fields: [field], locked: '', until: moment(c.deadline_at) };
   }
   /** Answered here, somewhere else, or too late. */
   #settled(run: string, id: string): void {

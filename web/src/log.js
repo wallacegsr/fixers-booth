@@ -13,6 +13,12 @@ export function split(text) {
   if (code) parts.push({ code: code.body.join('\n'), lang: code.lang }); flush(); return parts;
 }
 
+/** Adds lines that arrived while others were being read. Those can already be among the last ones read; the same words further back were said before. */
+export function join(read, late) {
+  const same = (l) => JSON.stringify([l.kind, l.ref, l.text]); const last = late.length ? read.slice(-late.length).map(same) : [];
+  return [...read, ...late.filter((l) => { const i = last.indexOf(same(l)); if (i >= 0) last.splice(i, 1); return i < 0; })];
+}
+
 export function createLog(log, bar, { say, start, onBoard, onType, output }) {
   let all = []; let empty = ''; let hidden = false; let pinned = true; let fold = start; // fold: 'all', 'none', or '' for steps closed and the rest open
   const selecting = () => { const s = getSelection(); return !!s && !s.isCollapsed && log.contains(s.anchorNode); };

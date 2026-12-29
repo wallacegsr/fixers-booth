@@ -8,6 +8,7 @@
 //   slow <seconds>    trickle a reply out
 //   fail              refuse the request
 //   ask <text>        ask the person a question with two choices
+//   tool <name> <json> call any tool
 import { createServer } from 'node:http';
 
 export function fakeModel({ onRequest, headers = {} } = {}) {
@@ -17,8 +18,8 @@ export function fakeModel({ onRequest, headers = {} } = {}) {
     if (!req.url.endsWith('/chat/completions')) { res.writeHead(404).end(); return; }
     const body = JSON.parse(raw); const text = (m) => (typeof m.content === 'string' ? m.content : (m.content ?? []).map((p) => p.text ?? '').join('\n'));
     const users = body.messages.filter((m) => m.role === 'user').map(text); const isTitle = !body.tools?.length;
-    const at = body.messages.findLastIndex((m) => m.role === 'user' && /^\s*(say|run|swap|loop|delegate|slow|fail|ask)\b/m.test(text(m)));
-    const ask = at < 0 ? '' : text(body.messages[at]); const [, verb = 'say', rest = 'ok'] = ask.match(/^\s*(say|run|swap|loop|delegate|slow|fail|ask)\b[ :]*(.*)$/m) ?? [];
+    const at = body.messages.findLastIndex((m) => m.role === 'user' && /^\s*(say|run|swap|loop|delegate|slow|fail|ask|tool)\b/m.test(text(m)));
+    const ask = at < 0 ? '' : text(body.messages[at]); const [, verb = 'say', rest = 'ok'] = ask.match(/^\s*(say|run|swap|loop|delegate|slow|fail|ask|tool)\b[ :]*(.*)$/m) ?? [];
     const done = body.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
     calls.push({ at: Date.now(), title: isTitle, verb, rest, done, users, model: body.model, tools: (body.tools ?? []).map((t) => t.function.name) }); onRequest?.(body);
     if (verb === 'fail' && !isTitle) { res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'The fake model was told to fail.', type: 'invalid_request_error' } })); return; }
@@ -32,6 +33,7 @@ export function fakeModel({ onRequest, headers = {} } = {}) {
     if (verb === 'loop' && done < Number(rest)) return call('shell', { command: `sleep 0.3 && echo step ${done + 1}`, description: `Step ${done + 1}` });
     if (verb === 'delegate' && !done) { const t = body.tools.find((x) => x.function.name === 'subagent'); return call('subagent', { agent: 'general', description: 'Helper job', prompt: rest, ...(t?.function.parameters.properties.background ? { background: false } : {}) }); }
     if (verb === 'ask' && !done) return call('question', { questions: [{ question: rest, header: 'Choice', options: [{ label: 'Left', description: 'Go left' }, { label: 'Right', description: 'Go right' }] }] });
+    if (verb === 'tool' && !done) { const [, name, args] = rest.match(/^(\S+) (.*)$/); return call(name, JSON.parse(args)); }
     if (verb === 'slow') { send({ role: 'assistant', content: '' }); for (let i = 0; i < Number(rest) * 4 && !res.destroyed; i++) { send({ content: 'word ' }); await new Promise((r) => setTimeout(r, 250)); } end('stop'); return; }
     send({ role: 'assistant', content: verb === 'say' ? rest : 'Finished.' }); end('stop');
   });
