@@ -365,10 +365,13 @@ export class Store {
   }
   /** Shows something else from now on and says why, on every open page. */
   restart(id: string, why: string, before: Line[] = []): void {
-    const lines: Line[] = [...before.slice(-79), { t: Date.now(), kind: 'note', text: why }];
-    this.#lines.set(id, lines);
-    const data = JSON.stringify({ id, lines });
-    for (const l of this.#listeners) l('lines', data);
+    this.swap(id, [...before, { t: Date.now(), kind: 'note', text: why }]);
+  }
+  /** The same without a reason. */
+  swap(id: string, lines: Line[]): void {
+    this.setLines(id, lines);
+    const data = JSON.stringify({ id, lines: this.lines(id) });
+    for (const fn of this.#listeners) fn('lines', data);
   }
   setLines(id: string, lines: Line[]): void {
     this.#lines.set(id, lines.filter((l) => l.text.trim()).slice(-80));

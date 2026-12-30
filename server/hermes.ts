@@ -1,7 +1,10 @@
 // Talks to Hermes through its documented runs API. Fixer's Booth keeps one Hermes conversation
 // of its own; chats from other apps belong to those apps and are not shown here.
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Config } from './config.ts';
+import { keep } from './files.ts';
 import { answer, sse } from './sse.ts';
 import {
   LONG,
@@ -89,6 +92,7 @@ const COMMAND = /^\s*\/(?:[a-z][a-z_-]*\s*$|(?:compress|model|personality|title|
 export const HERMES = 'hermes';
 export const NEW = 'New conversation. Hermes does not see what was said before. That is still in its own history.';
 export const BACK = 'You are back in this conversation. Hermes sees what was said above.';
+const UNREAD = 'What was said before could not be loaded. Hermes still sees it. To start over, press New conversation.';
 /** The conversations that this app started. Everything else in Hermes is none of its business. */
 export const TALK = /^booth-[\w-]{1,80}$/;
 /** When Hermes shrinks a long conversation, it goes on under another ID. The first one keeps working, so that is the one to use. */
@@ -173,6 +177,7 @@ export class HermesLink implements Backend {
   #timer: NodeJS.Timeout | null = null;
   #said = '';
   #session = '';
+  #file: string;
   #runs = new Map<string, Sent>();
   /** Requests that were taken back before Hermes read them. */
   #unsaid = new Set<string>();
@@ -186,6 +191,7 @@ export class HermesLink implements Backend {
   constructor(config: Config, store: Store) {
     this.#config = config;
     this.#store = store;
+    this.#file = config.data ? join(config.data, 'hermes.json') : '';
   }
   start(): void {
     this.#store.state.links.hermes = 'down';
@@ -256,20 +262,48 @@ export class HermesLink implements Backend {
       this.#store.changed();
     }
   }
-  /** Picks up its last conversation, so a restart does not lose the thread. */
-  async #resume(): Promise<void> {
-    let found = '';
+  /** Goes on in a conversation that was chosen, and keeps that. Hermes itself only knows one from its first request on. */
+  #choose(session: string): void {
+    this.#open(session);
+    if (!this.#file) return;
     try {
-      found = (await this.#list(1))[0]?.id ?? '';
+      keep(this.#file, { talk: session });
+    } catch (e) {
+      console.error('The conversation with Hermes is not saved:', (e as Error).message);
+    }
+  }
+  #chosen(): string {
+    if (!this.#file) return '';
+    try {
+      const { talk } = JSON.parse(readFileSync(this.#file, 'utf8')) as { talk?: unknown };
+      return typeof talk === 'string' && TALK.test(talk) ? talk : '';
+    } catch {
+      return ''; // nothing chosen yet
+    }
+  }
+  #fresh(): void {
+    this.#choose(`booth-${randomUUID()}`);
+    this.#store.restart(HERMES, NEW);
+  }
+  /** After a restart: goes on where it was, or else in the conversation that was used last. */
+  async #resume(): Promise<void> {
+    const chosen = this.#chosen();
+    let id = chosen;
+    try {
+      id ||= (await this.#list(1))[0]?.id ?? '';
     } catch {
       /* start a new one */
     }
-    this.#open(found || `booth-${randomUUID()}`);
-    if (!found) return;
+    if (!id) return this.#open(`booth-${randomUUID()}`);
     try {
-      this.#store.setLines(HERMES, (await this.#read(found)).lines);
-    } catch {
-      /* the conversation still continues, just without its history on screen */
+      const { lines } = await this.#read(id);
+      this.#open(id);
+      this.#store.swap(HERMES, lines);
+    } catch (e) {
+      // Nothing was asked in it yet, or it was deleted in Hermes, which does not take the same ID again.
+      if (chosen && (e as { status?: number }).status === 404) return this.#fresh();
+      this.#open(id);
+      this.#store.line(HERMES, 'note', UNREAD);
     }
   }
   /** Its own conversations, the last used first. Chats from other apps are skipped, so it may have to look further back. */
@@ -343,7 +377,7 @@ export class HermesLink implements Backend {
     if (id === this.#session) return;
     const { lines } = await this.talk(id);
     free();
-    this.#open(id);
+    this.#choose(id);
     this.#store.restart(HERMES, BACK, lines);
     this.#show('idle', 'Ready for a request');
   }
@@ -512,7 +546,7 @@ export class HermesLink implements Backend {
   /** The conversation is locked by a reply lost before this app started, so its run is not known here. Goes on in a new conversation. */
   async #move(id: string, sent: Sent, session: string, again: boolean): Promise<void> {
     if (this.#session === session) {
-      this.#open(`booth-${randomUUID()}`);
+      this.#choose(`booth-${randomUUID()}`);
       this.#store.line(
         HERMES,
         'note',
@@ -827,8 +861,7 @@ export class HermesLink implements Backend {
     if (a.type === 'continue') return this.#back(a.talk);
     if (a.type === 'new') {
       if (this.#runs.size) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.');
-      this.#open(`booth-${randomUUID()}`);
-      this.#store.restart(HERMES, NEW);
+      this.#fresh();
       this.#show('idle', 'Ready for a request');
       return;
     }

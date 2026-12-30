@@ -49,6 +49,7 @@ export async function startBridge(env) {
     output: () => out,
     state: null,
     board: null,
+    shown: null,
     seen: [],
     cookie: '',
     key: '',
@@ -92,6 +93,7 @@ export async function startBridge(env) {
         for (let i; (i = buffer.indexOf('\n\n')) >= 0;) {
           const f = buffer.slice(0, i);
           buffer = buffer.slice(i + 2);
+          if (f.startsWith('event: lines')) booth.shown = JSON.parse(f.split('\ndata: ')[1]);
           if (f.startsWith('event: cards')) booth.board = JSON.parse(f.split('\ndata: ')[1]);
           if (f.startsWith('event: state')) {
             booth.state = merge(booth.state, JSON.parse(f.split('\ndata: ')[1]));

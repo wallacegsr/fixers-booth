@@ -11,7 +11,9 @@ export async function fakeHermes(key) {
   const runs = new Map();
   const locked = new Map();
   const kept = [];
+  const said = new Map(); // what was asked and answered, by conversation
   const calls = [];
+  const mood = { slow: null, broken: false };
   let n = 0;
   let swap;
   // Newest first, the way Hermes lists them. The one in the middle was shrunk, so it goes on under another ID.
@@ -86,11 +88,14 @@ export async function fakeHermes(key) {
     const json = (status, data) =>
       res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
     if (req.headers.authorization !== `Bearer ${key}`) return json(401, { error: 'Invalid API key' });
-    if (path === '/v1/capabilities')
+    if (mood.broken && path.endsWith('/messages')) return json(500, { error: 'database is locked' });
+    if (path === '/v1/capabilities') {
+      await mood.slow;
       return json(200, {
         object: 'hermes.api_server.capabilities',
         features: { run_submission: true, run_events_sse: true, run_stop: true },
       });
+    }
     if (path === '/api/sessions') {
       const q = new URL(req.url, 'http://x').searchParams;
       const from = Number(q.get('offset') ?? 0);
@@ -124,6 +129,8 @@ export async function fakeHermes(key) {
           ...kept,
         ],
       });
+    const talk = said.get(path.match(/^\/api\/sessions\/([\w-]+)\/messages$/)?.[1]);
+    if (talk) return json(200, { object: 'list', data: talk });
     if (path === '/v1/runs' && req.method === 'POST') {
       const run = {
         id: `run_${++n}`,
@@ -226,6 +233,11 @@ export async function fakeHermes(key) {
             tool_call_id: `call_${run.id}`,
             preview: text.slice(0, 497) + '...',
           });
+          said.set(run.session, [
+            ...(said.get(run.session) ?? []),
+            { role: 'user', content: run.input, timestamp: Date.now() / 1000 },
+            { role: 'assistant', content: 'All done.', timestamp: Date.now() / 1000 },
+          ]);
           end(run, 'completed', {
             output: /show code/.test(run.input) ? CODE : 'All done.',
             usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
@@ -345,6 +357,7 @@ export async function fakeHermes(key) {
     ask: (command) => swap(command),
     url: `http://127.0.0.1:${port}`,
     calls,
+    mood,
     restart,
     lock: (session) => locked.set(session, ''),
     close: () => {

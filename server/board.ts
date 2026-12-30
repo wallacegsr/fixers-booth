@@ -1,9 +1,10 @@
 // The board: prompts as cards, sorted by who has them. A card sends its prompt to an agent when you move it there, or at the
 // time you set on it; nothing else on the board reaches a model. Cards are kept in one file.
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { EVERY, knownZone, minutes, nextTime, type Every } from './clock.ts';
+import { keep } from './files.ts';
 import {
   PLACES,
   PROMPT,
@@ -168,12 +169,7 @@ export class Board {
     this.#timer = null;
     if (!this.#file) return;
     try {
-      writeFileSync(
-        this.#file + '.new',
-        JSON.stringify({ version: 1, cards: this.#cards, gone: [...this.#gone].slice(-500) }),
-        { mode: 0o600 },
-      );
-      renameSync(this.#file + '.new', this.#file);
+      keep(this.#file, { cards: this.#cards, gone: [...this.#gone].slice(-500) });
       this.#saved = true;
     } catch (e) {
       if (this.#saved) console.error('The board is not saved:', (e as Error).message);

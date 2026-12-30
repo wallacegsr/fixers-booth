@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fakeHermes } from './fake-hermes.mjs';
 import { PNG, sleep, startBridge, until } from './bridge.mjs';
@@ -221,6 +224,74 @@ test('a new conversation, with the button or /new, and other commands stay out o
   await until(() => runs().at(-1).input === 'once more', 'the request');
   assert.notEqual(runs().at(-1).session_id, after);
   await me('idle');
+});
+test('a restart goes on in the conversation that was chosen, also when nothing was asked in it yet', async () => {
+  const other = await fakeHermes('stub-key');
+  const folder = mkdtempSync(join(tmpdir(), 'booth-data-'));
+  const runs = () => other.calls.filter((c) => c.method === 'POST' && c.path === '/v1/runs').map((c) => c.body);
+  let mine;
+  const again = async () => {
+    await mine?.stop();
+    mine = await startBridge({ HERMES_URL: other.url, HERMES_KEY: 'stub-key', BOOTH_DATA: folder });
+    await mine.login();
+    await mine.watch();
+    await until(() => mine.state.links.hermes === 'up', 'Hermes');
+    return (await mine.lines('hermes')).map((l) => l.text);
+  };
+  const ask = async (text) => {
+    const done = mine.state.hermes.finished;
+    await mine.act({ type: 'say', id: 'hermes', text, when: 'next' });
+    await until(() => mine.state.hermes.finished > done, 'the answer');
+    return runs().at(-1).session_id;
+  };
+  try {
+    assert.equal((await again())[1], 'Earlier answer', 'nothing chosen: the last used');
+    await mine.act({ type: 'new', id: 'hermes' });
+    const empty = await again();
+    assert.equal(empty.length, 1);
+    assert.match(empty[0], /^New conversation/);
+    const talk = await ask('first');
+    assert.notEqual(talk, 'booth-old', 'the old conversation is left alone');
+    assert.deepEqual(await again(), ['first', 'All done.']);
+    assert.equal(await ask('second'), talk);
+    assert.equal(statSync(join(folder, 'hermes.json')).mode & 0o777, 0o600);
+    await mine.act({ type: 'continue', id: 'hermes', talk: 'booth-long' });
+    assert.equal((await again())[0], 'What is in the folder?', 'not the last used');
+    assert.equal(await ask('third'), 'booth-long');
+    for (const bad of ['{"talk":"cli-1"}', '{"talk":7}', 'null', 'half a fi']) {
+      writeFileSync(join(folder, 'hermes.json'), bad);
+      assert.equal((await again())[1], 'Earlier answer', bad);
+    }
+  } finally {
+    await mine?.stop();
+    other.close();
+    rmSync(folder, { recursive: true });
+  }
+});
+test('a page that is already open gets the conversation once Hermes is back, or hears that it cannot be shown', async () => {
+  const other = await fakeHermes('stub-key');
+  let back;
+  other.mood.slow = new Promise((ok) => (back = ok));
+  const env = { HERMES_URL: other.url, HERMES_KEY: 'stub-key' };
+  let mine = await startBridge(env);
+  try {
+    await mine.login();
+    await mine.watch();
+    assert.deepEqual(await mine.lines('hermes'), []);
+    back();
+    await until(() => mine.shown, 'the conversation');
+    assert.deepEqual([mine.shown.id, mine.shown.lines.at(-1).text], ['hermes', 'Earlier answer']);
+    await mine.stop();
+    other.mood.broken = true;
+    mine = await startBridge(env);
+    await mine.login();
+    await mine.watch();
+    await until(() => mine.state.links.hermes === 'up', 'Hermes');
+    assert.match((await mine.lines('hermes'))[0].text, /could not be loaded. Hermes still sees it/);
+  } finally {
+    await mine.stop();
+    other.close();
+  }
 });
 test('shows earlier conversations of its own and goes on in one', async () => {
   const get = async (path) => {

@@ -13,8 +13,9 @@ Start a job through Hermes, or straight in OpenCode in a project you pick, to pl
 or review. [The three places](places.md#what-each-place-is-for) explains those, and how to
 pick a model for each.
 
-Start a **New conversation** with Hermes, or send `/new`. Its other slash commands only
-work in its own apps.
+Start a **New conversation** with Hermes, or send `/new`. Hermes then no longer sees what was
+said before, and the old conversation stays under [History](#history). After a restart you
+are back in the conversation you were in. Its other slash commands only work in its own apps.
 
 ## Steering it
 

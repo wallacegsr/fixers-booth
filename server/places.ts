@@ -1,7 +1,8 @@
 // The three places, each for one stage of the work: planning on the street, building in the bar and
 // reviewing in the alley. Each can have a model of its own. Those choices are kept in one file.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { keep } from './files.ts';
 import { PLACES, Refused, type Backend, type Choice, type Place, type PlaceAction, type Store } from './store.ts';
 
 export interface Rule {
@@ -107,10 +108,7 @@ export class Places {
     this.#store.changed();
     if (!this.#file) return;
     try {
-      writeFileSync(this.#file + '.new', JSON.stringify({ version: 1, models: this.#store.state.places }), {
-        mode: 0o600,
-      });
-      renameSync(this.#file + '.new', this.#file);
+      keep(this.#file, { models: this.#store.state.places });
     } catch (e) {
       console.error('The models of the places are not saved:', (e as Error).message);
     }

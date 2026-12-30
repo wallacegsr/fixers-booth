@@ -70,9 +70,9 @@ Please report security problems [privately](../SECURITY.md).
   stand, and the address of your booth: no prompts, titles, commands or projects. The page
   shows only which server they go to. The rest of that address and the token are not shown
   or logged.
-- Only the board and the model of each place are saved, in two files in the `/data` volume
-  that only the app can read. The board is not encrypted, and it holds prompts exactly as
-  you wrote them, so keep passwords out of them.
+- Only the board, the model of each place and the ID of your conversation with Hermes are
+  saved, in three files in the `/data` volume that only the app can read. The board is not
+  encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them.
 - What agents write is neither saved nor logged, and a restart signs everyone out. History
   is read from Hermes when you open it.
 - Nothing an agent writes becomes part of the page's code. Its headings, lists, tables and
