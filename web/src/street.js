@@ -112,7 +112,7 @@ export const street = {
         g.addColorStop(1, '#8a1f5a');
         c.fillStyle = g;
         c.fillRect(0, 0, w, h);
-        ink.frame(c, w, h, '#ff4a7d', 1);
+        ink.frame(c, w, h, '#ff4a7d');
         ink.words(c, 'BAR', w / 2, 5, 1, '#ff8ab0');
         ink.bits(c, ICON.cocktail, 8, 17, 1, CY);
         c.fillStyle = '#ff4a7d';
@@ -610,7 +610,7 @@ export const street = {
           ['#1f6f8f', 5.15, -1, 4.1],
         ].map(([col, z, dir, pace], i) => {
           const cb = new Builder({ cell: 1 });
-          const at = (x, y, dz, w, h, d, o) => cb.box(x * dir, y, dz, w, h, d, { ghost: true, ...o });
+          const at = (x, y, dz, w, h, d, o) => cb.box(x * dir, y, dz, w, h, d, o);
           at(0, 0.24, 0, 2.5, 0.42, 1.0, { tint: col, tex: 'panel' });
           at(-0.15, 0.66, 0, 1.35, 0.36, 0.86, { tint: '#1a2440', tex: 'glass' });
           at(-0.2, 1.02, 0, 1.0, 0.05, 0.8, { tint: col });

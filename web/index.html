@@ -39,7 +39,6 @@
     <section id="board" aria-label="Board" hidden></section>
     <section id="projects" aria-label="Projects" hidden></section>
     <p id="offline" role="alert" hidden>Not connected. Trying again…</p>
-    <p id="flat" hidden>The 3D view needs WebGL 2. Everything else still works.</p>
     <div id="tools">
       <div id="all" role="group" aria-label="All agents">
         <button type="button" id="pause-all" hidden>Pause all</button>
@@ -107,8 +106,11 @@
   <section id="alerts"></section>
   <section>
     <h3>View</h3>
-    <label class="pick"><input type="checkbox" id="effects"><span>Fewer effects<small>Lighter for this device</small></span></label>
-    <label class="pick"><input type="checkbox" id="together"><span>All jobs in every place<small>Otherwise each place shows its own, and the street shows everyone</small></span></label>
+    <p class="hint" id="flat" hidden>No 3D picture: this browser has WebGL 2 switched off, or doesn't have it. Everything else still works.</p>
+    <div>
+      <label class="pick"><input type="checkbox" id="effects"><span>Fewer effects<small>Lighter for this device</small></span></label>
+      <label class="pick"><input type="checkbox" id="together"><span>All jobs in every place<small>Otherwise each place shows its own, and the street shows everyone</small></span></label>
+    </div>
   </section>
   <button type="button" class="act" id="leave">Sign out</button>
 </dialog>

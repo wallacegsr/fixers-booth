@@ -8,6 +8,7 @@
 | No bar for another provider | Bars appear after the first reply in OpenCode. If there is still none, the provider may have changed its format |
 | Hermes refuses the key | It made its own when it first ran, and that one wins. [Remove it](install.md#turn-on-the-hermes-api) |
 | Hermes soon says that a conversation has grown too long | Check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service |
+| No 3D picture, and no **Plan**, **Build** and **Review** at the top | The browser can't use WebGL 2. Turn on hardware acceleration in its settings, or use another one. The board, the projects and the list of agents work without it |
 | **Approve once** stays grey | The page can't show everything that would run, and says why above the button. Deny it, or approve it in OpenCode or Hermes. Or **Hide details** is on |
 | Projects says that a folder belongs to another user | Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R` |
 | A repository can't be cloned or pushed | If it's private, or for a push, [let Git sign in](install.md#let-git-sign-in) |

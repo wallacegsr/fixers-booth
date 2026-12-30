@@ -99,7 +99,7 @@ export function createPlace({ seed, skyPower, design }) {
   const hermes = fixer(d.hermes, world);
   hermes.setState('idle');
   root.add(hermes.root, hermes.bubble);
-  const extra = d.finish?.() ?? {};
+  const extra = d.finish();
 
   // ------------------------------------------------------------ live state
   const cast = new Map();
@@ -122,7 +122,7 @@ export function createPlace({ seed, skyPower, design }) {
     const key = spot.key + '|' + look;
     let a = cast.get(key);
     if (!a) {
-      a = runner(key, spot.x, spot.z, spot.ry, LOOKS[look % LOOKS.length], world, { seat: spot.seat });
+      a = runner(spot.x, spot.seat, spot.z, spot.ry, LOOKS[look % LOOKS.length], world);
       a.root.visible = a.bubble.visible = false;
       root.add(a.root, a.bubble);
       cast.set(key, a);
@@ -133,7 +133,7 @@ export function createPlace({ seed, skyPower, design }) {
   const rest = d.rest.map((spot, i) => ({ seat: 0, ...spot, key: 'rest' + i, desk: -1 }));
 
   /** Gives every job that belongs here a spot, moving people only when they have to. "marks" has the most urgent status of each place, or is null when all jobs are shown everywhere. "projects" has the names of all of them, also those without a job. */
-  function setJobs(next, all = next, marks = null, projects = []) {
+  function setJobs(next, all, marks, projects) {
     shown = [next, all, marks, projects];
     mine = next;
     known = d.overview ? projects : [];
@@ -154,7 +154,6 @@ export function createPlace({ seed, skyPower, design }) {
           taken.add(spot);
         }
         const actor = actorFor(spot, j.look);
-        actor.id = j.id;
         actor.root.visible = actor.bubble.visible = true;
         actor.setState(j.status);
         placed.set(j.id, { spot, actor, job: j });
@@ -164,8 +163,7 @@ export function createPlace({ seed, skyPower, design }) {
     for (const p of placed.values())
       for (let i = 0; i < Math.min(2, p.job.helpers); i++) if (wanted.length < 5) wanted.push(p.spot.drone);
     while (helpers.length < wanted.length) {
-      const h = drone(0, 2.6, 0, world, 1.1);
-      h.setState('working');
+      const h = drone(world);
       root.add(h.root);
       helpers.push(h);
     }
@@ -253,7 +251,6 @@ export function createPlace({ seed, skyPower, design }) {
         needs: YEL,
         paused: '#0c1830',
         error: '#26040c',
-        done: '#04180c',
       }[status];
       c.fillRect(0, 0, w, h);
       if (status === 'working') {
@@ -367,7 +364,7 @@ export function createPlace({ seed, skyPower, design }) {
     hermes.tick(t, dt, calling ? 'needs' : hermes.state);
     hermes.face(quaternion, t);
     for (const p of placed.values()) {
-      p.actor.tick(t, dt, p.job.status, true);
+      p.actor.tick(t, dt, p.job.status);
       p.actor.face(quaternion, t);
     }
     for (const h of helpers) if (h.root.visible) h.tick(t, dt, mood === 'paused' ? 'idle' : 'working');
@@ -419,19 +416,19 @@ export function createPlace({ seed, skyPower, design }) {
 }
 
 /** Codenames with their status colour, for boards. Lists as many as fit and counts the rest. */
-export function names(c, rows, x, y, step, max) {
-  const shown = rows.length > max ? max - 1 : rows.length;
+export function names(c, rows, x, y) {
+  const shown = rows.length > 5 ? 4 : rows.length;
   c.font = '700 9px ui-monospace, Menlo, Consolas, monospace';
   c.textAlign = 'left';
   c.textBaseline = 'top';
   rows.slice(0, shown).forEach((j, i) => {
     c.fillStyle = STATUS_COLOR[j.status];
-    c.fillRect(x, y + i * step, 5, 5);
+    c.fillRect(x, y + i * 9, 5, 5);
     c.fillStyle = '#e4f4ff';
-    c.fillText(j.code, x + 9, y + i * step - 2);
+    c.fillText(j.code, x + 9, y + i * 9 - 2);
   });
   if (rows.length > shown) {
     c.fillStyle = '#ffb45e';
-    c.fillText(`+${rows.length - shown}`, x + 9, y + shown * step - 2);
+    c.fillText(`+${rows.length - shown}`, x + 9, y + shown * 9 - 2);
   }
 }

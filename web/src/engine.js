@@ -46,15 +46,14 @@ void main(){
 const GROUND = /* glsl */ `
 precision highp sampler2DArray;
 uniform sampler2DArray uTex; uniform sampler2D uRefl; uniform vec2 uRes;
-uniform float uWet, uTime, uRain, uMirror, uGloss;
-in vec2 vUv; flat in float vLayer; in vec3 vLit; in vec3 vEmit; in vec3 vW; out vec4 o;
+uniform float uWet, uTime, uRain, uGloss;
+in vec2 vUv; flat in float vLayer; in vec3 vLit; in vec3 vW; out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
 void main(){
-  if (uMirror > .5) discard;
   vec3 t = pow(texture(uTex, vec3(vUv, vLayer)).rgb, vec3(2.2));
-  vec3 c = t * vLit + t * vEmit;
+  vec3 c = t * vLit;
   vec2 q = floor(vW.xz * 8.) / 8.;                      // puddle edges snap to texels
   float m = n(q * .55 + 3.7) * .65 + n(q * 1.7) * .35;
   float pud = step(.56 + (1. - uWet) * .25, m) * step(.3, uWet); // drier ground, smaller puddles
@@ -94,20 +93,7 @@ export function materials() {
       glslVersion: THREE.GLSL3,
       vertexShader: VERT,
       fragmentShader: GROUND,
-      uniforms: pick(
-        'uTex',
-        'uG',
-        'uDesk',
-        'uStat',
-        'uLit',
-        'uMirror',
-        'uRefl',
-        'uRes',
-        'uWet',
-        'uTime',
-        'uRain',
-        'uGloss',
-      ),
+      uniforms: pick('uTex', 'uG', 'uDesk', 'uStat', 'uLit', 'uRefl', 'uRes', 'uWet', 'uTime', 'uRain', 'uGloss'),
     });
   }
   return { base, ground };
@@ -123,7 +109,7 @@ export const signMaterial = (map) =>
 
 // One small canvas shared by a set of flat panels (terminal screens, faces, status icons).
 export class Panel {
-  constructor(w, h, { power = 1.5, additive = false } = {}) {
+  constructor(w, h, { power = 1.5 } = {}) {
     this.cv = document.createElement('canvas');
     this.cv.width = w;
     this.cv.height = h;
@@ -143,9 +129,6 @@ export class Panel {
       fragmentShader:
         'uniform sampler2D uMap; uniform float uK,uMirror; in vec2 vUv; in vec3 vW; out vec4 o; void main(){ if(uMirror>.5&&vW.y>-.01) discard; vec4 c=texture(uMap,vUv); if(c.a<.5) discard; o=vec4(pow(c.rgb,vec3(2.2))*uK,1.); }',
       side: THREE.DoubleSide,
-      transparent: additive,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      depthWrite: !additive,
     });
   }
   draw(fn) {
@@ -192,9 +175,9 @@ export function rain(count, box, seed = 1) {
   return l;
 }
 
-export function steam(points, seed = 3) {
+export function steam(points) {
   // points: [x,y,z,color,rise]
-  const r = rng(seed);
+  const r = rng(3);
   const p = [];
   const a = [];
   const c = [];
@@ -225,7 +208,7 @@ export function steam(points, seed = 3) {
 }
 
 // Hologram made of small cubes. voxels: [x,y,z,size,colour]. swim bends it along x like a fish.
-export function hologram(voxels, { swim = 0, power = 1, group = G.ON } = {}) {
+export function hologram(voxels, { swim = 0, power, group }) {
   const geo = new THREE.InstancedBufferGeometry();
   const b = new THREE.BoxGeometry(1, 1, 1);
   geo.index = b.index;

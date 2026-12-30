@@ -15,7 +15,6 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
   let adding = false;
   const rows = new Map();
   const drafts = new Map();
-  const say = (t) => (hidden ? 'Hidden' : t);
   const address = el('input', {
     type: 'text',
     maxLength: 500,
@@ -218,7 +217,6 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     readable(changed);
     r.files = null;
     r.changes = createChanges(changed, {
-      say,
       patch,
       picked(names, total) {
         r.files = names;
@@ -381,21 +379,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     }
     const known = new Set(state.projects.map((p) => p.name));
     const all = [
-      ...state.git
-        .filter((w) => !known.has(w.repo))
-        .map((w) => ({
-          name: w.repo,
-          gone: true,
-          git: true,
-          branch: '',
-          remote: '',
-          ahead: 0,
-          behind: 0,
-          changed: 0,
-          last: '',
-          at: 0,
-          trouble: '',
-        })),
+      ...state.git.filter((w) => !known.has(w.repo)).map((w) => ({ name: w.repo, gone: true })),
       ...state.projects,
     ];
     const names = new Set(all.map((p) => p.name));

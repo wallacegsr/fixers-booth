@@ -2,7 +2,7 @@
 import { Refused } from './store.ts';
 
 /** The whole answer as text, unless it is so long that it would fill the memory. */
-export async function whole(response: Response, most = 32_000_000): Promise<string> {
+async function whole(response: Response, most = 32_000_000): Promise<string> {
   const parts: Uint8Array[] = [];
   let size = 0;
   for await (const c of response.body ?? []) {
@@ -11,6 +11,13 @@ export async function whole(response: Response, most = 32_000_000): Promise<stri
     parts.push(c);
   }
   return Buffer.concat(parts).toString('utf8');
+}
+/** What a server answered. An error has the status with it, for those who can do something about it. */
+export async function answer<T>(response: Response, who: string, to: string): Promise<T> {
+  const text = await whole(response);
+  if (!response.ok)
+    throw Object.assign(new Error(`${who} answered ${response.status} to ${to}`), { status: response.status });
+  return (text ? JSON.parse(text) : null) as T;
 }
 /** Reads a server-sent event stream. Ends when the connection does. */
 export async function* sse(response: Response): AsyncGenerator<{ event: string; data: string }> {

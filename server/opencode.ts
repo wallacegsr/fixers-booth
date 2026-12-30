@@ -3,7 +3,7 @@
 import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
 import { MOST_OUT } from './git.ts';
-import { sse, whole } from './sse.ts';
+import { answer, sse } from './sse.ts';
 import { readOnly, type Rule } from './places.ts';
 import {
   LONG,
@@ -288,15 +288,7 @@ export class OpenCode implements Backend {
       redirect: 'error',
       signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(timeout)]),
     });
-    const text = await whole(response);
-    if (!response.ok) {
-      const e = new Error(`OpenCode answered ${response.status} to ${method} ${path.split('?')[0]}`) as Error & {
-        status?: number;
-      };
-      e.status = response.status;
-      throw e;
-    }
-    return (text ? JSON.parse(text) : null) as T;
+    return answer<T>(response, 'OpenCode', `${method} ${path.split('?')[0]}`);
   }
   /** Logs a change in the connection once, not on every try. */
   #say(text: string): void {
@@ -401,7 +393,7 @@ export class OpenCode implements Backend {
       }),
     );
     await this.#checkHold();
-    await this.#repos();
+    await this.repos();
     void this.#plans();
     void this.#recall();
     this.#store.state.links.opencode = 'up';
@@ -631,7 +623,8 @@ export class OpenCode implements Backend {
       void this.#api('DELETE', `${path}?${at}`).catch(() => {});
     }
   }
-  async #repos(): Promise<void> {
+  /** Looks which projects there are now. */
+  async repos(): Promise<void> {
     try {
       const { data } = await this.#api<{ data: { path: string; type: string }[] }>(
         'GET',
@@ -646,10 +639,6 @@ export class OpenCode implements Backend {
     } catch {
       this.#store.state.repos = [];
     }
-  }
-  /** Looks which projects there are now. */
-  names(): Promise<void> {
-    return this.#repos();
   }
   /** Catches a missed event: compares who we think is busy with who really is. */
   async #verify(): Promise<void> {
@@ -673,7 +662,7 @@ export class OpenCode implements Backend {
         });
       } else {
         await this.#checkHold(3);
-        await this.#repos();
+        await this.repos();
         void this.#plans();
         this.#tidy();
         this.#publish();
@@ -1214,7 +1203,6 @@ export class OpenCode implements Backend {
         helpers: busy.filter((x) => x !== s).length,
         waiting: waits(s.waiting),
         ask,
-        seen,
         end: busy.length ? '' : s.outcome,
         edited: s.edited,
         place: s.place || (s.agent === 'plan' ? 'street' : 'room'),

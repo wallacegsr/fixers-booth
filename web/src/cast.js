@@ -42,8 +42,7 @@ function assemble(defs, root, world) {
 }
 
 class Actor {
-  constructor(id, x, y, z, ry, iconY) {
-    this.id = id;
+  constructor(x, y, z, ry, iconY) {
     this.root = new THREE.Group();
     this.root.position.set(x, y, z);
     this.root.rotation.y = ry;
@@ -86,8 +85,9 @@ class Actor {
 }
 
 // Seated netrunner. look: jacket, trim, skin, hair colours and a head style.
-export function runner(id, x, z, ry, look, world, { seat = 0, reach = 1.05 } = {}) {
-  const a = new Actor(id, x, seat, z, ry, 2.12);
+export function runner(x, y, z, ry, look, world) {
+  const a = new Actor(x, y, z, ry, 2.12);
+  const reach = 1.05;
   const { jacket, trim, skin, hair, style, pants = '#2a2540' } = look;
   const legs = part((b) => {
     for (const s of [-1, 1]) {
@@ -154,7 +154,7 @@ export function runner(id, x, z, ry, look, world, { seat = 0, reach = 1.05 } = {
   );
   p.armL.rotation.x = p.armR.rotation.x = -reach;
   const pose = { lean: 0, head: 0, L: -reach, R: -reach, Lz: 0, Rz: 0, y: 0 };
-  a.tick = (t, dt, s, me) => {
+  a.tick = (t, dt, s) => {
     const u = t + a.seed;
     const want = { lean: 0.04, head: 0.16, L: -reach, R: -reach, Lz: 0.12, Rz: -0.12, y: 0 };
     if (s === 'idle')
@@ -168,16 +168,18 @@ export function runner(id, x, z, ry, look, world, { seat = 0, reach = 1.05 } = {
         L: -reach + Math.sin(u * 15) * 0.09,
         R: -reach + Math.sin(u * 13 + 2) * 0.09,
       });
-    else if (s === 'needs') {
-      if (me) Object.assign(want, { lean: -0.05, head: -0.12, R: -2.85, Rz: -0.18 + Math.sin(u * 6) * 0.25 });
-      else Object.assign(want, { L: -reach + Math.sin(u * 14) * 0.08, R: -reach + Math.sin(u * 12) * 0.08 });
-    } else if (s === 'error')
-      Object.assign(
-        want,
-        me
-          ? { lean: 0.2, head: 0.42, L: -2.35, R: -2.35, Lz: -0.35, Rz: 0.35, y: Math.sin(u * 2) * 0.12 }
-          : { head: 0.05 },
-      );
+    else if (s === 'needs')
+      Object.assign(want, { lean: -0.05, head: -0.12, R: -2.85, Rz: -0.18 + Math.sin(u * 6) * 0.25 });
+    else if (s === 'error')
+      Object.assign(want, {
+        lean: 0.2,
+        head: 0.42,
+        L: -2.35,
+        R: -2.35,
+        Lz: -0.35,
+        Rz: 0.35,
+        y: Math.sin(u * 2) * 0.12,
+      });
     const k = 1 - Math.exp(-dt * 12);
     for (const q in want) pose[q] += (want[q] - pose[q]) * k;
     p.torso.rotation.x = pose.lean;
@@ -290,7 +292,7 @@ const JOBS = {
 
 /** Hermes, who runs all three places. The screen face shows how it stands. */
 export function fixer({ x, z, ry, y = 0, job }, world) {
-  const a = new Actor('fixer', x, y, z, ry, 2.52);
+  const a = new Actor(x, y, z, ry, 2.52);
   const { coat, wear, hat, right, left, stream } = JOBS[job];
   const gold = '#ffcf3a';
   const steel = '#aeb9d0';
@@ -360,11 +362,8 @@ export function fixer({ x, z, ry, y = 0, job }, world) {
       c.fillStyle = col;
       const eye = (x2) => {
         if (s === 'error') ink.bits(c, ['#..#', '.##.', '.##.', '#..#'], x2, 4, 1, col);
-        else if (s === 'idle' || s === 'done' || shut) c.fillRect(x2, 7, 4, 1);
-        else if (s === 'paused') {
-          c.fillRect(x2, 4, 1, 5);
-          c.fillRect(x2 + 3, 4, 1, 5);
-        } else if (s === 'needs') {
+        else if (s === 'idle' || shut) c.fillRect(x2, 7, 4, 1);
+        else if (s === 'needs') {
           c.fillRect(x2, 3, 4, 6);
           c.fillStyle = '#05060c';
           c.fillRect(x2 + 1, 5, 2, 2);
@@ -476,11 +475,10 @@ export function fixer({ x, z, ry, y = 0, job }, world) {
   return a;
 }
 
-// Subagent helper that orbits a runner.
-export function drone(cx, cy, cz, world, orbit = 1.1) {
-  const a = new Actor('drone', cx, cy, cz, 0, 0.62);
-  a.hit.makeEmpty();
-  a.bubble.visible = false;
+// Subagent helper that orbits a runner. Whoever places it says around where, in "home".
+export function drone(world) {
+  const root = new THREE.Group();
+  root.position.set(0, 2.6, 0); // its light is worked out here
   const body = part((b) => {
     b.box(0, -0.15, 0, 0.36, 0.3, 0.36, { tint: '#d8deee', tex: 'panel', bottom: true });
     b.box(0, -0.07, 0.185, 0.2, 0.14, 0.02, { tint: '#22f0e0', emit: 2.2 });
@@ -490,18 +488,17 @@ export function drone(cx, cy, cz, world, orbit = 1.1) {
     }
     b.box(0, -0.38, 0.02, 0.26, 0.2, 0.05, { tint: '#ffcf3a', emit: 0.5, lit: true, bottom: true });
   });
-  const p = assemble([['body', [0, 0, 0], body]], a.root, world);
-  a.home = [cx, cy, cz];
-  const pos = {};
+  const p = assemble([['body', [0, 0, 0], body]], root, world);
+  const a = { root };
+  let turn = 0.6;
   a.tick = (t, dt, s) => {
-    const sp = s === 'working' ? 0.8 : 0.25;
-    pos.a = (pos.a ?? 0.6) + dt * sp;
-    a.root.position.set(
-      a.home[0] + Math.cos(pos.a) * orbit,
+    turn += dt * (s === 'working' ? 0.8 : 0.25);
+    root.position.set(
+      a.home[0] + Math.cos(turn) * 1.1,
       a.home[1] + Math.sin(t * 2.1) * 0.12,
-      a.home[2] + Math.sin(pos.a) * orbit * 0.8,
+      a.home[2] + Math.sin(turn) * 0.88,
     );
-    a.root.rotation.y = -pos.a + Math.PI;
+    root.rotation.y = -turn + Math.PI;
     p.body.rotation.z = Math.sin(t * 2.6) * 0.1;
   };
   return a;

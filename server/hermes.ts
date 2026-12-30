@@ -2,7 +2,7 @@
 // of its own; chats from other apps belong to those apps and are not shown here.
 import { randomUUID } from 'node:crypto';
 import type { Config } from './config.ts';
-import { sse, whole } from './sse.ts';
+import { answer, sse } from './sse.ts';
 import {
   LONG,
   MOST_ASKED,
@@ -219,15 +219,7 @@ export class HermesLink implements Backend {
   }
   async #api<T = any>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
     const r = await this.#fetch(method, path, body, headers);
-    const text = await whole(r);
-    if (!r.ok) {
-      const e = new Error(`Hermes answered ${r.status} to ${method} ${path.split('?')[0]}`) as Error & {
-        status?: number;
-      };
-      e.status = r.status;
-      throw e;
-    }
-    return (text ? JSON.parse(text) : null) as T;
+    return answer<T>(r, 'Hermes', `${method} ${path.split('?')[0]}`);
   }
 
   /** Logs a change in the connection once, not on every try. */

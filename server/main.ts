@@ -35,7 +35,7 @@ const git: GitDesk =
     ? new Git(
         store,
         (script, args, seconds) => real.shell(script, args, seconds),
-        () => real.names(),
+        () => real.repos(),
       )
     : { refresh: none, act: none, look: none, patch: none });
 const places = new Places(store, opencode, config.data);

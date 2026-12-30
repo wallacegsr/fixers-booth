@@ -357,12 +357,10 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
   setInterval(render, 30_000);
 
   return {
-    update(data, next) {
-      if (data) {
-        cards = data.cards;
-        off.hidden = data.saved;
-      }
+    update(next) {
       state = next;
+      cards = state.cards;
+      off.hidden = state.saved;
       render();
     },
     open(on) {

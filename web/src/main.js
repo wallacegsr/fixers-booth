@@ -108,7 +108,7 @@ function show() {
   marks();
   Object.assign(state, data);
   panel.update(state);
-  board.update(null, state);
+  board.update(state);
   projects.update(state);
   usage.update(state);
   history.update(state);
@@ -250,14 +250,15 @@ function open(me) {
         onPick: (id) => panel.choose(id),
         onVisit: (id) => meet(id, false),
         onGo: (name) => travel(name),
-        onLite: (on) => {
-          $('effects').checked = on;
+        onLite: () => {
+          $('effects').checked = true;
         },
       });
       stage.setLite(saved('lite'), saved('lite'));
     } catch (e) {
       console.error(e);
-      $('effects').disabled = true;
+      $('flat').hidden = false;
+      $('flat').nextElementSibling.hidden = true;
       for (const b of places) b.hidden = !FLAT.has(b.dataset.place);
     }
     travel(load('place') ?? 'street');
@@ -276,7 +277,6 @@ function open(me) {
     // Coming to the page counts as being here. A page that connects again by itself does not.
     if (!greeted) here();
     greeted = true;
-    board.update(data, state);
     alerts.watch(state);
   });
   stream.addEventListener('line', (e) => {
@@ -291,7 +291,7 @@ function open(me) {
     data = JSON.parse(e.data);
     if (!state) return;
     Object.assign(state, data);
-    board.update(data, state);
+    board.update(state);
     panel.update(state);
   });
   stream.addEventListener('error', async () => {
@@ -394,9 +394,8 @@ function mark(name) {
 /** Goes to a place, to the board or to the projects. The scene stops drawing while one of those two is open. */
 function travel(to, who) {
   const flat = FLAT.has(to) || !stage;
-  const name = FLAT.has(to) ? to : stage ? (stage.go(to, who) ?? 'street') : 'board';
+  const name = FLAT.has(to) ? to : stage ? stage.go(to, who) : 'board';
   for (const id of ['view', 'labels']) $(id).hidden = flat;
-  $('flat').hidden = flat || !!stage;
   $('app').dataset.view = flat ? 'flat' : 'scene';
   board.open(name === 'board');
   projects.open(name === 'projects');

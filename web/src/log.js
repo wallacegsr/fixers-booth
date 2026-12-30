@@ -53,7 +53,7 @@ export function join(read, late) {
   ];
 }
 
-export function createLog(log, bar, { say, start, onBoard, onType, output }) {
+export function createLog(log, bar, { say, start, onBoard, onFold, onType, output }) {
   let all = [];
   let empty = '';
   let hidden = false;
@@ -183,7 +183,7 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
       for (const d of log.querySelectorAll('details'))
         if (fold === 'all' || !d.matches('.out')) d.open = fold === 'none';
       name();
-      api.onFold(fold);
+      onFold?.(fold);
       down();
     },
   });
@@ -196,7 +196,7 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
 
   readable(log);
   // Like a terminal: typing or pasting here goes to the prompt, if there is one.
-  if (onType)
+  if (onType) {
     log.addEventListener('keydown', (e) => {
       if (e.target !== log || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       if (e.key.length === 1 && e.key !== ' ') onType('');
@@ -205,11 +205,9 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
         onType('');
       }
     });
-  if (onType)
     log.addEventListener('click', (e) => {
       if (!byTouch() && !selecting() && !e.target.closest('button,summary')) onType('');
     });
-  if (onType)
     document.addEventListener('paste', (e) => {
       if (document.querySelector('dialog[open]')) return;
       if (!log.contains(document.activeElement) && document.activeElement !== document.body) return;
@@ -219,9 +217,9 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
         onType(text);
       }
     });
+  }
 
-  const api = {
-    onFold: () => {},
+  return {
     show(list, whenEmpty) {
       all = [...list];
       empty = whenEmpty;
@@ -248,5 +246,4 @@ export function createLog(log, bar, { say, start, onBoard, onType, output }) {
     },
     asked: () => all.filter((l) => l.kind === 'you').map((l) => l.text),
   };
-  return api;
 }

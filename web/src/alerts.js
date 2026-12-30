@@ -140,8 +140,8 @@ export function createAlerts(box, { on, onSave, onOpen, test }) {
 
   return {
     show() {
+      say('');
       look();
-      say(far?.trouble ?? '', !!far?.trouble);
     },
     hide(on) {
       hidden = on;

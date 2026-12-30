@@ -69,29 +69,6 @@ const ASK: Ask = {
   locked: '',
   until: 0,
 };
-const QUESTION: Ask = {
-  id: 'demo-question',
-  kind: 'question',
-  title: 'How should old orders be handled?',
-  detail: [],
-  changes: [],
-  fields: [
-    {
-      key: 'plan',
-      label: 'Old orders',
-      hint: 'How should old orders be handled?',
-      type: 'one',
-      required: true,
-      free: true,
-      options: [
-        { value: 'keep', label: 'Leave them as they are', hint: 'Only new orders use the new rounding' },
-        { value: 'fix', label: 'Recalculate them', hint: 'Slower, and totals on old receipts can change' },
-      ],
-    },
-  ],
-  locked: '',
-  until: 0,
-};
 const START: [string, string, string, string, Status, Place][] = [
   ['KITE', 'Fix the cart total rounding', 'demo-shop', 'fix-cart-total', 'needs', 'room'],
   ['MOTH', 'Add a rate limit to the API', 'demo-api', 'rate-limit', 'working', 'room'],
@@ -235,7 +212,7 @@ const TALKS: [string, number, number, [Line['kind'], string][]][] = [
 export class Demo implements Backend {
   #store: Store;
   #timer: NodeJS.Timeout | null = null;
-  #n = 0;
+  #n = 1;
   #run = '';
   #talk = 0;
   #left = new Map<number, Line[]>();
@@ -456,7 +433,6 @@ export class Demo implements Backend {
       helpers: i === 1 ? 1 : 0,
       waiting: i === 1 ? [{ id: 'demo-wait', text: 'Leave the health check out of the limit.' }] : [],
       ask: null,
-      seen: false,
       end: '',
       edited: 0,
       place,
@@ -471,7 +447,7 @@ export class Demo implements Backend {
     j.status = status;
     j.updated = Date.now();
     j.end = { done: 'succeeded', error: 'failed', idle: 'interrupted' }[status as string] ?? '';
-    j.ask = status === 'needs' ? (this.#n++ % 2 ? QUESTION : ASK) : null;
+    j.ask = status === 'needs' ? ASK : null;
     if (status !== 'working') j.helpers = 0;
     j.now = {
       needs: `${j.ask?.title}${j.ask?.detail[0] ? `: ${j.ask.detail[0]}` : ''}`,
@@ -582,7 +558,6 @@ export class Demo implements Backend {
       this.#store.changed();
       return back?.text;
     } else if (a.type === 'seen') {
-      j.seen = true;
       if (j.status === 'done' || j.status === 'error') j.status = 'idle';
     } else {
       this.#store.line(

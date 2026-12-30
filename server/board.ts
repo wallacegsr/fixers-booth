@@ -31,7 +31,6 @@ interface Card {
   by: Agent | '';
   ref: string;
   status: CardStatus;
-  made: number;
   moved: number;
   note: string;
   /** When it starts by itself: also the time of day, which stays the same, and the card of the last time. */
@@ -141,7 +140,6 @@ export class Board {
             by: c.by === 'hermes' || c.by === 'opencode' ? c.by : '',
             ref: s(c.ref),
             status: s(c.status) as CardStatus,
-            made: Number(c.made) || 0,
             moved: Number(c.moved) || 0,
             note: s(c.note),
             timing: c.lane === 'todo' ? saved(c.timing) : null,
@@ -294,7 +292,6 @@ export class Board {
           by: 'opencode',
           ref: j.id,
           status,
-          made: j.started,
           moved: j.updated,
           note: '',
           timing: null,
@@ -351,7 +348,6 @@ export class Board {
       by: '',
       ref: '',
       status: '',
-      made: Date.now(),
       moved: Date.now(),
       note: '',
       timing: null,

@@ -203,7 +203,7 @@ export async function fakeHermes(key) {
             kind: 'clarify',
             prompt_id: 'clar_1',
             question: 'Which colour?',
-            choices: /several/.test(run.input) ? ['Red', 'Blue'] : /open/.test(run.input) ? [] : ['Red', 'Blue'],
+            choices: /open/.test(run.input) ? [] : ['Red', 'Blue'],
             multi_select: /several/.test(run.input),
             created_at: Date.now() / 1000,
             deadline_at: Date.now() / 1000 + 90,

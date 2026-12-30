@@ -5,7 +5,7 @@ export function el(tag, props = {}, ...children) {
     if (v === undefined || v === null || v === false) continue;
     if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
     else if (k === 'class') node.className = v;
-    else if (k in node && !k.includes('-') && k !== 'list') node[k] = v;
+    else if (k in node) node[k] = v;
     else node.setAttribute(k, v);
   }
   node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));

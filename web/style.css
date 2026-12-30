@@ -131,7 +131,6 @@ button:disabled {
   inset: 0;
   width: 100%;
   height: 100%;
-  display: block;
   touch-action: none;
   cursor: grab;
 }
@@ -257,9 +256,6 @@ button:disabled {
 .link span {
   color: var(--dim);
 }
-#gauge {
-  color: var(--dim);
-}
 #gauge b {
   color: var(--text);
   font: 600 14px var(--mono);
@@ -279,6 +275,9 @@ button:disabled {
 }
 #places button {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   min-height: 36px;
   padding: 0 12px;
 }
@@ -287,11 +286,6 @@ button:disabled {
 }
 #places button[aria-pressed='true'] {
   background: #46348a;
-}
-#places button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
 }
 #places img {
   flex: none;
@@ -364,8 +358,7 @@ button:disabled {
 #alert button:hover {
   background: #fff;
 }
-#offline,
-#flat {
+#offline {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -581,7 +574,6 @@ dd {
 .row {
   display: flex;
   gap: 8px;
-  align-items: stretch;
 }
 .row:empty {
   display: none;
@@ -719,7 +711,9 @@ select {
 textarea {
   resize: vertical;
   display: block;
+  max-height: 38vh;
   line-height: 1.4;
+  field-sizing: content;
 }
 #talk {
   display: grid;
@@ -879,8 +873,6 @@ textarea {
 #time-row input {
   flex: 1 1 190px;
   min-width: 0;
-  font-family: inherit;
-  color-scheme: dark;
 }
 #note {
   padding: 10px 14px;
@@ -933,10 +925,6 @@ textarea {
   }
   #detail {
     padding: 12px;
-  }
-  :is(#log, .log) {
-    flex: none;
-    max-height: 260px;
   }
   #talk {
     position: static;
@@ -1235,10 +1223,6 @@ textarea {
   text-align: center;
 }
 
-textarea {
-  field-sizing: content;
-  max-height: 38vh;
-}
 #say {
   min-height: 62px;
   font: 14px/1.5 var(--mono);
@@ -1327,9 +1311,11 @@ textarea {
 }
 .lane {
   --l: var(--idle);
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
   background: rgba(20, 13, 42, 0.92);
   border-top: 3px solid var(--l);
 }
@@ -1368,10 +1354,6 @@ textarea {
   margin-left: auto;
   font: 600 14px var(--mono);
   color: var(--dim);
-}
-.lane {
-  position: relative;
-  overflow: hidden;
 }
 .lane::after {
   content: attr(data-jp);
@@ -1564,15 +1546,9 @@ textarea {
 }
 
 /* ---- what a step printed, and the files a job changed */
-:is(#log, .log) .out > summary {
-  align-items: baseline;
-}
 :is(#log, .log) .out > summary span {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.steps[open] .out > summary span {
-  visibility: visible;
 }
 :is(#log, .log) .out .block {
   margin: 2px 0 8px;
@@ -1764,10 +1740,8 @@ pre.review > .on {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0;
   padding: 6px 12px;
   font: 500 15px/1.3 var(--sans);
-  color: var(--dim);
   border-top: 1px solid var(--line);
   cursor: pointer;
 }
@@ -1844,7 +1818,6 @@ pre.review > .on {
 #usage em {
   min-width: 30px;
   font: 600 12px var(--mono);
-  font-style: normal;
 }
 #usage:hover .plan {
   background: rgba(51, 38, 95, 0.9);
@@ -1990,7 +1963,6 @@ pre.review > .on {
 }
 .spent tfoot :is(th, td) {
   border-bottom: 0;
-  color: var(--text);
 }
 .spent .hint {
   margin-top: 10px;
@@ -2036,7 +2008,6 @@ pre.review > .on {
 }
 #projects input:not([type='checkbox']),
 #projects select {
-  min-height: 42px;
   font: 14px var(--mono);
 }
 #projects-list {
@@ -2142,7 +2113,6 @@ pre.review > .on {
   min-width: 0;
 }
 .inside .row {
-  display: flex;
   flex-wrap: wrap;
 }
 .inside .act {
@@ -2160,7 +2130,6 @@ pre.review > .on {
   flex: 2 1 240px;
   align-items: center;
   gap: 10px;
-  margin: 0;
 }
 .branches label select {
   flex: 1;
@@ -2178,8 +2147,6 @@ pre.review > .on {
 }
 .commit textarea {
   flex: 1;
-  min-height: 42px;
-  padding: 9px 11px;
   font: 14px/1.5 var(--mono);
 }
 @media (max-width: 860px) {
@@ -2354,7 +2321,6 @@ pre.review > .on {
 dd button {
   max-width: 100%;
   padding: 0;
-  font: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
   text-decoration: underline;

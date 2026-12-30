@@ -93,15 +93,15 @@ export const P = {
       { group: G.SIGN2, power: 1.15 },
     );
   },
-  stool(b, x, z, h = 0.6, col = '#b3122f') {
+  stool(b, x, z, h, col) {
     b.cyl(x, h - 0.1, z, 0.27, 0.12, 8, { tint: col });
     b.box(x, 0, z, 0.09, h - 0.1, 0.09, { tint: '#8d93ad' });
     b.box(x, 0, z, 0.44, 0.05, 0.44, { tint: '#4b4a66' });
   },
-  crate(b, x, z, s, col = '#c77b3a', y = 0, a = 0) {
+  crate(b, x, z, s, col, y = 0, a = 0) {
     b.box(x, y, z, s, s * 0.8, s, { tint: col, tex: 'plank', rot: [0, a, 0] });
   },
-  bag(b, x, z, s = 0.6) {
+  bag(b, x, z, s) {
     b.box(x, 0, z, s, s * 0.7, s * 0.9, { tint: '#2c2a44', rot: [0, 0.5, 0] });
     b.box(x, s * 0.65, z, s * 0.4, s * 0.25, s * 0.35, { tint: '#2c2a44', rot: [0, 0.2, 0] });
   },
@@ -210,7 +210,7 @@ export const P = {
     }
   },
   /** A cocktail glass with something glowing in it. */
-  cocktail(b, x, y, z, tint, k = 1) {
+  cocktail(b, x, y, z, tint, k) {
     const steel = { tint: '#c9d4ea' };
     b.box(x, y, z, 0.16 * k, 0.02 * k, 0.16 * k, steel);
     b.box(x, y + 0.02 * k, z, 0.035 * k, 0.14 * k, 0.035 * k, steel);
@@ -224,7 +224,7 @@ export const P = {
     b.box(x + 0.1 * k, y + 0.3 * k, z, 0.07 * k, 0.09 * k, 0.03 * k, { tint: YEL, emit: 0.5, lit: true });
   },
   /** A teacup of any size. o: tint and light of the cup; the handle points along +x before it is turned by ry. */
-  cup(b, x, y, z, r, o, ry = 0, tea = '#c8742a') {
+  cup(b, x, y, z, r, o, ry) {
     b.cyl(x, y, z, r * 0.5, r * 0.12, 8, o);
     [
       [0.62, 0.12, 0.2],
@@ -232,7 +232,7 @@ export const P = {
       [0.93, 0.58, 0.3],
       [1, 0.88, 0.3],
     ].forEach(([k, up, h]) => b.cyl(x, y + r * up, z, r * k, r * h, 8, o));
-    b.cyl(x, y + r * 1.18, z, r * 0.88, r * 0.02, 8, { tint: tea, emit: 0.6, lit: true, group: G.WARM });
+    b.cyl(x, y + r * 1.18, z, r * 0.88, r * 0.02, 8, { tint: '#c8742a', emit: 0.6, lit: true, group: G.WARM });
     const c = Math.cos(ry);
     const s = Math.sin(ry);
     const part = (u, up, w, h) =>
@@ -271,7 +271,7 @@ export const P = {
     b.cyl(x, y - 0.55 * k, z, 0.17 * k, 0.38 * k, 8, { tint, emit: 1.1, lit: true, cell: 9, group: G.LANTERN });
   },
   /** A screen in a frame, facing +z before it is turned by ry. */
-  terminal({ b, screen }, desk, x, y, z, ry, w = 0.95, h = 0.62, tilt = -0.08) {
+  terminal({ b, screen }, desk, x, y, z, ry, w, h, tilt = -0.08) {
     b.box(x - Math.sin(ry) * 0.1, y, z - Math.cos(ry) * 0.1, w + 0.12, h + 0.12, 0.14, {
       tint: '#3a3558',
       tex: 'panel',

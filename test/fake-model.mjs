@@ -11,7 +11,7 @@
 //   tool <name> <json> call any tool
 import { createServer } from 'node:http';
 
-export function fakeModel({ onRequest, headers = {}, same } = {}) {
+export function fakeModel({ headers, same }) {
   const calls = [];
   const server = createServer(async (req, res) => {
     let raw = '';
@@ -23,7 +23,6 @@ export function fakeModel({ onRequest, headers = {}, same } = {}) {
     const body = JSON.parse(raw);
     const text = (m) =>
       typeof m.content === 'string' ? m.content : (m.content ?? []).map((p) => p.text ?? '').join('\n');
-    const users = body.messages.filter((m) => m.role === 'user').map(text);
     const isTitle = !body.tools?.length;
     const at = body.messages.findLastIndex(
       (m) => m.role === 'user' && /^\s*(say|run|swap|loop|delegate|slow|fail|ask|tool)\b/m.test(text(m)),
@@ -33,16 +32,10 @@ export function fakeModel({ onRequest, headers = {}, same } = {}) {
       ask.match(/^\s*(say|run|swap|loop|delegate|slow|fail|ask|tool)\b[ :]*(.*)$/m) ?? [];
     const done = body.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
     calls.push({
-      at: Date.now(),
-      title: isTitle,
-      verb,
       rest,
-      done,
-      users,
       model: body.model,
       tools: (body.tools ?? []).map((t) => t.function.name),
     });
-    onRequest?.(body);
     if (verb === 'fail' && !isTitle) {
       res
         .writeHead(400, { 'content-type': 'application/json' })
@@ -128,7 +121,6 @@ export function fakeModel({ onRequest, headers = {}, same } = {}) {
     end('stop');
   });
   return {
-    server,
     calls,
     listen: () => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port))),
     close: () => {

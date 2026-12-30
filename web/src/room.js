@@ -412,7 +412,7 @@ export const room = {
           ink.text(c, '注文', w / 2, 10, 13, '#ffb45e', 800);
           c.fillStyle = '#1f5a5c';
           c.fillRect(4, 18, w - 8, 1);
-          names(c, rows, 5, 22, 9, 5);
+          names(c, rows, 5, 22);
         },
       },
       /** The table shows one tower per project, taller with more jobs. */

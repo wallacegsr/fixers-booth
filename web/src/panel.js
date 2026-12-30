@@ -53,7 +53,6 @@ export function createPanel(
   const keys = {};
   const $ = (id) => root.querySelector('#' + id);
   const say = (text) => (hidden ? 'Hidden' : text);
-  const list = $('list');
   const detail = $('detail');
   const fresh = $('fresh');
   const input = $('say');
@@ -87,7 +86,6 @@ export function createPanel(
           helpers: 0,
           cached: 0,
           started: 0,
-          seen: false,
           ...state.hermes,
         }
       : state.jobs.find((j) => j.id === chosen);
@@ -96,6 +94,7 @@ export function createPanel(
   const log = createLog($('log'), $('logbar'), {
     say,
     start: fold,
+    onFold,
     output: (ref) => output(chosen, ref),
     onBoard: (text) =>
       run({ type: 'card-add', text, repo: '', to: 'todo' }, () => tell('Added to the board, under To do.'), true),
@@ -105,12 +104,10 @@ export function createPanel(
         input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end');
     },
   });
-  log.onFold = onFold;
   readable($('changes'));
   const review = createReview({ onChange: () => changes.said() });
   const how = () => ($('when').hidden ? 'now' : $('talk').querySelector('[name=when]:checked').value);
   const changes = createChanges($('changes'), {
-    say,
     list: listOf,
     patch,
     review,

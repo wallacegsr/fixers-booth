@@ -8,7 +8,7 @@ const WORD = { added: 'new', deleted: 'deleted' };
  * "review" adds comments on lines, with "send" to pass them on. "picked" adds a box to each file, and is told which are ticked, or
  * null for all of them.
  */
-export function createChanges(root, { list, patch, say, review, send, picked }) {
+export function createChanges(root, { list, patch, review, send, picked }) {
   let id = '';
   let stamp = '';
   let got = null;
@@ -102,7 +102,7 @@ export function createChanges(root, { list, patch, say, review, send, picked }) 
     total.textContent = `${got.total} file${got.total === 1 ? '' : 's'}  ${sums(got)}`;
     if (hidden) {
       nodes.clear();
-      files.replaceChildren(el('p', {}, say('')));
+      files.replaceChildren(el('p', {}, 'Hidden'));
       if (all) all.hidden = true;
       return;
     }

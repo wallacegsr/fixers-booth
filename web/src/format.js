@@ -129,10 +129,8 @@ export function blocks(text, depth = 0) {
         const more = lines[next]?.match(ITEM);
         if (more && Math.abs(more[1].length - from) <= 1 && /\d/.test(more[2]) === numbered) i = next;
       }
-      if (items.length) {
-        out.push({ is: 'list', numbered, items });
-        continue;
-      }
+      out.push({ is: 'list', numbered, items });
+      continue;
     }
     // Everything else is text, or a drawing when all of it is set in.
     const part = [l];

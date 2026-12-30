@@ -48,7 +48,6 @@ export interface Job {
   helpers: number;
   waiting: Wait[];
   ask: Ask | null;
-  seen: boolean;
   /** How it last ended: succeeded, failed, interrupted, or empty while it runs. */
   end: string;
   /** When it last changed files, as far as this app has seen. */
@@ -64,7 +63,7 @@ export interface Choice {
   variant: string;
   name: string;
 }
-export interface Model {
+interface Model {
   provider: string;
   maker: string;
   id: string;

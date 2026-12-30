@@ -206,7 +206,6 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
         : Math.sin(t * 1.3) * Math.sin(t * 7.1) > 0.93
           ? 0.7
           : 1;
-    g[G.ON] = 1;
     g[G.SIGN] = to('sign', S.sign);
     g[G.SIGN2] = to('sign2', S.sign2) * flicker;
     g[G.WARM] = to('warm', S.warm);
@@ -356,7 +355,7 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
       perf.since = now;
       if (perf.slow >= 4 && !lite && !perf.chosen) {
         api.setLite(true);
-        onLite(true);
+        onLite();
       }
     }
   }

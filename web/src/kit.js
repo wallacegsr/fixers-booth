@@ -43,7 +43,7 @@ export const COLOURS = DESKS + 3;
 // ---------------------------------------------------------------- textures
 const S = 32; // 32 px tiles covering 2 world units
 const painters = {
-  plain(p, r) {
+  plain(p) {
     p.noise(212, 12);
     p.specks(14, 180);
   },
@@ -127,12 +127,14 @@ const painters = {
     p.noise(180, 10);
     for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) p.rect(x * 8 + 1, y * 4 + 1, 6, 2, 45);
   },
-  stripe(p) {
-    for (let x = 0; x < 4; x++) p.rect(x * 8, 0, 8, 32, x % 2 ? 235 : 78);
-    p.specks(18, 150);
-  },
   hazard(p) {
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) p.rect(x, y, 1, 1, ((x + y) >> 3) % 2 ? 235 : 40);
+  },
+  glass(p) {
+    p.noise(205, 4);
+    p.rect(0, 0, 32, 1, 90);
+    p.rect(0, 0, 1, 32, 90);
+    for (let i = 0; i < 10; i++) p.rect(4 + i, 24 - i, 1, 3, 240);
   },
   tech(p, r) {
     p.noise(120, 8);
@@ -145,15 +147,6 @@ const painters = {
     }
     p.rect(0, 0, 32, 1, 70);
     p.rect(0, 0, 1, 32, 70);
-  },
-  glass(p, r) {
-    p.noise(205, 4);
-    p.rect(0, 0, 32, 1, 90);
-    p.rect(0, 0, 1, 32, 90);
-    for (let i = 0; i < 10; i++) p.rect(4 + i, 24 - i, 1, 3, 240);
-  },
-  glow(p) {
-    p.noise(246, 6);
   },
 };
 const texIndex = Object.fromEntries(Object.keys(painters).map((k, i) => [k, i]));
@@ -298,12 +291,10 @@ export class Builder {
     this.emit = [];
     this.quads = [];
     this.lights = [];
-    this.lift = 0; // added to every y, for raising whole floors
   }
 
   // x,z centre and y base, sizes w,h,d. rot is an euler triple about the box centre.
   box(x, y, z, w, h, d, o = {}) {
-    y += this.lift;
     const m = new THREE.Matrix4();
     const rot = o.rot ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...o.rot)) : new THREE.Quaternion();
     m.compose(new THREE.Vector3(x, y + h / 2, z), rot, new THREE.Vector3(1, 1, 1));
@@ -345,10 +336,9 @@ export class Builder {
           v.set(...c).applyMatrix4(m);
           this.p.push(v.x, v.y, v.z);
           this.n.push(nn.x, nn.y, nn.z);
-          const us = o.uvScale ?? this.uvScale;
           const uo = o.fit ? 0 : (org[ua] ?? 0) * u[ua];
           const vo = o.fit ? 0 : (org[va] ?? 0) * vv[va];
-          this.uv.push(((i / nu) * lu + uo) * us, ((j / nv) * lv + vo) * us);
+          this.uv.push(((i / nu) * lu + uo) * this.uvScale, ((j / nv) * lv + vo) * this.uvScale);
           this.layer.push(layer);
           this.tint.push(...tint);
           this.emit.push(e[0] * k, e[1] * k, e[2] * k, g);
@@ -376,15 +366,13 @@ export class Builder {
       });
     }
     if (this.grid && !o.ghost && !o.emit)
-      this.grid.mark(new THREE.Matrix4().makeTranslation(x, y + this.lift + h / 2, z), r * 1.6, h, r * 1.6);
+      this.grid.mark(new THREE.Matrix4().makeTranslation(x, y + h / 2, z), r * 1.6, h, r * 1.6);
     return this;
   }
 
   beam(a, b, t, o = {}) {
     const A = new THREE.Vector3(...a);
     const B = new THREE.Vector3(...b);
-    A.y += this.lift;
-    B.y += this.lift;
     const dir = B.clone().sub(A);
     const len = dir.length();
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir.normalize());
@@ -408,7 +396,7 @@ export class Builder {
   light(x, y, z, color, power, radius, o = {}) {
     this.lights.push({
       x,
-      y: y + this.lift,
+      y,
       z,
       c: lin(color),
       k: power,
@@ -419,12 +407,12 @@ export class Builder {
     return this;
   }
 
-  // world: { grid, lights, sky, ground, matrix }
+  // world: { grid, lights, sky, ground, skyPower, matrix }
   mesh(material, world) {
     const { grid, lights, matrix } = world;
-    const sky = lin(world.sky ?? '#4a3f8f');
-    const gnd = lin(world.ground ?? '#5a2a55');
-    const sk = world.skyPower ?? 0.32;
+    const sky = lin(world.sky);
+    const gnd = lin(world.ground);
+    const sk = world.skyPower;
     const N = this.p.length / 3;
     const lit = new Float32Array(N * 3);
     const stat = new Float32Array(N * 3);
@@ -447,7 +435,6 @@ export class Builder {
       const py = v.y + n.y * 0.16;
       const pz = v.z + n.z * 0.16;
       let occ = 0;
-      let cnt = 0;
       for (const h of HEMI) {
         let dx = h[0];
         let dy = h[1];
@@ -461,10 +448,9 @@ export class Builder {
             dz -= 2 * dot * n.z;
           }
         }
-        cnt++;
         occ += grid.clear(px, py, pz, px + dx * 1.9, py + dy * 1.9, pz + dz * 1.9, 0.2, 0);
       }
-      const ao = 0.18 + 0.82 * (occ / cnt);
+      const ao = 0.18 + 0.82 * (occ / HEMI.length);
       const up = n.y * 0.5 + 0.5;
       let r = (gnd[0] + (sky[0] - gnd[0]) * up) * sk * ao;
       let g = (gnd[1] + (sky[1] - gnd[1]) * up) * sk * ao;
@@ -528,13 +514,10 @@ export class Builder {
 
 // ---------------------------------------------------------------- pixel signs
 export class Signs {
-  constructor(W = 512, H = 512) {
+  constructor() {
     this.cv = document.createElement('canvas');
-    this.cv.width = W;
-    this.cv.height = H;
+    this.cv.width = this.cv.height = 512;
     this.x = this.cv.getContext('2d', { willReadFrequently: true });
-    this.W = W;
-    this.H = H;
     this.cx = 0;
     this.cy = 0;
     this.row = 0;
@@ -542,16 +525,15 @@ export class Signs {
     this.uv = [];
     this.e = [];
     this.ix = [];
-    this.lift = 0;
   }
   // pw,ph in pixels. draw(ctx,w,h) paints the panel. Faces +z before rotation.
-  add(x, y, z, w, h, pw, ph, draw, { ry = 0, rx = 0, group = 0, power = 1.6 } = {}) {
-    if (this.cx + pw > this.W) {
+  add(x, y, z, w, h, pw, ph, draw, { ry = 0, group = 0, power = 1.6 } = {}) {
+    if (this.cx + pw > 512) {
       this.cx = 0;
       this.cy += this.row + 1;
       this.row = 0;
     }
-    if (this.cy + ph > this.H) throw new Error('sign atlas full');
+    if (this.cy + ph > 512) throw new Error('sign atlas full');
     const c = this.x;
     c.save();
     c.translate(this.cx, this.cy);
@@ -560,15 +542,15 @@ export class Signs {
     c.clip();
     draw(c, pw, ph);
     c.restore();
-    const u0 = this.cx / this.W;
-    const u1 = (this.cx + pw) / this.W;
-    const v1 = 1 - this.cy / this.H;
-    const v0 = 1 - (this.cy + ph) / this.H;
+    const u0 = this.cx / 512;
+    const u1 = (this.cx + pw) / 512;
+    const v1 = 1 - this.cy / 512;
+    const v0 = 1 - (this.cy + ph) / 512;
     this.cx += pw + 1;
     this.row = Math.max(this.row, ph);
     const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(x, y + this.lift, z),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ')),
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
       new THREE.Vector3(1, 1, 1),
     );
     const b = this.p.length / 3;
@@ -588,7 +570,7 @@ export class Signs {
     return this;
   }
   mesh(makeMaterial) {
-    const im = this.x.getImageData(0, 0, this.W, this.H); // hard edges, no blurred glyphs
+    const im = this.x.getImageData(0, 0, 512, 512); // hard edges, no blurred glyphs
     for (let i = 3; i < im.data.length; i += 4) im.data[i] = im.data[i] > 105 ? 255 : 0;
     this.x.putImageData(im, 0, 0);
     const t = new THREE.CanvasTexture(this.cv);
@@ -671,12 +653,12 @@ export const ink = {
       at += (wide(ch) + 1) * k;
     }
   },
-  frame(c, w, h, color, t = 1) {
+  frame(c, w, h, color) {
     c.fillStyle = color;
-    c.fillRect(0, 0, w, t);
-    c.fillRect(0, h - t, w, t);
-    c.fillRect(0, 0, t, h);
-    c.fillRect(w - t, 0, t, h);
+    c.fillRect(0, 0, w, 1);
+    c.fillRect(0, h - 1, w, 1);
+    c.fillRect(0, 0, 1, h);
+    c.fillRect(w - 1, 0, 1, h);
   },
   bits(c, rows, x, y, s, color) {
     c.fillStyle = color;

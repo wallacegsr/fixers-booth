@@ -129,7 +129,7 @@ export function createPictures({ box, button, strip, warn }) {
       return list();
     },
     any: () => list().length > 0,
-    clear: (k = key) => keep(k, []),
+    clear: (k) => keep(k, []),
     hide(on) {
       hidden = on;
       draw();

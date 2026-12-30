@@ -117,7 +117,6 @@ const pictures = (v: unknown): string[] => {
   return v;
 };
 
-/** Turns a request body into one of the known actions, or refuses it. */
 const folder = (v: unknown): string => {
   if (typeof v !== 'string' || !FOLDER.test(v))
     throw new Bad(400, 'Give the folder a name with only letters, digits, dots, dashes and underscores.');
@@ -135,6 +134,7 @@ const names = (v: unknown): string[] => {
   return v;
 };
 export type Asked = Action | BoardAction | GitAction | PlaceAction | { type: 'alert-test' };
+/** Turns a request body into one of the known actions, or refuses it. */
 export function parseAction(b: any): Asked {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
   switch (b.type) {

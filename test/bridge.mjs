@@ -52,7 +52,6 @@ export async function startBridge(env) {
     cookie: '',
     key: '',
     live: '',
-    closed: false,
   };
   booth.post = (path, body, headers = {}) =>
     fetch(origin + path, {
@@ -99,11 +98,7 @@ export async function startBridge(env) {
           }
         }
       }
-    })()
-      .catch(() => {})
-      .finally(() => {
-        booth.closed = true;
-      });
+    })().catch(() => {});
     await until(() => booth.state && booth.board, 'the first state');
   };
   booth.card = (title) => booth.board?.cards.find((c) => c.title === title);

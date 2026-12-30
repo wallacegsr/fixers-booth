@@ -104,10 +104,8 @@ export const alley = {
     b.cyl(POT[0], 1.09, POT[1], 0.23, 0.06, 8, { tint: '#ff7a2a', emit: 1.2, group: G.WARM });
     b.cyl(POT[0], 1.15, POT[1], 0.24, 0.32, 8, { tint: '#aeb9d0', tex: 'panel' });
     b.cyl(POT[0], 1.47, POT[1], 0.2, 0.015, 8, { tint: '#ffe2ae', emit: 0.5, lit: true, group: G.WARM });
-    for (const [x, z] of [[-2.2, -0.42]]) {
-      b.box(x, 1.09, z, 0.26, 0.13, 0.26, { tint: '#d9304a' });
-      b.box(x, 1.22, z, 0.2, 0.02, 0.2, { tint: '#ffd9a0', emit: 0.25, lit: true });
-    }
+    b.box(-2.2, 1.09, -0.42, 0.26, 0.13, 0.26, { tint: '#d9304a' });
+    b.box(-2.2, 1.22, -0.42, 0.2, 0.02, 0.2, { tint: '#ffd9a0', emit: 0.25, lit: true });
     {
       const x = 2.8;
       const z = -0.5;
@@ -205,17 +203,15 @@ export const alley = {
     });
 
     // ---- capsule rooms: one lit window for every job that is resting
-    const room = [0, 1, 2, 3, 4];
-    let k2 = 0;
+    let room = 0;
     for (let k = 0; k < 3; k++) {
       const y = k * 2.35;
       const o = k === 1 ? 0.2 : 0;
       const face = -4.4 + o;
       b.box(-5.68 + o, y, 1.6, 2.56, 2.3, 5.0, { tint: ['#4a6a94', '#8a4a6a', '#5a5a94'][k], tex: 'panel' });
       b.box(-5.68 + o, y + 2.22, 1.6, 2.62, 0.12, 5.14, { tint: '#2b2547' });
-      P.window(b, face, y + 0.75, 0.1, 1.2, 0.95, 'x', G.WIN + room[k2++], PALETTE[k], r);
-      if (k)
-        P.window(b, -5.7 + o, y + (k === 1 ? 1.1 : 0.75), 4.1, 1.5, 0.95, 'z', G.WIN + room[k2++], PALETTE[k + 2], r);
+      P.window(b, face, y + 0.75, 0.1, 1.2, 0.95, 'x', G.WIN + room++, PALETTE[k], r);
+      if (k) P.window(b, -5.7 + o, y + (k === 1 ? 1.1 : 0.75), 4.1, 1.5, 0.95, 'z', G.WIN + room++, PALETTE[k + 2], r);
       b.box(face + 0.02, y + 0.05, 2.7, 0.08, 1.8, 0.95, { tint: '#23307a', tex: 'panel' });
       b.box(face + 0.1, y + 1.95, 2.7, 0.06, 0.08, 0.95, { tint: k === 1 ? MAG : CY, emit: 1.7, group: G.SIGN2 });
       if (k) {
@@ -512,7 +508,7 @@ export const alley = {
             c.textBaseline = 'middle';
             c.fillText(String(n), 17, 42);
           }
-          if (rows.length) names(c, rows, 39, 6, 9, 5);
+          if (rows.length) names(c, rows, 39, 6);
           else ink.text(c, '休憩中', 63, 26, 14, '#7d8cff', 800); // on a break
         },
       },
@@ -568,8 +564,8 @@ export const alley = {
         const tb = new Builder({ cell: 1 });
         for (let c = 0; c < 3; c++) {
           const x = (c - 1) * 5.3;
-          tb.box(x, 0.25, 0, 5.1, 1.75, 1.9, { tint: '#aeb9d0', tex: 'panel', ghost: true });
-          tb.box(x, 2.0, 0, 4.9, 0.14, 1.6, { tint: '#5a5478', ghost: true });
+          tb.box(x, 0.25, 0, 5.1, 1.75, 1.9, { tint: '#aeb9d0', tex: 'panel' });
+          tb.box(x, 2.0, 0, 4.9, 0.14, 1.6, { tint: '#5a5478' });
           tb.box(x, 0.55, 0.96, 5.1, 0.12, 0.02, { tint: MAG, emit: 1.4 });
           for (let i = 0; i < 5; i++)
             tb.box(x - 1.9 + i * 0.95, 0.95, 0.96, 0.66, 0.62, 0.03, { tint: '#ffcf8a', emit: 0.75 });
@@ -587,7 +583,7 @@ export const alley = {
         const ends = [];
         for (let i = 0; i < N; i++) {
           const x = from + i * gap;
-          const at = (o, y, w, h, d, q) => sb.box(x + o, high + y, deep, w, h, d, { ghost: true, ...q });
+          const at = (o, y, w, h, d, q) => sb.box(x + o, high + y, deep, w, h, d, q);
           const rice = { tint: '#fffaf0', emit: 0.12, lit: true };
           const bright = (tint, emit = 0.3) => ({ tint, emit, lit: true });
           at(0, 0, 0.32, 0.03, 0.26, bright(['#d9304a', '#2f7fd0', '#e0c25a', '#5ef0c8'][i % 4], 0.35));

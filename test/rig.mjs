@@ -16,13 +16,9 @@ const freePort = () =>
   });
 
 export async function openCodeRig({
-  repos = ['demo-shop', 'demo-api'],
   permissions,
-  plugin = true,
-  log = false,
   provider = 'fake',
   headers,
-  onRequest,
   settings = {},
   main = 'scripted',
   same,
@@ -33,7 +29,7 @@ export async function openCodeRig({
     mkdirSync(d, { recursive: true });
     return d;
   };
-  const model = fakeModel({ headers, onRequest, same });
+  const model = fakeModel({ headers, same });
   const modelPort = await model.listen();
   const port = await freePort();
   const password = 'rig-' + Math.random().toString(36).slice(2);
@@ -49,7 +45,7 @@ export async function openCodeRig({
     GIT_CONFIG_GLOBAL: '/dev/null',
   };
   const work = dir('workspace');
-  for (const name of repos) {
+  for (const name of ['demo-shop', 'demo-api']) {
     const d = dir('workspace', name);
     writeFileSync(join(d, 'README.md'), `# ${name}\n`);
     const git = (...a) =>
@@ -88,7 +84,7 @@ export async function openCodeRig({
         { action: '*', resource: '*', effect: 'allow' },
         { action: 'shell', resource: 'npm *', effect: 'ask' },
       ],
-      plugins: plugin ? [resolve(import.meta.dirname, '../opencode-plugin')] : [],
+      plugins: [resolve(import.meta.dirname, '../opencode-plugin')],
       ...settings,
     }),
   );
@@ -101,7 +97,6 @@ export async function openCodeRig({
   for (const s of [p.stdout, p.stderr])
     s.on('data', (d) => {
       out += d;
-      if (log) process.stderr.write(d);
     });
   const url = `http://127.0.0.1:${port}`;
   const auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
@@ -129,9 +124,7 @@ export async function openCodeRig({
     password,
     work,
     api,
-    auth,
     model,
-    output: () => out,
     stop: async () => {
       p.kill();
       await new Promise((r) => p.once('exit', r));
