@@ -5,6 +5,11 @@ changed files, and what there is to push or to get. From there you can:
 
 - **Add a project**: clone a repository, or make a new empty one. `owner/name` means GitHub,
   and any `https` or `ssh` address works too.
+- **Link a folder you already have** to a repository: open it in the list, type the address
+  and press **Link to repository**. An empty folder gets the files. Files that are already
+  there stay as they are; if the repository has one with the same name, nothing changes and
+  it says so. A project with commits of its own can be linked to an empty repository, or to
+  the one it came from.
 - **Check for updates** and get them. Only if that needs no merge; otherwise it changes
   nothing and says so.
 - Switch to another branch or create one.
@@ -23,8 +28,8 @@ tokens. It never forces a push, throws away changes or deletes anything; ask an 
 that, or for a merge. If an agent is at work in a project, it asks before changing anything
 there.
 
-**Only clone what you trust.** OpenCode also uses settings, instructions and plugins that
-come with a project, and those can run commands.
+**Only clone or link what you trust.** OpenCode also uses settings, instructions and
+plugins that come with a project, and those can run commands.
 
 Public repositories work right away. For private ones, and to commit and push,
 [let the container sign in](install.md#let-git-sign-in).

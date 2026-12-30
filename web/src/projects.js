@@ -3,6 +3,7 @@
 import { createChanges } from './changes.js';
 import { LIVE, ago, copyButton, el, put, readable } from './dom.js';
 
+const TRUST = 'Only use repositories you trust: OpenCode also uses settings and plugins that come with a project.';
 const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
 
 export function createProjects(root, { send, sure, refresh, look, patch, onJob, warn }) {
@@ -188,6 +189,30 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
       autocomplete: 'off',
       spellcheck: false,
     });
+    const link = el('input', {
+      type: 'text',
+      maxLength: 500,
+      placeholder: 'owner/name or https://…',
+      'aria-label': 'Address of the repository',
+      autocomplete: 'off',
+      spellcheck: false,
+      value: p.remote ?? '',
+    });
+    r.link = el(
+      'form',
+      {
+        class: 'branches',
+        onsubmit: (e) => {
+          e.preventDefault();
+          const url = link.value.trim();
+          if (!url) return link.focus();
+          void change(r.p, { type: 'git-link', url });
+          return undefined;
+        },
+      },
+      link,
+      el('button', { class: 'act main' }, 'Link to repository'),
+    );
     r.where = el('p', { class: 'hint' });
     r.acts = el('div', { class: 'row' });
     r.pick = el('select', {
@@ -241,7 +266,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
       box,
       (r.go = el('button', { class: 'act main' }, 'Commit all')),
     );
-    r.inside.replaceChildren(r.where, r.acts, r.branches, changed, r.commit);
+    r.inside.replaceChildren(r.where, r.link, r.acts, r.branches, changed, r.commit);
   }
   const running = (r) => state.git.find((w) => w.repo === r.p.name)?.status === 'running';
   const ready = (r) => {
@@ -306,13 +331,24 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
       }
     }
     if (!on) return;
+    // Also when it has an address, but nothing was ever downloaded.
+    r.link.hidden = !!p.trouble || !!(p.remote && p.at);
     r.where.textContent =
       p.trouble ||
-      (p.git
-        ? p.remote && p.to && p.to !== p.remote
-          ? `Updates come from ${p.remote}, but a push goes to ${p.to}.`
-          : p.remote || 'Only here. It has no server to push to.'
-        : 'This folder is not in Git.');
+      [
+        !p.git
+          ? 'This folder is not in Git. Link it to a repository to get the files here.'
+          : p.remote && p.to && p.to !== p.remote
+            ? `Updates come from ${p.remote}, but a push goes to ${p.to}.`
+            : !p.remote
+              ? 'Only here. Link it to a repository to get files from there, or to push to it.'
+              : p.at
+                ? p.remote
+                : `${p.remote}. There is nothing here from it yet.`,
+        !r.link.hidden && TRUST,
+      ]
+        .filter(Boolean)
+        .join(' ');
     r.branches.hidden = !p.git || !!p.trouble || !p.last;
     r.commit.hidden = !p.changed || !!p.trouble;
     for (const b of r.inside.querySelectorAll('form button, select')) b.disabled = busy;
@@ -364,11 +400,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
       : down
         ? 'OpenCode is not connected, and the projects are in its container.'
         : trouble ||
-          [
-            none && (tick ? 'No projects yet. Clone one, or make an empty one.' : 'Reading…'),
-            !clone.hidden &&
-              'Only clone what you trust: OpenCode also uses settings and plugins that come with a project.',
-          ]
+          [none && (tick ? 'No projects yet. Clone one, or make an empty one.' : 'Reading…'), !clone.hidden && TRUST]
             .filter(Boolean)
             .join(' ');
     put(note, words);

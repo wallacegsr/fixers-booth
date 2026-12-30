@@ -6,6 +6,8 @@ import { Refused, clean, hunks, printed, type FileChange, type Project, type Sto
 export type GitAction =
   | { type: 'git-clone'; url: string; repo: string }
   | { type: 'git-new'; repo: string }
+  /** Ties a folder that is already there to a repository, and gets the files. */
+  | { type: 'git-link'; url: string; repo: string; anyway: boolean }
   | { type: 'git-check' }
   | { type: 'git-pull'; repo: string; anyway: boolean }
   /** "aim" is what the page got with the project, so a push only happens if everything is still as it was shown. */
@@ -102,9 +104,29 @@ to=$(git remote get-url --push --all origin 2>/dev/null) || { echo 'No configure
 [ "$to" = "$2" ] && [ "$b" = "$3" ] && [ "$(git rev-parse -q --verify HEAD)" = "$4" ] || { echo 'The project has changed'; exit 1; }
 r=$(git config "branch.$b.remote"); [ "\${r:-origin}" = origin ] || { echo 'This branch follows another remote'; exit 1; }
 git push --no-recurse-submodules --no-follow-tags origin "$4:refs/heads/$b" && git config "branch.$b.remote" origin && git config "branch.$b.merge" "refs/heads/$b"`;
+/**
+ * Ties a folder to a repository. Files that are there stay as they are: when the repository has one with the same name, or the
+ * project has a history of its own, nothing changes. The address is set last, so a try that was cut off can be done again. An
+ * empty folder of another user, such as the one Hermes runs as, is made anew, because Git would not work in it.
+ */
+const LINK = `${SETUP}${OFF}[ -O "$1" ] || { rmdir -- "$1" 2>/dev/null && mkdir -- "$1"; }
+cd -- "$1" || exit 1
+to=$(git ls-remote --symref -- "$2" HEAD) || exit 1
+to=$(printf '%s\\n' "$to" | sed -n 's|^ref: refs/heads/||p' | cut -f 1)
+has() { git rev-parse -q --verify "$1" >/dev/null; }
+undo() { if [ "$new" ]; then rm -rf .git; else git for-each-ref --format='delete %(refname)' refs/remotes/origin | git update-ref --stdin; fi; exit 1; }
+new=; [ -e .git ] || { new=1; git init -q -b main || undo; }
+! has HEAD || ! git remote get-url origin >/dev/null 2>&1 || { echo 'Already linked'; exit 1; }
+git fetch --no-tags -- "$2" '+refs/heads/*:refs/remotes/origin/*' || undo
+if has HEAD; then [ -z "$to" ] || git merge-base HEAD "refs/remotes/origin/$to" >/dev/null || { echo 'Nothing in common'; undo; }
+elif [ "$to" ]; then git checkout -q --no-overwrite-ignore --no-track -b "$to" "refs/remotes/origin/$to" || undo; fi
+git config --replace-all remote.origin.url "$2" && git config --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || exit 1
+git config --unset-all remote.origin.pushurl; b=$(git symbolic-ref -q --short HEAD)
+! has "refs/remotes/origin/$b" || git branch -q --set-upstream-to "origin/$b"`;
 const DO = {
   'git-clone': `${SETUP}git clone -- "$2" "$1"`,
   'git-new': `${SETUP}[ ! -e "$1" ] || [ -z "$(ls -A -- "$1")" ] || { echo "already exists and is not an empty directory"; exit 1; }; mkdir -p -- "$1" && cd -- "$1" && git init -q -b main`,
+  'git-link': LINK,
   'git-check': `${IN}git remote get-url origin >/dev/null 2>&1 || exit 0; git fetch --prune origin`,
   'git-pull': `${IN}git pull --ff-only`,
   'git-push': PUSH,
@@ -124,6 +146,7 @@ git log -1 --format='%h %s'`,
 const WORDS = {
   'git-clone': ['Cloning', 'Cloned', 'Could not clone this'],
   'git-new': ['Making the folder', 'Ready', 'Could not make the folder'],
+  'git-link': ['Linking', 'Linked', 'Could not link this'],
   'git-check': ['Checking for updates', 'Checked', 'Could not check for updates'],
   'git-pull': ['Getting updates', 'Got the updates', 'Could not get the updates'],
   'git-push': ['Pushing', 'Pushed', 'Could not push'],
@@ -152,7 +175,15 @@ const HINTS: [RegExp, string][] = [
     /Could not resolve host|unable to access|Connection (?:refused|timed out)|Network is unreachable/i,
     'The container cannot reach that server.',
   ],
-  [/already exists and is not an empty directory/, 'There is already something in that folder. Pick another name.'],
+  [
+    /already exists and is not an empty directory/,
+    'There is already something in that folder. Pick another name, or open that project below and link it there.',
+  ],
+  [/^Already linked/m, 'This project is already linked to a repository.'],
+  [
+    /^Nothing in common/m,
+    'This project has commits of its own that have nothing to do with that repository. Clone it into a new folder instead, with Add project.',
+  ],
   [
     /tell me who you are|empty ident|unable to auto-detect email/i,
     'Git needs a name and an email address for commits. Set them once in the OpenCode container. The install guide on GitHub shows how.',
@@ -160,6 +191,10 @@ const HINTS: [RegExp, string][] = [
   [
     /fast-forward, aborting|divergent|diverging/i,
     'There are new commits both here and on the server. Ask an agent to merge them.',
+  ],
+  [
+    /untracked working tree files would be overwritten/,
+    'Files here have the same names as files in the repository, and would be overwritten. Rename or move yours first.',
   ],
   [
     /would be overwritten|Please commit your changes/i,
@@ -393,6 +428,10 @@ export class Git implements GitDesk {
       throw new Refused(
         `${live.map((j) => j.code).join(', ')} ${live.length > 1 ? 'are' : 'is'} still at work in this project.`,
       );
+    if (a.type === 'git-link') {
+      void this.#start(a.type, a.repo, [a.repo, source(a.url).url], 1800, true);
+      return;
+    }
     if (a.type === 'git-push') {
       const g = this.#goals.get(a.repo);
       if (!g || g.aim !== a.aim)

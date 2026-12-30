@@ -408,6 +408,13 @@ export class Demo implements Backend {
             last: a.message.split('\n')[0],
             at: Date.now(),
           });
+        else if (a.type === 'git-link')
+          Object.assign(old, {
+            git: true,
+            remote: 'example.com/' + source(a.url).name,
+            last: old.last || 'First version',
+            at: Date.now(),
+          });
         else if (a.type === 'git-push') Object.assign(old, { ahead: 0, upstream: true });
         else if (a.type === 'git-pull') old.behind = 0;
         else if (a.type === 'git-switch') old.branch = a.branch;

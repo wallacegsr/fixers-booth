@@ -202,6 +202,13 @@ export function parseAction(b: any): Asked {
       return { type: 'git-clone', url: text(b.url, 500, 'The address'), repo: b.repo ? folder(b.repo) : '' };
     case 'git-new':
       return { type: 'git-new', repo: folder(b.repo) };
+    case 'git-link':
+      return {
+        type: 'git-link',
+        url: text(b.url, 500, 'The address'),
+        repo: folder(b.repo),
+        anyway: b.anyway === true,
+      };
     case 'git-check':
       return { type: 'git-check' };
     case 'git-pull':

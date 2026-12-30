@@ -221,6 +221,89 @@ test('a new project, plain folders, and one made ahead of a clone', async () => 
   const w = await go({ type: 'git-clone', url: `${url}/shop.git`, repo: 'Early' });
   assert.equal(w.status, 'done', 'an empty folder is fine: ' + w.out);
 });
+test('links a folder that is already there, and never touches what is in it', async () => {
+  const link = (repo, from = 'shop') => go({ type: 'git-link', repo, url: `${url}/${from}.git` });
+  const at = (repo, file = '') => join(work, repo, file);
+  const make = async (repo, files = {}, ...how) => {
+    mkdirSync(at(repo));
+    if (how.length) git(at(repo), 'init', '-q', ...how);
+    for (const [f, text] of Object.entries(files)) writeFileSync(at(repo, f), text);
+    await desk.refresh();
+  };
+  const read = (repo, file) => readFileSync(at(repo, file), 'utf8');
+  const linked = async (repo, changed = 0) => {
+    const w = await link(repo);
+    assert.deepEqual([w.status, w.text], ['done', 'Linked'], repo + w.out);
+    const p = project(repo);
+    assert.deepEqual([p.branch, p.upstream, p.behind, p.changed, p.trouble], ['main', true, 0, changed, ''], repo);
+    assert.match(p.remote, /^127\.0\.0\.1:\d+\/shop$/);
+    assert.equal((await go({ type: 'git-pull', repo })).status, 'done', repo);
+    assert.ok((await desk.look(repo)).branches.includes('feature/x'));
+  };
+  await make('l-empty');
+  await linked('l-empty');
+  assert.match((await link('l-empty')).text, /already linked/);
+  await make('l-master', {}, '-b', 'master');
+  await linked('l-master');
+  await make('l-half', {}, '-b', 'main');
+  git(at('l-half'), 'remote', 'add', 'origin', 'https://example.invalid/typo.git');
+  git(at('l-half'), 'remote', 'set-url', '--push', 'origin', 'https://example.invalid/elsewhere.git');
+  await desk.refresh();
+  await linked('l-half');
+  assert.equal(project('l-half').to, project('l-half').remote, 'and pushes go there too');
+  await make('l-files', { 'mine.txt': 'mine' });
+  await linked('l-files', 1);
+  assert.equal(read('l-files', 'mine.txt'), 'mine');
+
+  // The same name as in the repository, in a plain folder, in one with Git, and where Git was told to ignore it.
+  await make('l-clash', { 'a.txt': 'mine' });
+  let w = await link('l-clash');
+  assert.match(w.text, /same names as files in the repository/);
+  assert.deepEqual([read('l-clash', 'a.txt'), existsSync(at('l-clash', '.git'))], ['mine', false]);
+  await make('l-ignored', { 'a.txt': 'mine', '.gitignore': 'a.txt\n' }, '-b', 'main');
+  assert.equal((await link('l-ignored')).status, 'failed');
+  assert.equal(read('l-ignored', 'a.txt'), 'mine');
+  assert.deepEqual([project('l-ignored').remote, (await desk.look('l-ignored')).branches], ['', []], 'nothing stays');
+  await make('l-added', { 'a.txt': 'mine' }, '-b', 'main');
+  git(at('l-added'), 'add', '.');
+  assert.equal((await link('l-added')).status, 'failed');
+  assert.equal(read('l-added', 'a.txt'), 'mine');
+
+  // With commits of its own: not to something else, but to an empty repository or to where it came from.
+  await make('l-own', { 'b.txt': 'mine' }, '-b', 'main');
+  git(at('l-own'), 'add', '.');
+  git(at('l-own'), 'commit', '-qm', 'Mine');
+  w = await link('l-own');
+  assert.match(w.text, /commits of its own/);
+  assert.deepEqual([project('l-own').remote, project('l-own').last], ['', 'Mine']);
+  git(join(root, 'served'), 'init', '-q', '--bare', 'blank.git');
+  git(join(root, 'served/blank.git'), 'config', 'http.receivepack', 'true');
+  w = await link('l-own', 'blank');
+  assert.equal(w.status, 'done', w.out);
+  assert.equal((await go({ type: 'git-push', repo: 'l-own' })).status, 'done');
+  assert.deepEqual([project('l-own').upstream, project('l-own').ahead], [true, 0]);
+  git(work, 'clone', '-q', join(root, 'served/shop.git'), 'l-came');
+  git(at('l-came'), 'remote', 'remove', 'origin');
+  await desk.refresh();
+  await linked('l-came');
+
+  await make('l-wrong');
+  assert.match((await link('l-wrong', 'nothing-here')).text, /does not exist, or it is private/);
+  assert.equal(existsSync(at('l-wrong', '.git')), false);
+  await assert.rejects(desk.act({ type: 'git-link', repo: 'l-wrong', url: 'ext::sh -c id', anyway: false }));
+  await assert.rejects(desk.act({ type: 'git-link', repo: 'not-there', url: 'a/b', anyway: false }), /no longer there/);
+  assert.deepEqual(
+    git(at('l-empty'), 'config', '--get-regexp', '^(remote|branch)')
+      .split('\n')
+      .map((l) => l.split(' ')[0])
+      .sort(),
+    git(at('Shop'), 'config', '--get-regexp', '^(remote|branch\\.main)')
+      .split('\n')
+      .map((l) => l.split(' ')[0])
+      .sort(),
+    'the same as after a clone',
+  );
+});
 test('uses the sign-in that Git itself has saved, and does not show it', async () => {
   git(root, 'config', '--global', 'credential.helper', 'store');
   writeFileSync(join(root, 'home/.git-credentials'), url.replace('//', '//me:good-token@') + '\n', { mode: 0o600 });

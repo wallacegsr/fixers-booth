@@ -586,6 +586,8 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
       { type: 'git-pull', repo: '../x' },
       { type: 'git-switch', repo: 'demo-shop', branch: '--force' },
       { type: 'git-new', repo: '.ssh' },
+      { type: 'git-link', repo: '../x', url: 'a/b' },
+      { type: 'git-link', repo: 'made-here' },
       { type: 'git-commit', repo: 'demo-shop', message: ' ' },
     ])
       assert.equal((await booth.post('/api/act', bad)).status, 400, JSON.stringify(bad));
