@@ -13,13 +13,13 @@
 Each job is a person at a desk. Their screen, the lights around their seat and the sign
 over their head show how it is going:
 
-| Colour | Meaning |
-|---|---|
-| Cyan | Working |
-| Yellow | Needs you: a permission or a question |
-| Blue | Paused |
-| Red | Stopped with an error |
-| Green | Finished, waiting on the side until you mark it as seen |
+| Colour | Meaning                                                 |
+| ------ | ------------------------------------------------------- |
+| Cyan   | Working                                                 |
+| Yellow | Needs you: a permission or a question                   |
+| Blue   | Paused                                                  |
+| Red    | Stopped with an error                                   |
+| Green  | Finished, waiting on the side until you mark it as seen |
 
 Drones are helpers (subagents), and the tank fills with the tokens used by the jobs shown.
 Finished jobs sit apart from the active ones, and quiet ones doze in the seats that are
@@ -30,11 +30,11 @@ left.
 Each place is for one kind of work, with a model of its own. You choose when you start an
 OpenCode job, and the place you are looking at is already picked.
 
-| | For | Where | Rules |
-|---|---|---|---|
-| <img src="../web/plan.svg" width="24" height="24" alt=""> **Plan** | Plans, research and questions | **The Steep End**, the café out front | Has no editing tools, and every command asks you first. Reading and searching files is free |
-| <img src="../web/build.svg" width="24" height="24" alt=""> **Build** | Features, fixes, tests and docs | **Chrome & Tonic**, the bar inside | Your own OpenCode rules |
-| <img src="../web/review.svg" width="24" height="24" alt=""> **Review** | Looking over code and changes | **Neon & Nori**, the ramen and sushi place in the alley | The same as Plan |
+|                                                                        | For                             | Where                                                   | Rules                                                                                       |
+| ---------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| <img src="../web/plan.svg" width="24" height="24" alt=""> **Plan**     | Plans, research and questions   | **The Steep End**, the café out front                   | Has no editing tools, and every command asks you first. Reading and searching files is free |
+| <img src="../web/build.svg" width="24" height="24" alt=""> **Build**   | Features, fixes, tests and docs | **Chrome & Tonic**, the bar inside                      | Your own OpenCode rules                                                                     |
+| <img src="../web/review.svg" width="24" height="24" alt=""> **Review** | Looking over code and changes   | **Neon & Nori**, the ramen and sushi place in the alley | The same as Plan                                                                            |
 
 The buttons at the top have these names and icons, and the list of agents shows the icon of
 the place each one is in.
@@ -84,8 +84,9 @@ the café, 酒 at the corner for the bar, and 麺 on the right for the restauran
 - Click a window to go to whoever is working on that job, and to open its activity.
 - The line above the windows and the light over each door show the most urgent status in
   that place, and a number such as +3 on its sign counts jobs without a window.
-- The roof screen and the light on the street are about all jobs together, and each project
-  is a koi.
+- The roof screen and the light on the street are about all jobs together.
+- Each project is a koi over the vending machines, up to six, also when nobody works on it.
+  More jobs make it bigger.
 - While work is under way there is traffic, and the tea bag in the big cup goes up and
   down.
 - Finished jobs of its own wait at the bus stop.

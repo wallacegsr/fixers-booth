@@ -576,7 +576,7 @@ export const street = {
           });
         },
       },
-      /** Koi over the arcade: one per project, bigger with more jobs. */
+      /** Koi over the arcade: one per project, also when nobody works on it, and bigger with more jobs. */
       projects(list) {
         if (!list.length) return null;
         const shoal = new THREE.Group();

@@ -112,6 +112,7 @@ export function createPlace({ seed, skyPower, design }) {
   let mood = 'idle';
   let chosen = null;
   let mine = [];
+  let known = [];
   let shown = null;
   let left = {};
   let plateKey = '';
@@ -131,10 +132,11 @@ export function createPlace({ seed, skyPower, design }) {
   const desks = d.desks.map((spot, i) => ({ seat: 0, ...spot, key: 'desk' + i, desk: i }));
   const rest = d.rest.map((spot, i) => ({ seat: 0, ...spot, key: 'rest' + i, desk: -1 }));
 
-  /** Gives every job that belongs here a spot, moving people only when they have to. "marks" has the most urgent status of each place, or is null when all jobs are shown everywhere. */
-  function setJobs(next, all = next, marks = null) {
-    shown = [next, all, marks];
+  /** Gives every job that belongs here a spot, moving people only when they have to. "marks" has the most urgent status of each place, or is null when all jobs are shown everywhere. "projects" has the names of all of them, also those without a job. */
+  function setJobs(next, all = next, marks = null, projects = []) {
+    shown = [next, all, marks, projects];
     mine = next;
+    known = d.overview ? projects : [];
     jobs = d.overview ? all : next;
     const [active, resting] = seating(next, desks.length, rest.length, chosen);
     const was = new Map([...placed].map(([id, p]) => [id, p.spot]));
@@ -209,7 +211,7 @@ export function createPlace({ seed, skyPower, design }) {
     );
   }
   function drawProjects() {
-    const repos = new Map();
+    const repos = new Map(known.map((name) => [name, 0]));
     for (const j of jobs) repos.set(j.repo, (repos.get(j.repo) ?? 0) + (j.status === 'idle' ? 1 : 3));
     const list = [...repos].sort((a, z) => z[1] - a[1]).slice(0, 6);
     const key = JSON.stringify(list);

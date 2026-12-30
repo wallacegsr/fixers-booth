@@ -552,13 +552,15 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
       names = new Map(state.jobs.map((j) => [j.id, j.code]));
       place.setMood(mood);
       place.setHermes(state.hermes.status);
-      place.setJobs(here.jobs, state.jobs, mixed ? null : Object.fromEntries(lamps.map((l) => [l.id, l.status])));
+      const marks = mixed ? null : Object.fromEntries(lamps.map((l) => [l.id, l.status]));
+      place.setJobs(here.jobs, state.jobs, marks, state.repos);
       const now = JSON.stringify([
         where,
         mood,
         state.hermes.status,
         here.jobs.map((j) => [j.id, j.status, j.helpers]),
         lamps.map((l) => l.status),
+        state.repos.length,
       ]);
       if (now !== stood) {
         stood = now;
