@@ -30,6 +30,10 @@ jobs:
           for i in $(seq 20); do curl -fsS http://localhost:8700/api/me && break; sleep 1; done
           curl -fsS http://localhost:8700/app.js -o /dev/null
           test "$(docker exec booth id -u)" = 10001
+          for i in $(seq 40); do [ "$(docker inspect -f '{{.State.Health.Status}}' booth)" = healthy ] && break; sleep 1; done
+          docker inspect -f '{{json .State.Health}}' booth
+          test "$(docker inspect -f '{{.State.Health.Status}}' booth)" = healthy
+          docker stats --no-stream booth
       - name: Check that the board is kept in a volume
         run: |
           run() { docker run -d --name kept --read-only --cap-drop ALL --security-opt no-new-privileges -e BOOTH_PASSWORD=only-for-this-check -e HERMES_URL=http://127.0.0.1:9 -e HERMES_KEY=none "$@" booth; sleep 3; }

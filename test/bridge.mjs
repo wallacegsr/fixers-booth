@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
+import { merge } from '../web/src/dom.js';
 
 export const until = async (check, what, ms = 20_000) => {
   const end = Date.now() + ms;
@@ -82,7 +83,7 @@ export async function startBridge(env) {
   };
   booth.lines = async (id) => (await (await booth.get('/api/lines?id=' + id)).json()).lines;
   booth.watch = async () => {
-    const r = await booth.get('/api/stream?key=' + booth.live);
+    const r = await booth.get('/api/stream?parts&key=' + booth.live);
     const decoder = new TextDecoder();
     let buffer = '';
     (async () => {
@@ -93,7 +94,7 @@ export async function startBridge(env) {
           buffer = buffer.slice(i + 2);
           if (f.startsWith('event: cards')) booth.board = JSON.parse(f.split('\ndata: ')[1]);
           if (f.startsWith('event: state')) {
-            booth.state = JSON.parse(f.split('\ndata: ')[1]);
+            booth.state = merge(booth.state, JSON.parse(f.split('\ndata: ')[1]));
             booth.seen.push(booth.state);
           }
         }

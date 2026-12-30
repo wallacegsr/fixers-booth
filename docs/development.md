@@ -26,5 +26,5 @@ skipped.
 | `opencode-plugin/` | The plugin for pausing and usage |
 | `test/` | The tests, with stand-ins for Hermes and for a model |
 
-GitHub Actions runs the checks and tests on every push, then builds the image. Only `main`
-and version tags are published.
+GitHub Actions runs the checks and tests on every push, then builds the image, with the
+server as one plain JavaScript file. Only `main` and version tags are published.

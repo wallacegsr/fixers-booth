@@ -360,14 +360,12 @@ export class Post {
       floor.visible = false;
       U.uMirror.value = 1;
       root.scale.y = -1;
-      root.updateMatrixWorld(true);
       r.setRenderTarget(this.refl);
       r.clear();
       r.render(scene, camera);
       floor.visible = true;
       U.uMirror.value = 0;
       root.scale.y = 1;
-      root.updateMatrixWorld(true);
     }
     r.setRenderTarget(this.main);
     r.clear();

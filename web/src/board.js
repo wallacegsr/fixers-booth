@@ -80,20 +80,29 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
   );
   root.append(off, row);
 
+  function doing(c) {
+    if (c.status === 'queued') return c.ref ? 'Waiting its turn' : 'Starting';
+    if (!LIVE.has(c.status)) return c.note;
+    return c.by === 'hermes' ? state.hermes.now : job(c)?.now;
+  }
+  const made = new Map();
+  /** The card that is on the page already, or a new one when anything on it has changed. */
   function card(c) {
-    const j = c.by === 'opencode' ? job(c) : null;
-    const live = LIVE.has(c.status);
-    const now =
-      live && c.status !== 'queued'
-        ? c.by === 'hermes'
-          ? state.hermes.now
-          : j?.now
-        : c.status === 'queued'
-          ? c.ref
-            ? 'Waiting its turn'
-            : 'Starting'
-          : c.note;
     const who = nameOf(c);
+    const now = doing(c);
+    const time = c.timing
+      ? [`Starts ${soon(c.timing.at)}`, EVERY[c.timing.every]].filter(Boolean).join(', ')
+      : ago(c.moved);
+    const key = JSON.stringify([c, who, now, time, hidden]);
+    const old = made.get(c.id);
+    if (old?.key === key) return old.node;
+    const node = draw(c, who, now, time);
+    old?.node.replaceWith(node);
+    made.set(c.id, { key, node });
+    return node;
+  }
+  function draw(c, who, now, time) {
+    const live = LIVE.has(c.status);
     return el(
       'li',
       {
@@ -118,21 +127,12 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
           (c.timing || c.status) && el('i', {}, c.timing ? 'Scheduled' : STATUS[c.status]),
         ),
         el('strong', {}, say(c.title)),
-        c.timing &&
-          el(
-            'span',
-            { class: 'time' },
-            [`Starts ${soon(c.timing.at)}`, EVERY[c.timing.every]].filter(Boolean).join(', '),
-          ),
+        c.timing && el('span', { class: 'time' }, time),
         now && el('span', { class: 'doing', title: live ? '' : now }, live ? say(now) : now),
         el(
           'small',
           {},
-          [
-            (c.timing?.to ?? c.by) !== 'hermes' && PLACES[c.place]?.what,
-            c.repo && say(c.repo),
-            !c.timing && ago(c.moved),
-          ]
+          [(c.timing?.to ?? c.by) !== 'hermes' && PLACES[c.place]?.what, c.repo && say(c.repo), !c.timing && time]
             .filter(Boolean)
             .join(' · '),
         ),
@@ -174,12 +174,17 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
       lanes[id].hidden = link === 'off' && !mine.length;
       lanes[id].toggleAttribute('data-off', !!link && link !== 'up');
       count[id].textContent = mine.length || '';
-      const top = list[id].scrollTop;
-      list[id].replaceChildren(
-        ...(mine.length ? mine.map(card) : [el('li', { class: 'none' }, link === 'down' ? 'Not connected.' : hint)]),
-      );
-      list[id].scrollTop = top;
+      const want = mine.length
+        ? mine.map(card)
+        : [el('li', { class: 'none' }, link === 'down' ? 'Not connected.' : hint)];
+      const has = list[id].children;
+      want.forEach((li, i) => {
+        if (has[i] !== li) list[id].insertBefore(li, has[i] ?? null);
+      });
+      while (has.length > want.length) list[id].lastChild.remove();
     }
+    const left = new Set(cards.map((c) => c.id));
+    for (const id of made.keys()) if (!left.has(id)) made.delete(id);
     clear.hidden = !cards.some((c) => c.lane === 'done');
     if (at) root.querySelector(`[data-id="${at}"] .${which || 'open'}`)?.focus({ preventScroll: true });
   }

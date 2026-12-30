@@ -263,6 +263,8 @@ export class OpenCode implements Backend {
   #whynot = '';
   #checking = false;
   #missed = 0;
+  /** Something happened since the jobs were last worked out. */
+  #stale = false;
 
   constructor(config: Config, store: Store) {
     this.#config = config;
@@ -270,6 +272,9 @@ export class OpenCode implements Backend {
     this.#auth = 'Basic ' + Buffer.from(`${config.opencode.user}:${config.opencode.password}`).toString('base64');
   }
   start(): void {
+    this.#store.before = () => {
+      if (this.#stale) this.#publish();
+    };
     this.#store.state.links.opencode = 'down';
     if (this.#config.opencode.page) this.#store.state.pages.opencode = `${this.#config.opencode.page}/?session=`;
     void this.#listen();
@@ -1034,7 +1039,8 @@ export class OpenCode implements Backend {
         } else say('note', 'Stopped');
         break;
     }
-    this.#publish();
+    this.#stale = true;
+    this.#store.changed();
   }
   #asked(s: Session, id: string): string {
     const a = s.asks.get(id);
@@ -1140,6 +1146,7 @@ export class OpenCode implements Backend {
     return name;
   }
   #publish(): void {
+    this.#stale = false;
     const jobs: Job[] = [];
     const families = this.#families();
     const roots = [...families].filter(([, f]) => this.#recent(f)).map(([id]) => this.#sessions.get(id)!);

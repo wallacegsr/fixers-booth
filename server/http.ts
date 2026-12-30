@@ -580,7 +580,7 @@ export function serve(
         streams.set(res, token(req));
         store.pages = streams.size;
         desk.watched();
-        // Every update carries how everything stands, and most of that is the same as before. Compressed in one go, a repeat costs next to nothing.
+        // Updates look much like the one before. Compressed in one go, a repeat costs next to nothing.
         const small = accepts(req).includes('gzip') ? createGzip({ level: 5 }) : null;
         if (small) {
           res.setHeader('content-encoding', 'gzip');
@@ -601,9 +601,11 @@ export function serve(
           'x-accel-buffering': 'no',
         });
         const send = (event: string, data: string): void => write(`event: ${event}\ndata: ${data}\n\n`);
-        send('state', JSON.stringify(store.state));
+        send('state', store.all());
         send('cards', store.cards);
-        const off = store.subscribe(send);
+        // A page from before 0.13.0 that is still open expects everything each time.
+        const parts = url.searchParams.has('parts');
+        const off = store.subscribe((event, data) => send(event, event === 'state' && !parts ? store.all() : data));
         const beat = setInterval(() => {
           if (signedIn(req, live)) write(': still here\n\n');
           else res.end();

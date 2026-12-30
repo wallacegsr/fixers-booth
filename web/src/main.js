@@ -1,6 +1,6 @@
 import { createAlerts } from './alerts.js';
 import { createBoard } from './board.js';
-import { LIVE, STATUS, byTouch, dialog } from './dom.js';
+import { LIVE, STATUS, byTouch, dialog, merge, put } from './dom.js';
 import { createHistory } from './history.js';
 import { count, createPanel } from './panel.js';
 import { PLACES, createModels, createTip } from './places.js';
@@ -119,13 +119,13 @@ function show() {
     const v = online ? state.links[k] : 'down';
     e.dataset.link = v;
     e.title = text[v];
-    e.querySelector('span').textContent = v === 'up' ? '' : text[v];
+    put(e.querySelector('span'), v === 'up' ? '' : text[v]);
   }
-  $('total').textContent = count(total);
+  put($('total'), count(total));
   $('gauge').title = `Shows usage in detail. The tank is full at ${count(state.gauge)} tokens`;
   const need = [state.hermes, ...state.jobs].filter((j) => j.status === 'needs').length;
   document.title = (need ? `(${need}) Needs you - ` : '') + state.name;
-  $('alert').firstElementChild.textContent = need ? `${need} waiting for you` : '';
+  put($('alert').firstElementChild, need ? `${need} waiting for you` : '');
   $('alert').hidden = !need;
   const working = state.jobs.filter((j) => j.status === 'working');
   const paused = state.jobs.filter((j) => j.status === 'paused');
@@ -177,7 +177,10 @@ function open(me) {
   measure();
   panel ??= createPanel($('side'), {
     act,
-    onChoose: (id) => stage?.choose(id),
+    onChoose: (id) => {
+      picked = id;
+      stage?.choose(id);
+    },
     onPlace: (name, id) => travel(name, together() ? '' : id),
     here: () => (stage && !together() && $('app').dataset.view === 'scene' ? stage.stats().where : 'room'),
     lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines),
@@ -242,40 +245,25 @@ function open(me) {
     onJob: (repo) => panel.startIn(repo),
     warn: panel.warn,
   });
-  // Going light by itself is not remembered: that may have been one slow moment.
-  if (!stage) {
-    try {
-      stage = createStage($('view'), $('labels'), {
-        start: load('place'),
-        onPick: (id) => panel.choose(id),
-        onVisit: (id) => meet(id, false),
-        onGo: (name) => travel(name),
-        onLite: () => {
-          $('effects').checked = true;
-        },
-      });
-      stage.setLite(saved('lite'), saved('lite'));
-    } catch (e) {
-      console.error(e);
-      $('flat').hidden = false;
-      $('flat').nextElementSibling.hidden = true;
-      for (const b of places) b.hidden = !FLAT.has(b.dataset.place);
-    }
-    travel(load('place') ?? 'street');
-  }
+  if (!stage && FLAT.has(load('place'))) travel(load('place'));
   stream?.close();
-  stream = new EventSource('/api/stream?key=' + encodeURIComponent(mine().stream ?? ''));
+  stream = new EventSource('/api/stream?parts&key=' + encodeURIComponent(mine().stream ?? ''));
   stream.addEventListener('state', (e) => {
     const back = !online;
     online = true;
-    state = JSON.parse(e.data);
+    state = merge(state, JSON.parse(e.data));
     show();
     if (back) panel.reload();
     const now = [state.hermes, ...state.jobs].map((a) => a.status + a.ask?.id).join();
     if (now !== stood) told = 0; // so that whoever is here is known to have seen this
     stood = now;
     // Coming to the page counts as being here. A page that connects again by itself does not.
-    if (!greeted) here();
+    if (!greeted) {
+      here();
+      // The agents go first: making the scene takes longer than everything else.
+      if (!tried && !FLAT.has(load('place')))
+        requestAnimationFrame(() => setTimeout(() => tried || travel(load('place') ?? 'street')));
+    }
     greeted = true;
     alerts.watch(state);
   });
@@ -391,8 +379,36 @@ $('gauge').addEventListener('click', () => usage?.show());
 function mark(name) {
   for (const b of places) b.setAttribute('aria-pressed', String(b.dataset.place === name));
 }
+let tried = false;
+let picked = null;
+/** Makes the scene, the first time someone goes there. */
+function build(start) {
+  tried = true;
+  try {
+    stage = createStage($('view'), $('labels'), {
+      start,
+      onPick: (id) => panel.choose(id),
+      onVisit: (id) => meet(id, false),
+      onGo: (name) => travel(name),
+      // Going light by itself is not remembered: that may have been one slow moment.
+      onLite: () => {
+        $('effects').checked = true;
+      },
+    });
+  } catch (e) {
+    console.error(e);
+    $('flat').hidden = false;
+    $('flat').nextElementSibling.hidden = true;
+    for (const b of places) b.hidden = !FLAT.has(b.dataset.place);
+    return;
+  }
+  stage.setLite(saved('lite'), saved('lite'));
+  stage.choose(picked);
+  show();
+}
 /** Goes to a place, to the board or to the projects. The scene stops drawing while one of those two is open. */
 function travel(to, who) {
+  if (!tried && !FLAT.has(to)) build(to);
   const flat = FLAT.has(to) || !stage;
   const name = FLAT.has(to) ? to : stage ? stage.go(to, who) : 'board';
   for (const id of ['view', 'labels']) $(id).hidden = flat;

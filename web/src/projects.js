@@ -1,7 +1,7 @@
 // The projects in the workspace and how they stand in Git: clone, get updates, switch branch, commit and push.
 // Git runs in the OpenCode container. No agent and no model is involved.
 import { createChanges } from './changes.js';
-import { LIVE, ago, copyButton, el, readable } from './dom.js';
+import { LIVE, ago, copyButton, el, put, readable } from './dom.js';
 
 const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
 
@@ -257,21 +257,20 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     const work = state.git.find((w) => w.repo === p.name);
     const busy = work?.status === 'running';
     const live = jobs(p);
-    r.name.textContent = p.name;
-    r.branch.textContent = p.branch;
+    put(r.name, p.name);
+    put(r.branch, p.branch);
     r.branch.hidden = !p.branch;
-    r.last.textContent = [p.last, p.at && ago(p.at)].filter(Boolean).join(' · ');
+    put(r.last, [p.last, p.at && ago(p.at)].filter(Boolean).join(' · '));
     const how = [
       live.length && `${live.map((j) => j.code).join(', ')} at work`,
       p.changed && many(p.changed, 'changed file'),
       p.ahead && `${p.ahead} to push`,
       p.behind && many(p.behind, 'update'),
     ].filter(Boolean);
-    r.how.textContent = p.trouble
-      ? 'Needs attention'
-      : !p.git
-        ? 'Not in Git'
-        : how.join(' · ') || (p.last ? 'Up to date' : 'Empty');
+    put(
+      r.how,
+      p.trouble ? 'Needs attention' : !p.git ? 'Not in Git' : how.join(' · ') || (p.last ? 'Up to date' : 'Empty'),
+    );
     r.node.dataset.how = p.trouble ? 'trouble' : live.length ? 'live' : how.length ? 'todo' : '';
     const said = JSON.stringify(work ?? '');
     if (r.said !== said) {
@@ -359,8 +358,8 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     list.hidden = hidden;
     check.hidden = add.hidden = hidden || none;
     clone.hidden = hidden || !(adding || (none && tick));
-    add.textContent = adding ? 'Cancel' : 'Add project';
-    note.textContent = hidden
+    put(add, adding ? 'Cancel' : 'Add project');
+    const words = hidden
       ? 'Hidden. Turn off "Hide details" to see your projects.'
       : down
         ? 'OpenCode is not connected, and the projects are in its container.'
@@ -372,6 +371,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
           ]
             .filter(Boolean)
             .join(' ');
+    put(note, words);
     if (hidden) {
       for (const r of rows.values()) r.node.remove();
       rows.clear();

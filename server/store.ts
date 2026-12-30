@@ -290,7 +290,7 @@ export class Store {
   #lines = new Map<string, Line[]>();
   #listeners = new Set<Listener>();
   #timer: NodeJS.Timeout | null = null;
-  #last = '';
+  #last = new Map<string, string>();
   constructor(name: string, demo: boolean, gauge = 1_000_000) {
     this.state = {
       name,
@@ -311,13 +311,34 @@ export class Store {
       alerts: null,
     };
   }
-  /** Call after any edit. Bursts are sent as one update, and identical states are not sent. */
+  /** Everything, for a page that has just opened. */
+  all(): string {
+    if (this.#timer) this.#last.clear(); // the update on its way may undo something in here, so it brings everything too
+    return JSON.stringify({ ...this.state, ids: this.state.jobs.map((j) => j.id) });
+  }
+  /** Runs before an update goes out, for what only has to be worked out once for a whole burst. */
+  before: () => void = () => {};
+  /** Call after any edit. Bursts are sent as one update, with only the parts and the jobs that changed. "ids" says which jobs there are, in order. */
   changed(): void {
     this.#timer ??= setTimeout(() => {
+      try {
+        this.before(); // the timer is still set, so this does not start another one
+      } catch (e) {
+        console.error('An update could not be worked out:', (e as Error).message);
+      }
       this.#timer = null;
-      const s = JSON.stringify(this.state);
-      if (s === this.#last) return;
-      this.#last = s;
+      const { jobs, ...rest } = this.state;
+      const now = new Map<string, string>();
+      const fresh = (key: string, value: unknown): boolean => {
+        const s = JSON.stringify(value);
+        now.set(key, s);
+        return s !== this.#last.get(key);
+      };
+      const some = jobs.filter((j) => fresh('job ' + j.id, j));
+      const parts = Object.entries({ ...rest, ids: jobs.map((j) => j.id) }).filter(([k, v]) => fresh(k, v));
+      this.#last = now;
+      if (!some.length && !parts.length) return;
+      const s = JSON.stringify({ ...Object.fromEntries(parts), jobs: some });
       for (const fn of this.#listeners) fn('state', s);
     }, 120);
   }

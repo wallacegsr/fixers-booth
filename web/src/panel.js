@@ -170,6 +170,7 @@ export function createPanel(
   }
   /** Says in an empty box what it is for, and how to send. */
   function ask(box, what) {
+    if (box.ariaLabel === what) return;
     box.ariaLabel = what;
     box.placeholder = byTouch() ? what : `${what}\nEnter sends, Ctrl+Enter starts a new line`;
   }

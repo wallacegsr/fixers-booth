@@ -11,6 +11,15 @@ export function el(tag, props = {}, ...children) {
   node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
   return node;
 }
+/** How everything stands after an update, which has only the parts and the jobs that changed. */
+export function merge(was, { ids, jobs, ...rest }) {
+  const known = new Map([...(was?.jobs ?? []), ...jobs].map((j) => [j.id, j]));
+  return { ...was, ...rest, jobs: (ids ?? was.jobs.map((j) => j.id)).map((id) => known.get(id)) };
+}
+/** Writes a text only when it is another one: the same words again would still make the browser lay out the page. */
+export const put = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
 export const STATUS = {
   idle: 'Idle',
   working: 'Working',
