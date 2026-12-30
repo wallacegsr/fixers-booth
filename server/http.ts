@@ -335,7 +335,7 @@ export function serve(
         ['/', 'index.html', 'text/html; charset=utf-8'],
         ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
         ['/style.css', 'style.css', 'text/css; charset=utf-8'],
-        ...['icon', 'plan', 'build', 'review'].map((n) => [`/${n}.svg`, `${n}.svg`, 'image/svg+xml'] as const),
+        ...['icon', 'logo', 'plan', 'build', 'review'].map((n) => [`/${n}.svg`, `${n}.svg`, 'image/svg+xml'] as const),
       ] as const
     ).map(([path, name, type]) => {
       const body = readFileSync(join(dist, name));

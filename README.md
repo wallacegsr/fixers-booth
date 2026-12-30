@@ -2,7 +2,7 @@
 
 <img src="web/icon.svg" width="112" height="112" alt="">
 
-<h1>Fixer's Booth</h1>
+<h1><img src="web/logo.svg" width="560" alt="Fixer's Booth"></h1>
 
 <p>
 <strong>A 3D cyberpunk scene for the coding agents on your own server.</strong><br>

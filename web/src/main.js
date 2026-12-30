@@ -70,6 +70,10 @@ async function call(path, body) {
   return data;
 }
 const act = (action) => call('/api/act', action);
+/** The page shows the name as it is drawn. A name of your own takes its place, in letters. */
+const title = (node, name) => {
+  if (name !== node.querySelector('img')?.alt) node.textContent = name;
+};
 /** Asks before something that cannot be taken back. */
 const sure = (title, text, yes) =>
   new Promise((done) => {
@@ -169,7 +173,7 @@ function open(me) {
   $('app').hidden = false;
   $('leave').hidden = me.demo;
   $('demo').hidden = !me.demo;
-  $('name').textContent = me.name;
+  title($('name'), me.name);
   measure();
   panel ??= createPanel($('side'), {
     act,
@@ -333,7 +337,7 @@ function door() {
 async function start() {
   try {
     const me = await call('/api/me');
-    $('door-name').textContent = me.name;
+    title($('door-name'), me.name);
     document.title = me.name;
     if (me.in) open(me);
     else door();
