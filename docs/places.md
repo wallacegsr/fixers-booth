@@ -53,11 +53,11 @@ OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.
 
 ## Choosing a model for each
 
-**Places**, below the picture, sets the model and effort for each. A review by another
+**Settings**, below the picture, has the model and effort for each. A review by another
 model than the one that built it is more likely to see what that one missed. Until you pick
 one, OpenCode uses its usual model. A change is for new jobs only.
 
-![Picking a model for each place](images/places.jpg)
+![Settings, with a model for each place](images/settings.jpg)
 
 ## Finding your way around
 
@@ -73,7 +73,8 @@ one, OpenCode uses its usual model. A change is for new jobs only.
   whoever is working on it. Click the place's tab to see all of it again.
 - **Looking around.** Drag to turn the scene and scroll to zoom, or use the arrow keys and
   plus and minus.
-- **All jobs at once.** To see all jobs in every place, choose that under **Places**.
+- **All jobs at once.** To see all jobs in every place, turn that on under **Settings**.
+- **On a slow device.** **Fewer effects**, also under **Settings**, makes the picture lighter.
 
 ## The Steep End
 

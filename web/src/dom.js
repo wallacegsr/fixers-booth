@@ -137,6 +137,21 @@ export function readable(box) {
   );
 }
 
+/** Gives a dialog its title and a Close button. A click next to it closes it too. */
+export function dialog(box, title) {
+  box.prepend(
+    el(
+      'header',
+      {},
+      el('h2', {}, title),
+      el('button', { type: 'button', class: 'act', onclick: () => box.close() }, 'Close'),
+    ),
+  );
+  box.addEventListener('click', (e) => {
+    if (e.target === box) box.close();
+  });
+}
+
 let touch; // asked when it is first needed, so tests without a browser can use this file
 export const byTouch = () => (touch ??= matchMedia('(pointer: coarse)')).matches;
 /** Enter sends, Ctrl+Enter (or Shift, or Cmd on a Mac) starts a new line. On a touch screen Enter stays a new line. */

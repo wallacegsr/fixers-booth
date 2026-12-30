@@ -12,6 +12,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
   let tick = 0;
   let timer = 0;
   let trouble = '';
+  let adding = false;
   const rows = new Map();
   const drafts = new Map();
   const say = (t) => (hidden ? 'Hidden' : t);
@@ -31,6 +32,11 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     autocomplete: 'off',
     spellcheck: false,
   });
+  function added() {
+    address.value = folder.value = '';
+    adding = false;
+    render();
+  }
   const clone = el(
     'form',
     {
@@ -39,10 +45,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
         e.preventDefault();
         const url = address.value.trim();
         if (!url) return address.focus();
-        void send({ type: 'git-clone', url, repo: folder.value.trim() }, () => {
-          address.value = '';
-          folder.value = '';
-        });
+        void send({ type: 'git-clone', url, repo: folder.value.trim() }, added);
       },
     },
     address,
@@ -59,10 +62,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
             folder.placeholder = 'Name it here first';
             return folder.focus();
           }
-          void send({ type: 'git-new', repo }, () => {
-            address.value = '';
-            folder.value = '';
-          });
+          void send({ type: 'git-new', repo }, added);
         },
       },
       'New empty project',
@@ -73,9 +73,22 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     { type: 'button', class: 'mini', onclick: () => void send({ type: 'git-check' }) },
     'Check all for updates',
   );
+  const add = el(
+    'button',
+    {
+      type: 'button',
+      class: 'mini',
+      onclick: () => {
+        adding = !adding;
+        render();
+        if (adding) address.focus();
+      },
+    },
+    'Add project',
+  );
   const note = el('p', { class: 'hint' });
   const list = el('div', { id: 'projects-list' });
-  root.append(clone, el('div', { class: 'over' }, note, check), list);
+  root.append(el('div', { class: 'over' }, note, check, add), clone, list);
 
   const jobs = (p) => state.jobs.filter((j) => j.repo === p.name && LIVE.has(j.status));
   /** Asks first when an agent is at work in the project. */
@@ -343,18 +356,24 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
   }
   function render() {
     if (!state || root.hidden) return;
-    clone.hidden = list.hidden = check.hidden = hidden;
     const down = state.links.opencode !== 'up';
+    const none = !state.projects.length && !state.git.length;
+    list.hidden = hidden;
+    check.hidden = add.hidden = hidden || none;
+    clone.hidden = hidden || !(adding || (none && tick));
+    add.textContent = adding ? 'Cancel' : 'Add project';
     note.textContent = hidden
       ? 'Hidden. Turn off "Hide details" to see your projects.'
       : down
         ? 'OpenCode is not connected, and the projects are in its container.'
         : trouble ||
-          (state.projects.length
-            ? 'Only clone what you trust: OpenCode also uses settings and plugins that come with a project.'
-            : tick
-              ? 'No projects yet. Clone one, or make an empty one.'
-              : 'Reading…');
+          [
+            none && (tick ? 'No projects yet. Clone one, or make an empty one.' : 'Reading…'),
+            !clone.hidden &&
+              'Only clone what you trust: OpenCode also uses settings and plugins that come with a project.',
+          ]
+            .filter(Boolean)
+            .join(' ');
     if (hidden) {
       for (const r of rows.values()) r.node.remove();
       rows.clear();

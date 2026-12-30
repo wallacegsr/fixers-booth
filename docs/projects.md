@@ -3,8 +3,8 @@
 **Projects**, next to the board, lists the folders in your workspace with their branch,
 changed files, and what there is to push or to get. From there you can:
 
-- **Clone** a repository. `owner/name` means GitHub, and any `https` or `ssh` address works
-  too. Or make a **New empty project**.
+- **Add a project**: clone a repository, or make a new empty one. `owner/name` means GitHub,
+  and any `https` or `ssh` address works too.
 - **Check for updates** and get them. Only if that needs no merge; otherwise it changes
   nothing and says so.
 - Switch to another branch or create one.

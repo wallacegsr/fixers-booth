@@ -105,7 +105,7 @@ container's console as the user OpenCode runs as (for example `node`), and:
    `OPENCODE_CLAUDE_PATH: /home/node/.local/bin/claude` to the `environment` of the
    OpenCode service, with the home folder of that user, and update the stack.
 4. In OpenCode, type `/connect` and pick **Claude Agent**. Then choose a Claude model for a
-   place in **Places** and give it a job. The bar appears by itself, or when you open
+   place in **Settings** and give it a job. The bar appears by itself, or when you open
    **Usage**.
 
 Keep that user's home folder in a volume, or the sign-in is gone when the container is made
@@ -142,7 +142,7 @@ Git saves this in `~/.gitconfig` and `~/.git-credentials`. Two things to know:
 
 Fixer's Booth can send a short message when an agent needs you, finishes or stops with an
 error, also when the page is closed. It is off until you set `BOOTH_ALERT_URL` on the
-`booth` service. Then press **Alerts**, and **Send a test**.
+`booth` service. Then press **Settings**, and **Send a test**.
 
 **With [ntfy](https://ntfy.sh)**, a free app for Android and iPhone:
 

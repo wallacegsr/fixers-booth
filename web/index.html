@@ -41,15 +41,13 @@
     <p id="offline" role="alert" hidden>Not connected. Trying again…</p>
     <p id="flat" hidden>The 3D view needs WebGL 2. Everything else still works.</p>
     <div id="tools">
-      <button type="button" id="pause-all" hidden>Pause all</button>
-      <button type="button" id="resume-all" hidden>Resume all</button>
-      <button type="button" id="stop-all" hidden>Stop all</button>
-      <span></span>
-      <button type="button" id="places-set" title="What each place is for, and which model works there">Places</button>
-      <button type="button" id="alerts" aria-pressed="false" title="Tells you when an agent needs you or is done, in this browser or on your phone">Alerts</button>
-      <button type="button" id="effects" aria-pressed="false">Fewer effects</button>
-      <button type="button" id="hide" aria-pressed="false">Hide details</button>
-      <button type="button" id="leave">Sign out</button>
+      <div id="all" role="group" aria-label="All agents">
+        <button type="button" id="pause-all" hidden>Pause all</button>
+        <button type="button" id="resume-all" hidden>Resume all</button>
+        <button type="button" id="stop-all" hidden>Stop all</button>
+      </div>
+      <button type="button" id="hide" aria-pressed="false" title="Hides titles, text and commands from whoever looks over your shoulder">Hide details</button>
+      <button type="button" id="settings">Settings</button>
     </div>
   </section>
 
@@ -59,25 +57,20 @@
     <div id="list"></div>
 
     <form id="fresh" hidden>
-      <h2 id="fresh-title">New job</h2>
-      <div class="over-box"><label for="job">What should be done?</label><button type="button" class="mini" id="job-add">Add picture</button></div>
-      <textarea id="job" rows="5" maxlength="20000"></textarea>
+      <div class="over-box"><h2 id="fresh-title">New job</h2><button type="button" class="mini" id="job-add">Add picture</button></div>
+      <textarea id="job" rows="5" maxlength="20000" aria-label="What should be done?"></textarea>
       <div class="pictures" id="job-pictures" hidden></div>
       <p class="hint" id="job-hint"></p>
-      <fieldset id="via"><legend>Who should take it?</legend>
-        <label class="pick"><input type="radio" name="via" value="hermes" checked><span>Hermes</span></label>
-        <label class="pick"><input type="radio" name="via" value="opencode"><span>OpenCode</span></label>
-        <label class="pick"><input type="radio" name="via" value="todo"><span>Nobody yet</span></label>
-      </fieldset>
-      <p class="hint" id="via-hint"></p>
-      <fieldset id="where" hidden><legend>What kind of work is it?</legend>
-        <label class="pick"><input type="radio" name="place" value="street"><span>Plan</span></label>
-        <label class="pick"><input type="radio" name="place" value="room" checked><span>Build</span></label>
-        <label class="pick"><input type="radio" name="place" value="alley"><span>Review</span></label>
+      <div class="set"><span>Who</span>
+        <fieldset class="seg" aria-label="Who should do it?"><label><input type="radio" name="via" value="hermes" checked><span>Hermes</span></label><label><input type="radio" name="via" value="opencode"><span>OpenCode</span></label><label><input type="radio" name="via" value="todo"><span>Nobody yet</span></label></fieldset>
+        <p class="hint" id="via-hint"></p>
+      </div>
+      <div class="set" id="where" hidden><span>Kind</span>
+        <fieldset class="seg" aria-label="What kind of work is it?"><label><input type="radio" name="place" value="street"><span><img src="plan.svg" alt="" width="20" height="20">Plan</span></label><label><input type="radio" name="place" value="room" checked><span><img src="build.svg" alt="" width="20" height="20">Build</span></label><label><input type="radio" name="place" value="alley"><span><img src="review.svg" alt="" width="20" height="20">Review</span></label></fieldset>
         <p class="hint"><span id="where-hint"></span> <button type="button" id="where-models">Change model</button></p>
-      </fieldset>
-      <div id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>
-      <div id="time-row"><label for="every">When</label>
+      </div>
+      <div class="set" id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>
+      <div class="set" id="time-row"><label for="every">When</label>
         <div class="row"><select id="every"><option value="now">Now</option><option value="">Once, later</option><option value="day">Every day</option><option value="weekday">Every weekday</option><option value="week">Every week</option></select><input type="datetime-local" id="at" aria-label="Date and time" hidden></div>
         <p class="hint" id="time-hint"></p>
       </div>
@@ -95,11 +88,11 @@
       <div id="log" role="region" aria-label="Activity" tabindex="0"></div>
       <form id="talk">
         <div id="waiting" hidden></div>
-        <div class="over-box"><label for="say" id="say-label">Add instructions</label><button type="button" class="mini" id="say-add">Add picture</button></div>
         <textarea id="say" rows="2" maxlength="20000"></textarea>
         <div class="pictures" id="say-pictures" hidden></div>
         <div class="row">
-          <fieldset id="when" aria-label="When to pass it on"><label><input type="radio" name="when" value="now" checked><span>At its next step</span></label><label><input type="radio" name="when" value="next"><span>When it finishes</span></label></fieldset>
+          <fieldset id="when" class="seg" aria-label="When it reads this"><label title="It reads this before its next step"><input type="radio" name="when" value="now" checked><span>Next step</span></label><label title="It reads this when it has finished what it is doing"><input type="radio" name="when" value="next"><span>When done</span></label></fieldset>
+          <button type="button" class="mini" id="say-add">Add picture</button>
           <button class="act main" id="send">Send</button>
         </div>
       </form>
@@ -107,10 +100,18 @@
     <p id="note" role="alert" hidden></p>
   </aside>
 </main>
-<dialog id="usage-box" aria-label="Usage"></dialog>
-<dialog id="alerts-box" aria-label="Alerts"></dialog>
-<dialog id="history-box" aria-label="History"></dialog>
-<dialog id="places-box" aria-label="Places"></dialog>
+<dialog class="box" id="usage-box" aria-label="Usage"></dialog>
+<dialog class="box" id="history-box" aria-label="History"></dialog>
+<dialog class="box" id="settings-box" aria-label="Settings">
+  <section id="models"></section>
+  <section id="alerts"></section>
+  <section>
+    <h3>View</h3>
+    <label class="pick"><input type="checkbox" id="effects"><span>Fewer effects<small>Lighter for this device</small></span></label>
+    <label class="pick"><input type="checkbox" id="together"><span>All jobs in every place<small>Otherwise each place shows its own, and the street shows everyone</small></span></label>
+  </section>
+  <button type="button" class="act" id="leave">Sign out</button>
+</dialog>
 <dialog id="sure" aria-labelledby="sure-what" aria-describedby="sure-why"><h2 id="sure-what"></h2><p id="sure-why"></p><div class="row"><button type="button" class="act stop" value="yes"></button><button type="button" class="act" value="">Cancel</button></div></dialog>
 <script src="app.js"></script>
 </body>

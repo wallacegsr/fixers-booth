@@ -25,7 +25,7 @@ function icon(what) {
   return c.toDataURL();
 }
 
-export function createAlerts(button, box, { on, onSave, onOpen, test }) {
+export function createAlerts(box, { on, onSave, onOpen, test }) {
   const can = () => 'Notification' in window && isSecureContext;
   const opened = Date.now();
   const last = new Map();
@@ -58,28 +58,21 @@ export function createAlerts(button, box, { on, onSave, onOpen, test }) {
 
   // ---- what you can set
   const line = () => el('p', { class: 'hint', role: 'status' });
-  const near = { note: line(), go: el('button', { type: 'button', class: 'act', onclick: () => void turn() }) };
+  const near = { note: line(), go: el('button', { type: 'button', class: 'mini', onclick: () => void turn() }) };
   const there = {
     note: line(),
     said: line(),
-    go: el('button', { type: 'button', class: 'act', onclick: () => void attempt() }, 'Send a test'),
+    go: el('button', { type: 'button', class: 'mini', onclick: () => void attempt() }, 'Send a test'),
   };
   box.append(
-    el(
-      'header',
-      {},
-      el('h2', {}, 'Alerts'),
-      el('button', { type: 'button', class: 'act', onclick: () => box.close() }, 'Close'),
-    ),
-    el('p', { class: 'hint' }, 'For when an agent needs you, finishes, or stops with an error.'),
-    el('section', {}, el('h3', {}, 'In this browser'), near.note, near.go),
-    el('section', {}, el('h3', {}, 'On your phone'), there.note, there.go, there.said),
+    el('h3', {}, 'Alerts', el('small', {}, 'when an agent needs you, finishes or stops with an error')),
+    el('div', { class: 'over-box' }, el('h4', {}, 'In this browser'), near.go),
+    near.note,
+    el('div', { class: 'over-box' }, el('h4', {}, 'On your phone'), there.go),
+    there.note,
+    there.said,
   );
-  box.addEventListener('click', (e) => {
-    if (e.target === box) box.close();
-  });
   const look = (why) => {
-    button.setAttribute('aria-pressed', String(active || !!far));
     near.go.textContent = active ? 'Turn off' : 'Turn on';
     near.go.setAttribute('aria-pressed', String(active));
     near.note.textContent =
@@ -140,18 +133,16 @@ export function createAlerts(button, box, { on, onSave, onOpen, test }) {
     onSave(true);
     return look();
   }
-  button.addEventListener('click', () => {
-    look();
-    say('');
-    if (far?.trouble) say(far.trouble, true);
-    box.showModal();
-  });
   look();
   addEventListener('focus', () => {
     for (const id of [...shown.keys()]) drop(id);
   });
 
   return {
+    show() {
+      look();
+      say(far?.trouble ?? '', !!far?.trouble);
+    },
     hide(on) {
       hidden = on;
     },

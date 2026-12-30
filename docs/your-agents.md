@@ -20,7 +20,7 @@ work in its own apps.
 
 - **Pause, resume and stop** one job or all of them. Pause takes effect before the next
   model call or tool call. A command that is already running finishes first.
-- **Add instructions** at a job's next step, or for when it finishes.
+- **Add instructions** for a job's next step, or for when it is done.
 - **Take a message back** as long as the agent has not read it. Those wait above the box
   where you type, and one you take back returns to it, so you can change it. Its pictures
   don't come back with it.
@@ -125,8 +125,8 @@ a terminal or a chat app stays there.
 
 ## Alerts
 
-**Alerts** tell you when an agent needs you, finishes or stops with an error. There are two
-kinds, and you can use both.
+Alerts tell you when an agent needs you, finishes or stops with an error. There are two
+kinds, both under **Settings**, and you can use them together.
 
 **In this browser**, while you are looking at something else. A click opens that job. An
 alert shows the agent's name and the job's title, never the command, and with **Hide

@@ -1,5 +1,5 @@
 // How much of each subscription is used, small in the scene and in full after a click.
-import { ago, el, resets } from './dom.js';
+import { ago, dialog, el, resets } from './dom.js';
 
 const level = (n) => (n >= 90 ? 'high' : n >= 70 ? 'mid' : 'low');
 /** A limit that was reset since the last reply is back at nothing. */
@@ -53,20 +53,8 @@ export function createUsage(hud, box, { spent, plans: ask, count }) {
       ),
     ),
   );
-  box.append(
-    el(
-      'header',
-      {},
-      el('h2', {}, 'Usage'),
-      el('button', { type: 'button', class: 'act', onclick: () => box.close() }, 'Close'),
-    ),
-    plans,
-    el('header', {}, el('h3', {}, 'Counted by OpenCode'), range),
-    table,
-  );
-  box.addEventListener('click', (e) => {
-    if (e.target === box) box.close();
-  });
+  dialog(box, 'Usage');
+  box.append(plans, el('header', {}, el('h3', {}, 'Counted by OpenCode'), range), table);
 
   async function load() {
     const mine = ++turn;

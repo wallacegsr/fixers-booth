@@ -8,7 +8,7 @@ export const PLACES = {
     sign: '茶',
     icon: 'plan.svg',
     what: 'Plan',
-    hint: "Plans, research and questions. Can't edit files.",
+    hint: "Plans, research and questions. Can't edit files, and asks before every command.",
   },
   room: {
     name: 'Chrome & Tonic',
@@ -24,7 +24,7 @@ export const PLACES = {
     sign: '麺',
     icon: 'review.svg',
     what: 'Review',
-    hint: "Looks over code and changes. Can't edit files.",
+    hint: "Looks over code and changes. Can't edit files, and asks before every command.",
   },
 };
 export const modelName = (c) =>
@@ -90,7 +90,8 @@ export function createTip(tip, tabs, news) {
 const same = (m, c) => m.provider === c.provider && m.id === c.id;
 const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
 
-export function createPlaces(box, { load, set, together, onTogether }) {
+/** Picks the model for each place. "box" is a part of the settings. */
+export function createModels(box, { load, set }) {
   let state = null;
   let kept = true;
   let got = null;
@@ -105,45 +106,7 @@ export function createPlaces(box, { load, set, together, onTogether }) {
     { class: 'hint', hidden: true },
     "These choices are lost when Fixer's Booth restarts. To keep them, add a volume at /data.",
   );
-  const pick = (value, label) =>
-    el(
-      'label',
-      { class: 'pick' },
-      el('input', {
-        type: 'radio',
-        name: 'together',
-        value,
-        checked: (value === 'yes') === together(),
-        onchange: () => onTogether(value === 'yes'),
-      }),
-      el('span', {}, label),
-    );
-  box.append(
-    el(
-      'header',
-      {},
-      el('h2', {}, 'Places'),
-      el('button', { type: 'button', class: 'act', onclick: () => box.close() }, 'Close'),
-    ),
-    el(
-      'p',
-      { class: 'hint' },
-      'Each place is for one kind of work. The model you pick is for jobs you start there from now on; jobs that already exist keep theirs.',
-    ),
-    problem,
-    rows,
-    lost,
-    el(
-      'fieldset',
-      { class: 'shows' },
-      el('legend', {}, 'Who you see in a place'),
-      pick('no', 'Only its own jobs'),
-      pick('yes', 'All jobs, in every place'),
-    ),
-  );
-  box.addEventListener('click', (e) => {
-    if (e.target === box) box.close();
-  });
+  box.append(el('h3', {}, 'Models', el('small', {}, 'for jobs you start from now on')), problem, rows, lost);
 
   async function choose(place, model) {
     warn('');
@@ -156,7 +119,7 @@ export function createPlaces(box, { load, set, together, onTogether }) {
   }
   let shown = '';
   function draw(again) {
-    if (!box.open || !state) return;
+    if (!box.closest('dialog').open || !state) return;
     lost.hidden = kept;
     const key = JSON.stringify([state.places, !!got]);
     if (key === shown && !again) return;
@@ -176,7 +139,7 @@ export function createPlaces(box, { load, set, together, onTogether }) {
           {
             id: `model-${id}`,
             disabled: !got,
-            'aria-label': `Model for ${p.name}`,
+            'aria-label': `Model for ${p.what}`,
             onchange: (e) => {
               const x = models[e.target.value];
               void choose(id, x ? { provider: x.provider, id: x.id, variant: '' } : null);
@@ -198,21 +161,21 @@ export function createPlaces(box, { load, set, together, onTogether }) {
             'select',
             {
               id: `effort-${id}`,
-              'aria-label': `Effort in ${p.name}`,
+              'aria-label': `Effort for ${p.what}`,
               onchange: (e) => void choose(id, { provider: now.provider, id: now.id, variant: e.target.value }),
             },
             el('option', { value: '', selected: !now.variant }, 'Usual effort'),
-            variants.map((v) => el('option', { value: v, selected: v === now.variant }, `Effort: ${v}`)),
+            variants.map((v) =>
+              el('option', { value: v, selected: v === now.variant }, `${v[0].toUpperCase()}${v.slice(1)} effort`),
+            ),
           );
         return el(
-          'section',
+          'div',
           { 'data-id': id },
-          el('span', { class: 'sign' }, el('img', { src: p.icon, alt: '' })),
+          el('h4', { title: p.name }, el('img', { src: p.icon, alt: '', width: 24, height: 24 }), p.what),
           el(
             'div',
             {},
-            el('h3', {}, p.name, el('small', {}, p.what)),
-            el('p', { class: 'hint' }, id === 'room' ? p.hint : `${p.hint} Every command asks you first.`),
             el('div', { class: 'row' }, model, effort),
             m?.price &&
               el('p', { class: 'hint' }, `${money(m.price[0])} in and ${money(m.price[1])} out per million tokens`),
@@ -224,7 +187,6 @@ export function createPlaces(box, { load, set, together, onTogether }) {
   }
   return {
     async show() {
-      box.showModal();
       warn('');
       draw(true);
       try {

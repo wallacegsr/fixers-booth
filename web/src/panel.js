@@ -171,6 +171,11 @@ export function createPanel(
       }
     }
   }
+  /** Says in an empty box what it is for, and how to send. */
+  function ask(box, what) {
+    box.ariaLabel = what;
+    box.placeholder = byTouch() ? what : `${what}\nEnter sends, Ctrl+Enter starts a new line`;
+  }
   const button = (text, kind, action, off) =>
     el(
       'button',
@@ -465,13 +470,13 @@ export function createPanel(
                 PLACES[a.place].name,
               ),
             ],
-            a.model && ['Model', el('span', { title: a.model }, a.model)],
+            a.model && ['Model', a.model],
             a.started && live && ['Running for', span(Date.now() - a.started)],
-            ['Tokens', count(a.tokens) + (a.cached ? ` + ${count(a.cached)} reused` : '')],
-            a.helpers && ['Helpers', String(a.helpers)],
+            ['Tokens', `${count(a.tokens)}${a.cached ? ` + ${count(a.cached)} reused` : ''} tokens`],
+            a.helpers && ['Helpers', `${a.helpers} helper${a.helpers > 1 ? 's' : ''}`],
           ]
             .filter(Boolean)
-            .flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]),
+            .map(([k, v]) => el('div', { title: k }, el('dt', { class: 'aloud' }, k), el('dd', {}, v))),
         ),
       ],
     );
@@ -545,14 +550,7 @@ export function createPanel(
     $('waiting').hidden = !a.waiting.length;
     const when = $('when');
     when.hidden = !live;
-    $('say-label').textContent =
-      chosen === 'hermes'
-        ? live
-          ? 'Add instructions'
-          : 'Ask Hermes'
-        : live
-          ? 'Add instructions'
-          : 'Give it more to do';
+    ask(input, live ? 'Add instructions' : chosen === 'hermes' ? 'Ask Hermes' : 'Give it more to do');
     $('send').disabled = !up;
   }
   /** What was taken back is ready to be changed, after what you were writing already. */
@@ -624,7 +622,6 @@ export function createPanel(
     const job = $('job');
     job.readOnly = !!live;
     $('fresh-title').textContent = card ? 'Card' : plan ? HAND_ON[plan.place].title : 'New job';
-    $('via').querySelector('legend').textContent = card ? 'Who should have it?' : 'Who should take it?';
     jobShots.use(slot());
     $('job-add').hidden = !!live;
     $('job-hint').textContent =
@@ -632,7 +629,6 @@ export function createPanel(
         ? `${card.pictures === 1 ? 'The picture' : 'The pictures'} that went along last time ${card.pictures === 1 ? 'is' : 'are'} not kept. Add ${card.pictures === 1 ? 'it' : 'them'} again if needed.`
         : '';
     $('repo-row').hidden = to === 'hermes' && !card && every() === 'now';
-    $('repo-row').querySelector('label').textContent = to === 'opencode' ? 'Project' : 'Project (optional)';
     $('via-hint').textContent = live
       ? same
         ? 'It is working on this now.'
@@ -645,11 +641,15 @@ export function createPanel(
     $('where').hidden = to !== 'opencode';
     for (const box of $('where').querySelectorAll('input')) box.disabled = !!live;
     const p = PLACES[where()];
-    $('where-hint').textContent = `At ${p.name}. ${p.hint} Uses ${modelName(state.places[where()])}.`;
-    section('repo', [state.repos, card?.id], () => {
+    $('where-hint').textContent = `${p.hint} Uses ${modelName(state.places[where()])}.`;
+    section('repo', [state.repos, card?.id, to === 'opencode'], () => {
       const was = card ? card.repo : $('repo').value;
       return [
-        el('option', { value: '' }, state.repos.length ? 'Pick a project' : 'No projects found'),
+        el(
+          'option',
+          { value: '' },
+          !state.repos.length ? 'No projects found' : to === 'opencode' ? 'Pick a project' : 'Optional',
+        ),
         ...state.repos.map((r) => el('option', { value: r, selected: r === was }, say(r))),
       ];
     });
@@ -882,7 +882,7 @@ export function createPanel(
     });
   });
   for (const box of [input, $('job')]) sendOnEnter(box);
-  if (!byTouch()) for (const box of [input, $('job')]) box.placeholder = 'Enter sends, Ctrl+Enter starts a new line';
+  ask($('job'), 'What should be done?');
   /** The up and down arrows bring back what you asked before, as in a terminal. */
   let back = -1;
   input.addEventListener('input', () => {

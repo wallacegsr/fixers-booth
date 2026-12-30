@@ -1,9 +1,9 @@
 import { createAlerts } from './alerts.js';
 import { createBoard } from './board.js';
-import { LIVE, STATUS, byTouch } from './dom.js';
+import { LIVE, STATUS, byTouch, dialog } from './dom.js';
 import { createHistory } from './history.js';
 import { count, createPanel } from './panel.js';
-import { PLACES, createPlaces, createTip } from './places.js';
+import { PLACES, createModels, createTip } from './places.js';
 import { createProjects } from './projects.js';
 import { URGENT } from './seats.js';
 import { createStage } from './stage.js';
@@ -193,7 +193,7 @@ function open(me) {
     patch: (id, file) =>
       call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch),
   });
-  alerts ??= createAlerts($('alerts'), $('alerts-box'), {
+  alerts ??= createAlerts($('alerts'), {
     on: saved('alerts'),
     test: () => act({ type: 'alert-test' }),
     onSave: (on) => save('alerts', on),
@@ -215,15 +215,7 @@ function open(me) {
     spent: (days) => ask('/api/spent', { days }).then((r) => r.models),
     plans: () => call('/api/plans').then((r) => r.trouble),
   });
-  models ??= createPlaces($('places-box'), {
-    load: () => call('/api/models'),
-    set: act,
-    together,
-    onTogether: (on) => {
-      save('together', on);
-      show();
-    },
-  });
+  models ??= createModels($('models'), { load: () => call('/api/models'), set: act });
   history ??= createHistory($('history-box'), {
     list: () => call('/api/talks').then((r) => r.talks),
     read: (id) => ask('/api/talk', { id }),
@@ -258,11 +250,14 @@ function open(me) {
         onPick: (id) => panel.choose(id),
         onVisit: (id) => meet(id, false),
         onGo: (name) => travel(name),
-        onLite: (on) => $('effects').setAttribute('aria-pressed', String(on)),
+        onLite: (on) => {
+          $('effects').checked = on;
+        },
       });
       stage.setLite(saved('lite'), saved('lite'));
     } catch (e) {
       console.error(e);
+      $('effects').disabled = true;
       for (const b of places) b.hidden = !FLAT.has(b.dataset.place);
     }
     travel(load('place') ?? 'street');
@@ -371,16 +366,23 @@ $('leave').addEventListener('click', async () => {
   keep('keys', '');
   location.reload();
 });
-function effects(on) {
-  $('effects').setAttribute('aria-pressed', String(on));
-  save('lite', on);
-}
-$('effects').addEventListener('click', () => {
-  const on = $('effects').getAttribute('aria-pressed') !== 'true';
-  effects(on);
-  stage?.setLite(on, true);
+dialog($('settings-box'), 'Settings');
+for (const id of ['settings', 'where-models'])
+  $(id).addEventListener('click', () => {
+    $('settings-box').showModal();
+    void models.show();
+    alerts.show();
+  });
+$('effects').checked = saved('lite');
+$('effects').addEventListener('change', (e) => {
+  save('lite', e.target.checked);
+  stage?.setLite(e.target.checked, true);
 });
-$('effects').setAttribute('aria-pressed', String(saved('lite')));
+$('together').checked = together();
+$('together').addEventListener('change', (e) => {
+  save('together', e.target.checked);
+  show();
+});
 const places = [...document.querySelectorAll('[data-place]')];
 const placeOf = (name) => places.find((b) => b.dataset.place === name);
 const tip = createTip($('tip'), Object.keys(PLACES).map(placeOf), news);
@@ -393,7 +395,7 @@ function mark(name) {
 function travel(to, who) {
   const flat = FLAT.has(to) || !stage;
   const name = FLAT.has(to) ? to : stage ? (stage.go(to, who) ?? 'street') : 'board';
-  for (const id of ['view', 'labels', 'effects']) $(id).hidden = flat;
+  for (const id of ['view', 'labels']) $(id).hidden = flat;
   $('flat').hidden = flat || !!stage;
   $('app').dataset.view = flat ? 'flat' : 'scene';
   board.open(name === 'board');
@@ -429,20 +431,9 @@ $('alert').firstElementChild.addEventListener('click', () => {
     if (j) meet(j.id);
   }
 });
-for (const id of ['places-set', 'where-models']) $(id).addEventListener('click', () => void models.show());
-let armed = 0;
-$('stop-all').addEventListener('click', async (e) => {
-  const b = e.currentTarget;
-  if (Date.now() > armed) {
-    armed = Date.now() + 4000;
-    b.textContent = 'Really stop everything?';
-    setTimeout(() => {
-      b.textContent = 'Stop all';
-    }, 4000);
+$('stop-all').addEventListener('click', async () => {
+  if (!(await sure('Stop everything?', 'Every agent stops where it is. What they changed so far stays.', 'Stop all')))
     return;
-  }
-  armed = 0;
-  b.textContent = 'Stop all';
   if (['working', 'needs'].includes(state.hermes.status)) await act({ type: 'stop', id: 'hermes' }).catch(() => {});
   await all('stop', ['working', 'paused', 'needs']); // Hermes first, so it cannot start another job meanwhile
 });

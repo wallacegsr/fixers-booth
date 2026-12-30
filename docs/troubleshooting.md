@@ -11,10 +11,10 @@
 | **Approve once** stays grey | The page can't show everything that would run, and says why above the button. Deny it, or approve it in OpenCode or Hermes. Or **Hide details** is on |
 | Projects says that a folder belongs to another user | Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R` |
 | A repository can't be cloned or pushed | If it's private, or for a push, [let Git sign in](install.md#let-git-sign-in) |
-| No alerts on your phone | Press **Alerts**, then **Send a test**: it says what is wrong. Home Assistant [never says so](install.md#alerts-on-your-phone), so look in its logs |
+| No alerts on your phone | Press **Settings**, then **Send a test**: it says what is wrong. Home Assistant [never says so](install.md#alerts-on-your-phone), so look in its logs |
 | The board is empty after a restart | It needs [a volume on `/data`](install.md#settings) |
 | A scheduled card did not start | The card says why. Fixer's Booth and the agent both have to be running [at that time](your-agents.md#start-it-later-or-again-and-again) |
-| An agent says it can't see a picture | The model it uses can't read pictures. Pick another one under **Places**, or in Hermes |
+| An agent says it can't see a picture | The model it uses can't read pictures. Pick another one under **Settings**, or in Hermes |
 
 ## Known limits
 

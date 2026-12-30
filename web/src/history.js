@@ -1,5 +1,5 @@
 // Earlier conversations with Hermes. Hermes keeps them; this shows them, and goes on in one when asked to.
-import { el } from './dom.js';
+import { dialog, el } from './dom.js';
 import { createLog } from './log.js';
 
 const DAY = 86_400_000;
@@ -59,19 +59,8 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
     foot,
   );
   const problem = el('p', { class: 'hint warn', role: 'alert', hidden: true });
-  box.append(
-    el(
-      'header',
-      {},
-      el('h2', {}, 'History'),
-      el('button', { type: 'button', class: 'act', onclick: () => box.close() }, 'Close'),
-    ),
-    problem,
-    el('div', { class: 'two' }, names, body),
-  );
-  box.addEventListener('click', (e) => {
-    if (e.target === box) box.close();
-  });
+  dialog(box, 'History');
+  box.append(problem, el('div', { class: 'two' }, names, body));
   const log = createLog(text, bar, { say, start: '', output, onBoard });
   const warn = (t) => {
     problem.textContent = t;
