@@ -52,7 +52,11 @@ test('settings that are empty, on one line or in another shape', () => {
 });
 
 /** Answers the way Ollama does, or like any server that speaks the OpenAI language. */
-async function modelServer(key, chat = () => '') {
+async function modelServer(
+  key,
+  chat = () => '',
+  list = { object: 'list', data: [{ id: 'local-one', object: 'model' }] },
+) {
   const asked = [];
   const about = {
     format: 'gguf',
@@ -69,7 +73,7 @@ async function modelServer(key, chat = () => '') {
     const json = (o, status = 200) =>
       res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(o));
     if (key && req.headers.authorization !== `Bearer ${key}`) return json({ error: 'no' }, 401);
-    if (req.url === '/v1/models') return json({ object: 'list', data: [{ id: 'local-one', object: 'model' }] });
+    if (req.url === '/v1/models') return json(list);
     if (req.url === '/api/tags')
       return json({
         models: ['qwen4:32b', 'gemma4:31b', '{env:HOME}', 'nomic-embed'].map((n, i) => ({
@@ -106,6 +110,7 @@ describe('adding models to a real OpenCode', { skip: missing }, () => {
   let booth;
   let ollama;
   let other;
+  let odd;
   let file;
   const data = mkdtempSync(join(tmpdir(), 'booth-providers-'));
   const models = async () => (await (await booth.get('/api/models')).json()).models;
@@ -118,7 +123,12 @@ describe('adding models to a real OpenCode', { skip: missing }, () => {
   const settings = () => readFileSync(file, 'utf8');
   before(async () => {
     const chat = () => parse(settings()).providers.fake.settings.baseURL + '/chat/completions';
-    [rig, ollama, other] = await Promise.all([openCodeRig(), modelServer('', chat), modelServer('sk-of-my-own', chat)]);
+    [rig, ollama, other, odd] = await Promise.all([
+      openCodeRig(),
+      modelServer('', chat),
+      modelServer('sk-of-my-own', chat),
+      modelServer('sk-of-my-own', chat, { models: [{ name: 'qwen4' }, { name: '{env:HOME}' }] }),
+    ]);
     file = join(rig.work, '../config/opencode/opencode.json');
     booth = await startBridge({
       OPENCODE_URL: rig.url,
@@ -135,6 +145,7 @@ describe('adding models to a real OpenCode', { skip: missing }, () => {
     await rig?.stop();
     ollama?.stop();
     other?.stop();
+    odd?.stop();
     rmSync(data, { recursive: true, force: true });
   });
 
@@ -177,7 +188,12 @@ describe('adding models to a real OpenCode', { skip: missing }, () => {
   });
   test('another server, with a key that stays out of the settings', async () => {
     const id = other.address.replace(/\W/g, '-');
-    await assert.rejects(add({ from: 'server', url: other.address, key: 'sk-wrong' }), /found no models/);
+    await assert.rejects(add({ from: 'server', url: other.address, key: 'sk-wrong' }), /refused that key, so nothing/);
+    await assert.rejects(add({ from: 'server', url: other.address }), /needs a key, so nothing/);
+    await assert.rejects(
+      add({ from: 'server', url: ollama.address + '/v2' }),
+      /answered 404 when asked for its models, so nothing/,
+    );
     assert.ok(!settings().includes(id));
     assert.match(
       await add({ from: 'server', url: other.address, key: 'sk-of-my-own' }),
@@ -194,6 +210,28 @@ describe('adding models to a real OpenCode', { skip: missing }, () => {
     await booth.act({ type: 'place', place: 'room', model: null });
     const { data: d } = await rig.api('GET', '/api/integration/' + id);
     assert.equal(d.connections.length, 1, 'the wrong key is gone');
+  });
+  test('a server whose list OpenCode does not get by itself, as before 2.6', async () => {
+    const id = odd.address.replace(/\W/g, '-');
+    const again = async (reads, key) =>
+      assert.match(
+        await add({ from: 'server', url: odd.address, key, reads }),
+        /1 model from 127.* qwen4\. .*add the server again/,
+      );
+    await again(64000, 'sk-of-my-own');
+    assert.deepEqual(await from(id), ['qwen4']);
+    assert.equal((await limits(id)).qwen4, 64000);
+    await booth.act({ type: 'place', place: 'room', model: { provider: id, id: 'qwen4', variant: '' } });
+    await until(() => booth.state.places.room, 'the choice');
+    await booth.act({ type: 'start', repo: 'demo-shop', text: 'say hello from the old one' });
+    assert.equal((await booth.is('say hello from the old one', 'done')).model, 'qwen4');
+    await booth.act({ type: 'place', place: 'room', model: null });
+    await again(32000, 'sk-of-my-own');
+    assert.equal((await limits(id)).qwen4, 32000);
+    assert.ok(!settings().includes('sk-of-my-own') && !settings().includes('{env:HOME}'));
+    const was = settings();
+    await assert.rejects(add({ from: 'server', url: odd.address }), /needs its key again, so nothing/);
+    assert.equal(settings(), was);
   });
   test('a provider with a key', async () => {
     const { offers } = await (await booth.get('/api/offers')).json();

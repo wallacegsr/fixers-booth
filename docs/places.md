@@ -84,7 +84,8 @@ Press **Add models to OpenCode** under **Settings**. No restart is needed.
   a long conversation without saying so. After pulling a new model, add the address once
   more to set it for that one.
 - **Another model server** is for anything that speaks the OpenAI language, such as LM
-  Studio, vLLM or llama.cpp, with a key if it wants one.
+  Studio, vLLM or llama.cpp, with a key if it wants one. From version 2.6 on, OpenCode
+  notices new models there by itself. With an older one, add the server again.
 - **A provider, with a key** is for the likes of OpenRouter, Anthropic or OpenAI. To sign
   in with a plan instead, use `/connect` in OpenCode. For Claude, see
   [Use your Claude subscription](install.md#use-your-claude-subscription).

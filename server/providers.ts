@@ -93,6 +93,8 @@ export async function offers({ api, at }: Reach): Promise<Offer[]> {
     .map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 80), on: p.connections.length > 0 }));
 }
 
+/** The IDs come from that server, and OpenCode fills in names in braces when it reads its settings, so odd ones stay out. */
+const PLAIN = /^[\w.:/@+-]+$/;
 const many = (n: number, more = ''): string => `${n} ${more}model${n === 1 ? '' : 's'}`;
 export async function supply(reach: Reach, a: SupplyAction): Promise<string> {
   return a.from === 'key' ? addKey(reach, a.provider, a.key) : addServer(reach, a);
@@ -113,6 +115,26 @@ async function addKey(reach: Reach, id: string, key: string): Promise<string> {
     ? `OpenCode has ${many(found)} from ${p.name} now. Whether the key is right shows when you use one.`
     : `OpenCode has the key, but shows no models from ${p.name} yet.`;
 }
+
+/** What a server says its models are, or why it doesn't. OpenCode before 2.6 can't ask this itself, and none says what went wrong. */
+async function listOf(url: string, key: string): Promise<{ ids: string[]; status: number }> {
+  try {
+    const r = await fetch(url + '/models', {
+      headers: { accept: 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!r.ok) return { ids: [], status: r.status };
+    const said: any = await r.json().catch(() => null);
+    const list = [said?.data, said?.models, said].find(Array.isArray) ?? [];
+    const ids = list.map((m: any) => m?.id ?? m?.model ?? m?.name).filter((m: unknown) => typeof m === 'string');
+    return { ids: ids.filter((m: string) => PLAIN.test(m)).slice(0, 200), status: r.status };
+  } catch {
+    return { ids: [], status: 0 }; // from here, at least: OpenCode may be somewhere else
+  }
+}
+/** Whether OpenCode's own machine gets an answer there. Without curl, that is not known. */
+const REACH = 'command -v curl >/dev/null || exit 0; curl -s -o /dev/null -m 10 -- "$1"';
 
 async function addServer(reach: Reach, a: Extract<SupplyAction, { url: string }>): Promise<string> {
   const { api, at } = reach;
@@ -153,46 +175,72 @@ async function addServer(reach: Reach, a: Extract<SupplyAction, { url: string }>
   const keys = async (): Promise<string[]> =>
     ((await api('GET', place).catch(() => null))?.data?.connections ?? []).flatMap((c: any) => c.id ?? []);
   const had = await keys();
-  await write(text);
+  const list = a.from === 'server' ? await listOf(a.url, a.key) : { ids: [], status: 0 };
+  const refused = list.status === 401 || list.status === 403;
+  if (refused && a.key) throw new Refused(`${host} refused that key, so nothing was changed.`);
+  if (refused && !had.length) throw new Refused(`${host} needs a key, so nothing was changed.`);
   // OpenCode reads its settings again by itself, and then asks the server for its models. What it had from an earlier
   // address goes away a moment later, so they have to be there a few times in a row.
   let found: Found[] = [];
   let given = !a.key;
-  for (let i = 0, same = 0; i < 40 && same < 3; i++) {
-    await sleep(250);
-    const now = (await api('GET', `/api/provider/${encodeURIComponent(id)}?${at}`).catch(() => null))?.data;
-    // Its key can only be given once OpenCode knows the server.
-    if (!given && (await api('GET', place).catch(() => null))?.data)
-      given = await giveKey(reach, id, a.key).then(
-        () => true,
-        () => false,
-      );
-    found = given && now?.settings?.baseURL === a.url ? await modelsOf(reach, id) : [];
-    same = found.length ? same + 1 : 0;
+  const look = async (tries: number): Promise<void> => {
+    await write(text);
+    for (let i = 0, same = 0; i < tries && same < 3; i++) {
+      await sleep(250);
+      const now = (await api('GET', `/api/provider/${encodeURIComponent(id)}?${at}`).catch(() => null))?.data;
+      // Its key can only be given once OpenCode knows the server.
+      if (!given && (await api('GET', place).catch(() => null))?.data)
+        given = await giveKey(reach, id, a.key).then(
+          () => true,
+          () => false,
+        );
+      found = given && now?.settings?.baseURL === a.url ? await modelsOf(reach, id) : [];
+      same = found.length ? same + 1 : 0;
+    }
+  };
+  await look(list.ids.length ? 24 : 40);
+  const listed = found.length > 0;
+  const near = listed || !list.ids.length || !(await reach.shell(REACH, [a.url + '/models'], 15)).code;
+  if (!listed && list.ids.length && near) {
+    for (const m of list.ids) text = change(text, ['models', m, 'limit', 'context'], a.reads);
+    await look(40);
   }
   if (!found.length) {
     await write(start);
     for (const k of await keys())
       if (!had.includes(k)) await api('DELETE', `/api/credential/${encodeURIComponent(k)}?${at}`).catch(() => {});
+    const why = list.ids.length
+      ? near
+        ? `${host} has models, but OpenCode did not take them up`
+        : `${host} has models, but OpenCode can't reach it`
+      : refused
+        ? `${host} needs its key again`
+        : list.status >= 400
+          ? `${host} answered ${list.status} when asked for its models`
+          : list.status
+            ? `${host} answered, but not with a list of models`
+            : `OpenCode found no models at ${host}`;
     throw new Refused(
-      `OpenCode found no models at ${host}, so nothing was changed. Use the address as OpenCode sees it: in a container, "localhost" is the container itself.`,
+      `${why}, so nothing was changed.${list.status ? '' : ' Use the address as OpenCode sees it: in a container, "localhost" is the container itself.'}`,
     );
   }
   // OpenCode only knows what a model could read at once. What the server allows is often less, and it does not say so.
-  // The IDs come from that server, so odd ones are left out: OpenCode fills in names in braces when it reads the file.
   const fits = (m: Found): boolean => (m.limit?.context ?? Infinity) <= a.reads;
-  const large = found.filter((m) => /^[\w.:/@+-]+$/.test(m.id) && !fits(m)).map((m) => m.id);
+  const large = found.filter((m) => PLAIN.test(m.id) && !fits(m)).map((m) => m.id);
   for (const m of large) text = change(text, ['models', m, 'limit', 'context'], a.reads);
   if (large.length) await write(text);
   for (let i = 0; i < 20 && large.length; i++) {
     await sleep(250);
     if ((await modelsOf(reach, id)).filter((m) => large.includes(m.id) && fits(m)).length === large.length) break;
   }
+  const more = listed
+    ? ''
+    : ' It will not notice other models there by itself, so add the server again when they change.';
   const useful = found.filter((m) => m.enabled && m.capabilities?.tools);
   return useful.length
     ? `OpenCode has ${many(useful.length)} from ${host} now: ${useful
         .slice(0, 6)
         .map((m) => m.id)
-        .join(', ')}${useful.length > 6 ? ' and more' : ''}.`
+        .join(', ')}${useful.length > 6 ? ' and more' : ''}.${more}`
     : `OpenCode found ${many(found.length)} at ${host}, but none that can use tools, which its jobs need.`;
 }

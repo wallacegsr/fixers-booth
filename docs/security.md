@@ -80,9 +80,10 @@ Please report security problems [privately](../SECURITY.md).
   mail addresses can be opened. When a link's words differ from its address, the site is
   shown behind it.
 - A key you give under **Add models to OpenCode** goes to OpenCode's own store, and one
-  under **Change Hermes' model server** to Hermes. It is not kept or logged here, and never
-  comes back to the page. Jobs send their prompts and files
-  to the server or provider you add, so add only ones you trust.
+  under **Change Hermes' model server** to Hermes. For a model server you add to OpenCode,
+  Fixer's Booth also uses the key once to ask that server for its models. It is not kept or
+  logged here, and never comes back to the page. Jobs send their prompts and files to the
+  server or provider you add, so add only ones you trust.
 - The names of the models you picked for the three places go along with what you ask Hermes.
 - Things that look like keys or passwords are masked, but don't rely on that to catch
   everything.
