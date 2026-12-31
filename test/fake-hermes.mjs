@@ -13,7 +13,7 @@ export async function fakeHermes(key) {
   const kept = [];
   const said = new Map(); // what was asked and answered, by conversation
   const calls = [];
-  const mood = { slow: null, broken: false, old: false };
+  const mood = { slow: null, broken: false, old: false, keeps: 0 };
   let n = 0;
   let swap;
   // Newest first, the way Hermes lists them. The one in the middle was shrunk, so it goes on under another ID.
@@ -129,6 +129,15 @@ export async function fakeHermes(key) {
         model: 'gemma4:31b',
         provider: 'custom',
       });
+    }
+    if (req.method === 'DELETE') {
+      const id = decodeURIComponent(path.slice('/api/sessions/'.length));
+      const at = sessions.findIndex((s) => s.id === id);
+      if (mood.keeps) return json(mood.keeps, mood.keeps === 200 ? { deleted: false } : { error: 'no' });
+      if (at < 0) return json(404, { error: { code: 'session_not_found' } });
+      const [{ _lineage_root_id: first, ...s }] = sessions.splice(at, 1);
+      if (first) sessions.push({ ...s, id: first }); // the part before it is the last one now
+      return json(200, { id, deleted: true });
     }
     if (path === '/api/sessions') {
       const q = new URL(req.url, 'http://x').searchParams;

@@ -170,7 +170,8 @@ export function parseAction(b: any): Asked {
     case 'new':
       return { type: 'new', id: 'hermes' };
     case 'continue':
-      return { type: 'continue', id: 'hermes', talk: talkID(b.talk) };
+    case 'forget':
+      return { type: b.type, id: 'hermes', talk: talkID(b.talk) };
     case 'approve':
       return { type: 'approve', id: target(b.id), ask: askID(b.ask) };
     case 'deny':

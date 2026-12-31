@@ -228,6 +228,7 @@ function open(me) {
     read: (id) => ask('/api/talk', { id }),
     output: (ref) => ask('/api/output', { id: 'hermes', ref }).then((r) => r.text),
     run: act,
+    sure,
     count,
     onBoard: (text) =>
       panel.run(

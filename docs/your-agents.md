@@ -119,6 +119,13 @@ the steps it took and what they printed. Reading changes nothing and costs no to
 the conversation you see roughly how many tokens Hermes reads again with every request in
 it, so you can decide whether a new one is cheaper.
 
+The search box finds a conversation by its title, or by how your first request in it starts.
+It doesn't look through everything that was said. The list goes back 200 conversations.
+
+**Delete** removes a conversation from Hermes for good, after asking you first. Hermes can't
+look it up later either. You can't delete the one you are in, or any while Hermes is working.
+A few things [stay behind](security.md#what-is-kept-and-what-is-sent).
+
 Only conversations that you started in Fixer's Booth are listed. What you do with Hermes in
 a terminal or a chat app stays there.
 

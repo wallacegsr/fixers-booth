@@ -1,4 +1,4 @@
-// Earlier conversations with Hermes. Hermes keeps them; this shows them, and goes on in one when asked to.
+// Earlier conversations with Hermes. Hermes keeps them; this shows them, and goes on in one or deletes it when asked to.
 import { dialog, el } from './dom.js';
 import { createLog } from './log.js';
 
@@ -25,7 +25,7 @@ const when = (t) => {
     : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
-export function createHistory(box, { list, read, output, run, count, onBoard, onDone }) {
+export function createHistory(box, { list, read, output, run, sure, count, onBoard, onDone }) {
   let state = null;
   let hidden = false;
   let talks = [];
@@ -35,6 +35,28 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
   const say = (t) => (hidden ? 'Hidden' : t);
   const titleOf = (t) => say(t.title || 'Untitled');
   const names = el('nav', { class: 'talks', 'aria-label': 'Conversations' });
+  const find = el('input', {
+    type: 'search',
+    placeholder: 'Search titles and first words',
+    'aria-label': 'Search titles and first words',
+    maxLength: 100,
+    autocomplete: 'off',
+    oninput: () => {
+      names.scrollTop = 0;
+      drawNames();
+    },
+    onkeydown: (e) => {
+      if (e.key !== 'Escape' || !find.value) return;
+      e.preventDefault(); // it empties the box first, and only then closes the window
+      find.value = '';
+      drawNames();
+    },
+  });
+  /** The ones with all the words in them, in any order. */
+  const found = () => {
+    const wanted = find.value.toLowerCase().split(/\s+/);
+    return talks.filter((t) => wanted.every((w) => `${t.title} ${t.first}`.toLowerCase().includes(w)));
+  };
   const head = el('div', { class: 'talk-head' });
   const bar = el('div', { class: 'logbar' }, el('h3', {}, 'Conversation'));
   const text = el('div', { class: 'log', role: 'region', 'aria-label': 'Conversation', tabIndex: 0 });
@@ -60,7 +82,7 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
   );
   const problem = el('p', { class: 'hint warn', role: 'alert', hidden: true });
   dialog(box, 'History');
-  box.append(problem, el('div', { class: 'two' }, names, body));
+  box.append(problem, el('div', { class: 'two' }, el('div', { class: 'finder' }, find, names), body));
   const log = createLog(text, bar, { say, start: '', output, onBoard });
   const warn = (t) => {
     problem.textContent = t;
@@ -70,7 +92,8 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
   function drawNames() {
     const parts = [];
     let last = '';
-    for (const t of talks) {
+    find.hidden = hidden || !talks.length;
+    for (const t of found()) {
       const g = groupOf(t.last);
       if (g !== last) parts.push(el('h3', {}, g));
       last = g;
@@ -94,7 +117,15 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
     names.replaceChildren(
       ...(parts.length
         ? parts
-        : [el('p', { class: 'hint' }, 'No conversations yet. They appear here after your first request to Hermes.')]),
+        : [
+            el(
+              'p',
+              { class: 'hint' },
+              talks.length
+                ? 'Nothing found. This looks at titles and first words, not at everything that was said.'
+                : 'No conversations yet. They appear here after your first request to Hermes.',
+            ),
+          ]),
     );
     names.scrollTop = at;
     if (focus) names.querySelector(`[data-id="${CSS.escape(focus)}"]`)?.focus();
@@ -119,6 +150,7 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
     );
     const busy = ['working', 'needs'].includes(state.hermes.status);
     const size = got && Math.round(got.size / 100) * 100;
+    const off = busy || state.links.hermes !== 'up';
     foot.hidden = !got;
     if (!got) return;
     foot.replaceChildren(
@@ -133,41 +165,72 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
               ? `This is a long one. Hermes reads about ${count(size)} tokens again with every request in it, and may say it is too long.`
               : `Hermes reads this again with every request in it: about ${size < 1000 ? 'a thousand' : count(size)} tokens.`,
       ),
-      t.current
-        ? el(
-            'button',
-            {
-              type: 'button',
-              class: 'act',
-              onclick: () => {
-                box.close();
-                onDone();
-              },
-            },
-            'Go to it',
-          )
-        : el(
-            'button',
-            {
-              type: 'button',
-              class: 'act main',
-              disabled: busy || state.links.hermes !== 'up',
-              onclick: async (e) => {
-                e.currentTarget.disabled = true;
-                warn('');
-                try {
-                  await run({ type: 'continue', id: 'hermes', talk: t.id });
+      ...(t.current
+        ? [
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'act',
+                onclick: () => {
                   box.close();
                   onDone();
-                } catch (err) {
-                  warn(err.message);
-                  drawTalk();
-                }
+                },
               },
-            },
-            'Continue',
-          ),
+              'Go to it',
+            ),
+          ]
+        : [
+            el(
+              'button',
+              { type: 'button', class: 'act stop', disabled: off, onclick: (e) => void remove(t, e.currentTarget) },
+              'Delete',
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                class: 'act main',
+                disabled: off,
+                onclick: async (e) => {
+                  e.currentTarget.disabled = true;
+                  warn('');
+                  try {
+                    await run({ type: 'continue', id: 'hermes', talk: t.id });
+                    box.close();
+                    onDone();
+                  } catch (err) {
+                    warn(err.message);
+                    drawTalk();
+                  }
+                },
+              },
+              'Continue',
+            ),
+          ]),
     );
+  }
+  async function remove(t, button) {
+    const yes = await sure(
+      `Delete "${titleOf(t)}"?`,
+      "This can't be undone. Hermes deletes the conversation, but its log and its memory can still have parts of it. OpenCode jobs it started, your cards and backups are not deleted.",
+      'Delete',
+    );
+    if (!yes) return;
+    warn('');
+    button.disabled = true;
+    try {
+      await run({ type: 'forget', id: 'hermes', talk: t.id });
+    } catch (e) {
+      drawTalk();
+      return warn(e.message);
+    }
+    const at = found().findIndex((x) => x.id === t.id);
+    talks = talks.filter((x) => x.id !== t.id);
+    if (open !== t.id) return drawNames();
+    await show('');
+    const left = names.querySelectorAll('button');
+    (left[at] ?? left[left.length - 1] ?? find).focus();
   }
   async function show(id) {
     const mine = ++turn;
@@ -205,6 +268,8 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
   let stood = '';
   return {
     show() {
+      find.value = '';
+      find.hidden = true;
       box.showModal();
       names.replaceChildren(el('p', { class: 'hint' }, 'Reading…'));
       open = '';
@@ -220,6 +285,7 @@ export function createHistory(box, { list, read, output, run, count, onBoard, on
     },
     hide(on) {
       hidden = on;
+      if (on) find.value = '';
       log.hide(on);
       if (box.open) {
         drawNames();

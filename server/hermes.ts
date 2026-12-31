@@ -201,6 +201,8 @@ export class HermesLink implements Backend {
   /** Requests that were taken back before Hermes read them. */
   #unsaid = new Set<string>();
   #asks = new Map<string, Waiting>();
+  /** The conversations that are being deleted. */
+  #going = new Set<string>();
   #nameless = 0;
   #stopped = new Set<string>();
   #earlier = new Map<string, string>();
@@ -325,12 +327,18 @@ export class HermesLink implements Backend {
       this.#store.line(HERMES, 'note', UNREAD);
     }
   }
+  async *#pages(): AsyncGenerator<any[]> {
+    for (let from = 0; from < 1000; from += 200) {
+      const r = await this.#api<any>('GET', `/api/sessions?limit=200&offset=${from}`);
+      const list: any[] = r.data ?? r.sessions ?? r.items ?? [];
+      yield list;
+      if (!r.has_more || !list.length) return;
+    }
+  }
   /** Its own conversations, the last used first. Chats from other apps are skipped, so it may have to look further back. */
   async #list(most: number): Promise<Talk[]> {
     const found = new Map<string, Talk>();
-    for (let from = 0; from < 1000 && found.size < most; from += 200) {
-      const r = await this.#api<any>('GET', `/api/sessions?limit=200&offset=${from}`);
-      const list: any[] = r.data ?? r.sessions ?? r.items ?? [];
+    for await (const list of this.#pages()) {
       for (const s of list) {
         const id = nameOf(s);
         if (id && !found.has(id))
@@ -342,11 +350,12 @@ export class HermesLink implements Backend {
                 .split('\n')[0],
               120,
             ),
+            first: clean(String(s.preview || ''), 120),
             last: moment(s.last_active ?? s.started_at),
             current: id === this.#session,
           });
       }
-      if (!r.has_more || !list.length) break;
+      if (found.size >= most) break;
     }
     return [...found.values()].sort((a, b) => b.last - a.last).slice(0, most);
   }
@@ -396,9 +405,39 @@ export class HermesLink implements Backend {
     if (id === this.#session) return;
     const { lines } = await this.talk(id);
     free();
+    if (this.#going.has(id)) throw new Refused('That conversation is being deleted.');
     this.#choose(id);
     this.#store.restart(HERMES, BACK, lines);
     this.#show('idle', 'Ready for a request');
+  }
+  /** Deletes an earlier conversation in Hermes, for good. */
+  async #forget(id: string): Promise<void> {
+    if (this.#runs.size) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.');
+    if (id === this.#session) throw new Refused('You are in this conversation now. Go to another one first.');
+    const remove = (part: string): Promise<unknown> =>
+      this.#api('DELETE', `/api/sessions/${encodeURIComponent(part)}`).catch((e) => {
+        if (e.status === 409) throw new Refused('Hermes is still busy with that conversation.');
+        if (e.status === 405) throw new Refused('This Hermes is too old to delete a conversation from here.');
+        if (e.status !== 404) throw e;
+      });
+    // One that an older Hermes shrunk is in several parts. The last is listed for all of them, and then the one before it.
+    const part = async (): Promise<string> => {
+      for await (const list of this.#pages())
+        for (const s of list) if (nameOf(s) === id) return String(s.id ?? s.session_id);
+      return '';
+    };
+    this.#going.add(id);
+    try {
+      const done = new Set<string>();
+      for (let p = await part(); p; p = await part()) {
+        if (done.has(p)) throw new Refused('Hermes did not delete that conversation. Its log may say why.');
+        done.add(p);
+        await remove(p);
+      }
+      if (!done.has(id)) await remove(id);
+    } finally {
+      this.#going.delete(id);
+    }
   }
   async history(): Promise<void> {
     /* loaded when the link comes up */
@@ -913,6 +952,7 @@ export class HermesLink implements Backend {
     }
     this.#up();
     if (a.type === 'continue') return this.#back(a.talk);
+    if (a.type === 'forget') return this.#forget(a.talk);
     if (a.type === 'new') {
       if (this.#runs.size) throw new Refused('Hermes is still working. Stop it first, or wait until it is done.');
       this.#fresh();

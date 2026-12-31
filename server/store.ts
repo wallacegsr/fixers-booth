@@ -133,6 +133,8 @@ export interface Spent {
 export interface Talk {
   id: string;
   title: string;
+  /** How its first request starts, to find it by. */
+  first: string;
   last: number;
   current: boolean;
 }
@@ -407,6 +409,8 @@ export type Action =
   | { type: 'new'; id: string }
   /** Hermes only: goes back to an earlier conversation. */
   | { type: 'continue'; id: string; talk: string }
+  /** Hermes only: deletes an earlier conversation for good. */
+  | { type: 'forget'; id: string; talk: string }
   | { type: 'approve'; id: string; ask: string }
   | { type: 'deny'; id: string; ask: string; why: string }
   | { type: 'reply'; id: string; ask: string; answer: Record<string, string | number | boolean | string[]> }

@@ -216,6 +216,7 @@ export class Demo implements Backend {
   #n = 1;
   #run = '';
   #talk = 0;
+  #gone = new Set<number>();
   #left = new Map<number, Line[]>();
   constructor(store: Store) {
     this.#store = store;
@@ -317,17 +318,18 @@ export class Demo implements Backend {
     return PATCH;
   }
   async talks(): Promise<Talk[]> {
-    return TALKS.map(([title, ago], i) => ({
+    return TALKS.map(([title, ago, , lines], i) => ({
       id: `booth-demo${i}`,
       title,
+      first: (lines[0]?.[1] ?? '').slice(0, 60),
       last: Date.now() - ago * 3_600_000 - 240_000,
       current: i === this.#talk,
-    }));
+    })).filter((_, i) => !this.#gone.has(i));
   }
   async talk(id: string): Promise<TalkText> {
     const i = Number(id.slice(10));
     const t = TALKS[i];
-    if (!t) throw new Refused('Hermes no longer has that conversation.');
+    if (!t || this.#gone.has(i)) throw new Refused('Hermes no longer has that conversation.');
     return {
       lines:
         i === this.#talk
@@ -548,6 +550,12 @@ export class Demo implements Backend {
         this.#store.restart('hermes', BACK, lines);
         return;
       }
+      if (a.type === 'forget') {
+        const i = Number(a.talk.slice(10));
+        if (i === this.#talk) throw new Refused('You are in this conversation now. Go to another one first.');
+        this.#gone.add(i);
+        return;
+      }
       if (a.type !== 'say') return;
       this.#store.line('hermes', 'you', pictured(a.text, a.pictures?.length ?? 0));
       if (this.#run && a.when === 'now') {
@@ -565,7 +573,8 @@ export class Demo implements Backend {
       return run;
     }
     const j = s.jobs.find((x) => x.id === a.id);
-    if (!j || a.type === 'new' || a.type === 'continue') throw new Refused('That job is no longer there.');
+    if (!j || a.type === 'new' || a.type === 'continue' || a.type === 'forget')
+      throw new Refused('That job is no longer there.');
     if (a.type === 'say') {
       const text = pictured(a.text, a.pictures?.length ?? 0);
       if (a.when === 'next' && j.status === 'working') j.waiting = [...j.waiting, { id: `demo-${++this.#n}`, text }];

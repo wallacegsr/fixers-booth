@@ -76,6 +76,11 @@ Please report security problems [privately](../SECURITY.md).
   encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them.
 - What agents write is neither saved nor logged, and a restart signs everyone out. History
   is read from Hermes when you open it.
+- **Delete** under History removes a conversation from the database of Hermes, but not every
+  trace of it. Hermes 1.1.2 still has the start of each request in its log, recent answers
+  in its other files for a day or longer, and whatever it put in its memory. Jobs it gave to
+  OpenCode, your cards, backups and what a model provider keeps are not touched either. If a
+  password or key was in there, change it.
 - Nothing an agent writes becomes part of the page's code. Its headings, lists, tables and
   links are drawn from a fixed set, pictures in it are not loaded, and only links to web and
   mail addresses can be opened. When a link's words differ from its address, the site is

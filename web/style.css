@@ -696,6 +696,7 @@ legend {
   line-height: 1.3;
 }
 input[type='text'],
+input[type='search'],
 input[type='number'],
 input[type='password'],
 input[type='datetime-local'],
@@ -2213,7 +2214,14 @@ pre.review > .on {
   grid-template-columns: 300px minmax(0, 1fr);
   gap: 18px;
 }
+.finder {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
 .talks {
+  flex: 1;
   overflow-y: auto;
   min-height: 0;
   padding-right: 4px;
@@ -2302,7 +2310,7 @@ pre.review > .on {
   #history-box .two {
     grid-template-columns: minmax(0, 1fr);
   }
-  #history-box[data-open] .talks {
+  #history-box[data-open] .finder {
     display: none;
   }
   .back {

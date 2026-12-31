@@ -307,6 +307,7 @@ test('shows earlier conversations of its own and goes on in one', async () => {
       ['booth-gone', 'Deleted since', 1770000000000],
     ],
   );
+  assert.equal(talks[0].first, 'Earlier request', 'to find it by');
   assert.ok(!JSON.stringify(talks).includes('Private'));
   const [ok, talk] = await get('/api/talk?id=booth-long');
   assert.equal(ok, 200);
@@ -588,4 +589,45 @@ test('without its settings service, Hermes stays where it is', async () => {
   } finally {
     await other.stop();
   }
+});
+test('an earlier conversation can be deleted, with all its parts', async () => {
+  const forget = async (talk) => {
+    const r = await booth.post('/api/act', { type: 'forget', id: 'hermes', talk });
+    return [r.status, (await r.json()).error];
+  };
+  const listed = async () => (await (await booth.get('/api/talks')).json()).talks.map((t) => t.id);
+  const gone = () => hermes.calls.filter((c) => c.method === 'DELETE').map((c) => c.path.split('/').at(-1));
+  await booth.act({ type: 'continue', id: 'hermes', talk: 'booth-old' });
+  const all = await listed();
+  assert.ok(all.includes('booth-long') && all.includes('booth-old'));
+  for (const id of ['cli-1', '20260901_shrunk', '../booth-long', '']) assert.equal((await forget(id))[0], 400, id);
+  assert.match((await forget('booth-old'))[1], /You are in this conversation now/);
+  await say('wait here');
+  await me('working');
+  assert.match((await forget('booth-long'))[1], /still working/);
+  await booth.act({ type: 'stop', id: 'hermes' });
+  await me('idle');
+  assert.deepEqual(gone(), []);
+  for (const [status, why] of [
+    [409, /still busy with that/],
+    [405, /too old to delete/],
+    [200, /did not delete/],
+  ]) {
+    hermes.mood.keeps = status;
+    const [code, error] = await forget('booth-long');
+    assert.equal(code, 409);
+    assert.match(error, why);
+  }
+  hermes.mood.keeps = 0;
+  const before = gone().length;
+  assert.deepEqual(await forget('booth-long'), [200, undefined]);
+  assert.deepEqual(gone().slice(before), ['20260901_shrunk', 'booth-long']);
+  assert.deepEqual(
+    await listed(),
+    all.filter((id) => id !== 'booth-long'),
+    'the others stay',
+  );
+  assert.equal((await forget('booth-long'))[0], 200, 'it is gone already');
+  await say('still here');
+  await until(async () => (await last()) === 'All done.', 'the answer');
 });
