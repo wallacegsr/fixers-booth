@@ -69,6 +69,8 @@ async function act(a: Asked): Promise<string | void> {
       to: 'opencode',
       place: a.place,
       pictures: a.pictures,
+      from: a.from,
+      along: a.along,
     });
   if (a.type === 'say' && a.id === HERMES && /^\s*\/(new|reset)\s*$/i.test(a.text)) a = { type: 'new', id: HERMES };
   const got = await pick(a.id).act(a);

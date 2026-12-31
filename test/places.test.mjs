@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fits, handOver, readOnly } from '../server/places.ts';
-import { sleep, startBridge, until } from './bridge.mjs';
+import { PNG, sleep, startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
 const all = { action: '*', resource: '*', effect: 'allow' };
@@ -258,6 +258,76 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     assert.equal(booth.job('swap demo-shop changed').place, 'street');
     await set('alley', null);
     await until(() => !booth.state.places.alley, 'the usual model again');
+  });
+  test('a build knows what was said in the plan, and the plan leads to the build', async () => {
+    const say = async (id, text) => {
+      const n = (await booth.lines(id)).filter((l) => l.kind === 'agent').length;
+      await booth.act({ type: 'say', id, text, when: 'now' });
+      await until(async () => (await booth.lines(id)).filter((l) => l.kind === 'agent').length > n, 'the answer');
+    };
+    await booth.act({
+      type: 'start',
+      repo: 'demo-shop',
+      place: 'street',
+      text: 'say ten rooms like in the picture',
+      pictures: [PNG],
+    });
+    const plan = await booth.is('say ten rooms like in the picture', 'done');
+    assert.equal(plan.from, '');
+    await booth.act({ type: 'say', id: plan.id, text: 'ask Which side', when: 'now' });
+    const { ask } = await booth.is('say ten rooms like in the picture', 'needs');
+    await booth.act({ type: 'reply', id: plan.id, ask: ask.id, answer: { [ask.fields[0].key]: 'Right' } });
+    await booth.is('say ten rooms like in the picture', 'done');
+    await say(plan.id, 'run cat README.md');
+    await say(plan.id, 'say Go with my table');
+    const text = 'say it is built\n\nCarry out this plan:\n\nGo with my table';
+    await booth.act({ type: 'start', repo: 'demo-shop', place: 'room', text, from: plan.id, along: true });
+    const build = await booth.is('say it is built', 'done');
+    assert.equal(build.from, plan.id);
+    assert.ok(build.started >= booth.job('say ten rooms like in the picture').ended);
+    assert.equal(booth.card('say it is built').along, true);
+    assert.equal(
+      (await booth.lines(build.id))[0].text,
+      text + '\n[the conversation before it and a picture]',
+      'the page says what went along',
+    );
+    const sent = rig.model.calls.findLast((c) => c.rest === 'it is built').messages.findLast((m) => m.role === 'user');
+    const got = sent.content.map((p) => p.text ?? p.type).join('\n');
+    assert.match(got, /User:\nsay ten rooms like in the picture\n\[attached as earlier-picture-1\]/);
+    assert.match(got, /Assistant:\nWhich side\n+\[\w+\] User:\nRight/);
+    assert.match(got, /image_url/);
+    assert.ok(!got.includes('# demo-shop'), 'not what a command printed');
+    assert.equal(got.split('\nGo with my table').length, 2, 'the answer only once');
+
+    await booth.act({ type: 'start', repo: 'demo-shop', text: 'say only this', from: plan.id });
+    const alone = await booth.is('say only this', 'done');
+    assert.equal(alone.from, plan.id);
+    assert.equal((await booth.lines(alone.id))[0].text, 'say only this');
+    await booth.act({
+      type: 'card-add',
+      text: 'say much later',
+      repo: 'demo-shop',
+      to: 'todo',
+      place: '',
+      from: plan.id,
+      along: true,
+    });
+    const card = await booth.lane('say much later', 'todo', '');
+    assert.equal(card.from, plan.id);
+    await booth.act({ type: 'card-move', card: card.id, to: 'opencode', place: 'room' });
+    const late = await booth.is('say much later', 'done');
+    assert.match((await booth.lines(late.id))[0].text, /the conversation before it and a picture/);
+
+    const gone = {
+      type: 'start',
+      repo: 'demo-shop',
+      text: 'say nothing at all',
+      from: 'ses_00000000000000000000000000',
+    };
+    await assert.rejects(booth.act({ ...gone, along: true }), /no longer in OpenCode/);
+    assert.equal(call('nothing at all'), undefined);
+    for (const from of ['hermes', '../x', 5])
+      assert.equal((await booth.post('/api/act', { ...gone, from })).status, 400, String(from));
   });
   test('a card remembers its place', async () => {
     await booth.act({ type: 'card-add', text: 'say from a card', repo: 'demo-api', to: 'todo', place: '' });

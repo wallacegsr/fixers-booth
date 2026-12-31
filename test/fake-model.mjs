@@ -35,6 +35,7 @@ export function fakeModel({ headers, same }) {
       rest,
       model: body.model,
       tools: (body.tools ?? []).map((t) => t.function.name),
+      messages: body.messages,
     });
     if (verb === 'fail' && !isTitle) {
       res

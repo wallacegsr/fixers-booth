@@ -43,8 +43,16 @@ the place each one is in.
 A finished plan has a **Build this** button, and a finished review has **Back to Build**.
 Both put the last answer in a new Build job for the same project. Nothing starts until you
 say so, and you can change the text first, for example to leave out what doesn't need
-fixing. The conversation behind it doesn't go along, so you don't pay for it again, but the
-new job may have to read some files itself.
+fixing.
+
+What you both said before that answer goes along too: your request, its pictures, your
+answers to questions and why you denied something. What the agent read and what its commands
+printed does not. That is most of what a plan costs, so the new job reads the files it needs
+itself. Of a very long conversation, the middle is left out, and the new job says so. Untick
+**Send the conversation along** to send only the text you see.
+
+Once it has started, the button changes to **Open the build**. When the plan gets a new
+answer, you can build that one as well.
 
 ### Commands that only read
 

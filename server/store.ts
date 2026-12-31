@@ -56,6 +56,10 @@ export interface Job {
   /** When it last changed files, as far as this app has seen. */
   edited: number;
   place: Place;
+  /** The plan or review it was started from, or empty. */
+  from: string;
+  /** When it last finished something, or 0. */
+  ended: number;
   /** The model it last used, or will use. Empty when OpenCode has not said yet. */
   model: string;
 }
@@ -278,9 +282,13 @@ export const hunks = (patch: string): string => {
 };
 const MOST_PATCH = 60_000;
 
-/** Pictures go to the agent and are not kept here. What was said only tells how many there were. */
-export const pictured = (text: string, n: number): string =>
-  n ? `${text}\n[${n === 1 ? 'a picture' : `${n} pictures`}]`.trim() : text;
+/** Pictures go to the agent and are not kept here. What was said only tells how many there were, and if an earlier conversation went along. */
+export const pictured = (text: string, n: number, earlier = false): string => {
+  const along = [earlier && 'the conversation before it', n && (n === 1 ? 'a picture' : `${n} pictures`)].filter(
+    Boolean,
+  );
+  return along.length ? `${text}\n[${along.join(' and ')}]`.trim() : text;
+};
 /** What is shown of messages that wait. */
 export const waits = (all: Iterable<[string, string]>): Wait[] =>
   [...all].slice(0, 20).map(([id, text]) => ({ id, text: clean(text, 300) }));
@@ -418,7 +426,7 @@ export type Action =
   | { type: 'say'; id: string; text: string; when: 'now' | 'next'; pictures?: string[] }
   /** Takes back a message that has not been read yet. */
   | { type: 'unsay'; id: string; message: string }
-  | { type: 'start'; repo: string; text: string; place: Place; pictures?: string[] };
+  | { type: 'start'; repo: string; text: string; place: Place; pictures?: string[]; from?: string; along?: boolean };
 export type PlaceAction = {
   type: 'place';
   place: Slot;
@@ -452,9 +460,20 @@ export type BoardAction =
       place: Place | '';
       timing?: Timing | null;
       pictures?: string[];
+      /** The plan or review this carries out, and whether what was said there goes along. */
+      from?: string;
+      along?: boolean;
     }
   /** Without a timing it stays as it was, and null takes it away. */
-  | { type: 'card-edit'; card: string; text: string; repo: string; place: Place | ''; timing?: Timing | null }
+  | {
+      type: 'card-edit';
+      card: string;
+      text: string;
+      repo: string;
+      place: Place | '';
+      timing?: Timing | null;
+      along?: boolean;
+    }
   | {
       type: 'card-move';
       card: string;

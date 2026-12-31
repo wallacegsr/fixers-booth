@@ -4,6 +4,7 @@ import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
 import { MOST_OUT } from './git.ts';
 import { answer, sse } from './sse.ts';
+import { EARLIER, enough, handover, turns, type Carried, type Turn } from './handover.ts';
 import { readOnly, type Rule } from './places.ts';
 import { free, reads, type Reading } from './reads.ts';
 import {
@@ -106,6 +107,7 @@ interface Session {
   agent: string;
   model: Ref | null;
   place: Place | '';
+  from: string;
 }
 interface Diff {
   file: string;
@@ -197,7 +199,12 @@ const placeIn = (metadata: any): Place | '' => {
   return PLACES.includes(p) ? p : '';
 };
 /** What a person sent, as it is shown. */
-const said = (m: { text?: string; files?: unknown[] }): string => pictured(String(m.text ?? ''), m.files?.length ?? 0);
+const said = (m: { text?: string; files?: { name?: string; description?: string }[] }): string => {
+  const files = m.files ?? [];
+  const earlier = files.find((f) => f.name === EARLIER);
+  const text = pictured(String(m.text ?? ''), files.length - (earlier ? 1 : 0), !!earlier);
+  return earlier?.description ? `${text}\n[${earlier.description}]` : text;
+};
 /** Only pictures sent along with a prompt end up here, never an address OpenCode would have to open. */
 const attached = (pictures: string[] = []): { files?: object[] } =>
   pictures.length ? { files: pictures.map((uri, i) => ({ uri, name: `picture-${i + 1}` })) } : {};
@@ -776,6 +783,7 @@ export class OpenCode implements Backend {
       agent: i.agent ?? '',
       model: i.model ?? null,
       place: placeIn(i.metadata),
+      from: typeof i.metadata?.booth?.from === 'string' ? i.metadata.booth.from.slice(0, 80) : '',
     };
     this.#sessions.set(i.id, s);
     return s;
@@ -1293,6 +1301,8 @@ export class OpenCode implements Backend {
         end: busy.length ? '' : s.outcome,
         edited: s.edited,
         place: s.place || (s.agent === 'plan' ? 'street' : 'room'),
+        from: s.from,
+        ended: s.idle,
         model: s.model
           ? clean(s.model.id + (s.model.variant && s.model.variant !== 'default' ? ` (${s.model.variant})` : ''), 120)
           : '',
@@ -1428,7 +1438,7 @@ export class OpenCode implements Backend {
   }
   async act(a: Action): Promise<string | void> {
     if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
-    if (a.type === 'start') return this.#begin(a.repo, a.text, a.place, a.pictures);
+    if (a.type === 'start') return this.#begin(a);
     const s = this.#sessions.get(a.id);
     if (!s || s.parent) throw new Refused('That job is no longer there.');
     const family = this.#family(s.id);
@@ -1536,23 +1546,55 @@ export class OpenCode implements Backend {
     const who = (place === 'street' && all.find((w) => w.id === 'plan')) || all[0];
     return { ...(who ? { agent: who.id } : {}), permissions: readOnly(who?.permissions ?? []) };
   }
-  async #begin(repo: string, text: string, place: Place, pictures?: string[]): Promise<string> {
+  /** What was said in a job, to go along with the one that carries on. */
+  async #earlier(id: string, request: string): Promise<Carried[]> {
+    const gone = new Refused(
+      'The conversation this came from is no longer in OpenCode. Untick "Send the conversation along" to start without it.',
+    );
+    const path = `/api/session/${id}`;
+    const { data } = await this.#api<{ data: Info }>('GET', path).catch((e) => {
+      throw e.status === 404 ? gone : e;
+    });
+    if (data.parentID || !`${data.location.directory}/`.startsWith(`${this.#config.workspace}/`)) throw gone;
+    const all: Turn[] = [];
+    const get = (query: string): Promise<{ data: any[]; cursor?: { next?: string } }> =>
+      this.#api('GET', `${path}/message?${query}`, undefined, 30_000);
+    // From the end, a few at a time: pictures and what steps printed come with it.
+    let next: string | undefined = 'order=desc';
+    const read = new Set<string>();
+    for (let i = 0; next && i < 200 && !enough(all); i++) {
+      const page: Awaited<ReturnType<typeof get>> = await get(`limit=10&${next}`).catch((e) => {
+        if (e instanceof Refused) return get(`limit=1&${next}`); // too large together
+        throw e;
+      });
+      for (const m of page.data) {
+        read.add(m.id);
+        all.unshift(...turns(m));
+      }
+      next = page.data.length && page.cursor?.next ? `cursor=${encodeURIComponent(page.cursor.next)}` : undefined;
+    }
+    const first = next ? (await get('type=user&limit=1&order=asc')).data.filter((m) => !read.has(m.id)) : [];
+    return handover([...first.flatMap(turns), ...all], request, first.length > 0);
+  }
+  async #begin({ repo, text, place, pictures, from = '', along }: Action & { type: 'start' }): Promise<string> {
     if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');
     const directory = `${this.#config.workspace}/${repo}`;
     const pick = this.#store.state.places[place];
+    const earlier = from && along ? await this.#earlier(from, text) : [];
     // Giving it a title saves the model call OpenCode would otherwise make to think of one.
     const title = clean(text.split('\n').find((l) => l.trim()) ?? 'New job', 70);
     const { data } = await this.#api<{ data: Info }>('POST', '/api/session', {
       location: { directory },
       title,
-      metadata: { booth: { place } },
+      metadata: { booth: { place, ...(from ? { from } : {}) } },
       ...(pick
         ? { model: { providerID: pick.provider, id: pick.id, ...(pick.variant ? { variant: pick.variant } : {}) } }
         : {}),
       ...(place === 'room' ? {} : await this.#reader(directory, place)),
     });
     if (!this.#sessions.has(data.id)) this.#add(data);
-    await this.#api('POST', `/api/session/${data.id}/prompt`, { text, ...attached(pictures) }, 30_000);
+    const files = [...(attached(pictures).files ?? []), ...earlier];
+    await this.#api('POST', `/api/session/${data.id}/prompt`, { text, ...(files.length ? { files } : {}) }, 60_000);
     return data.id;
   }
 }

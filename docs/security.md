@@ -103,6 +103,10 @@ Please report security problems [privately](../SECURITY.md).
   Fixer's Booth also uses the key once to ask that server for its models. It is not kept or
   logged here, and never comes back to the page. Jobs send their prompts and files to the
   server or provider you add, so add only ones you trust.
+- **Build this** and **Back to Build** send
+  [what was said in the plan or review](places.md#what-each-place-is-for), with its pictures,
+  to the model of the new job. If that is from another provider, it gets to see it too. The
+  form has a tick box to leave it out.
 - The names of the models you picked for the three places go along with what you ask Hermes.
 - Things that look like keys or passwords are masked, but don't rely on that to catch
   everything.

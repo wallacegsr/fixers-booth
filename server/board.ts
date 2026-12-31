@@ -38,6 +38,9 @@ interface Card {
   timing: (Timing & { time: number; last: string }) | null;
   /** How many pictures went along the last time. They are not kept. */
   pictures: number;
+  /** The plan or review it carries out, and whether what was said there goes along. */
+  from: string;
+  along: boolean;
 }
 /** How late a card may still start, for example because the agent had to come back first. After that it is skipped. */
 const LATE = 3_600_000;
@@ -145,6 +148,8 @@ export class Board {
             note: s(c.note),
             timing: c.lane === 'todo' ? saved(c.timing) : null,
             pictures: Number(c.pictures) || 0,
+            from: s(c.from),
+            along: c.along === true,
           }));
         this.#gone = new Map(data.gone ?? []);
         for (const c of this.#cards)
@@ -205,6 +210,8 @@ export class Board {
         note: clean(c.note, 200),
         timing: c.timing && { to: c.timing.to, at: c.timing.at, every: c.timing.every },
         pictures: c.pictures,
+        from: c.from,
+        along: c.along,
         busy: this.#busy.has(c.id),
       })),
     });
@@ -292,6 +299,8 @@ export class Board {
           note: '',
           timing: null,
           pictures: 0,
+          from: j.from,
+          along: !!j.from,
         },
         lane,
       );
@@ -332,7 +341,7 @@ export class Board {
       c.text = ((await this.#agents.opencode?.prompt?.(c.ref)) ?? '').slice(0, PROMPT);
     return c.text;
   }
-  #add(text: string, repo: string, place: Place | '' = ''): Card {
+  #add(text: string, repo: string, place: Place | '' = '', from = '', along = false): Card {
     if (this.#cards.length >= MOST) throw new Refused('The board is full. Clear some finished cards first.');
     const c: Card = {
       id: 'c_' + randomBytes(8).toString('hex'),
@@ -348,6 +357,8 @@ export class Board {
       note: '',
       timing: null,
       pictures: 0,
+      from,
+      along,
     };
     this.#place(c, 'todo');
     return c;
@@ -381,7 +392,15 @@ export class Board {
     try {
       const ref = await agent.act(
         to === 'opencode'
-          ? { type: 'start', repo: c.repo, text: c.text, place: c.place || 'room', pictures }
+          ? {
+              type: 'start',
+              repo: c.repo,
+              text: c.text,
+              place: c.place || 'room',
+              pictures,
+              from: c.from,
+              along: c.along,
+            }
           : {
               type: 'say',
               id: 'hermes',
@@ -470,7 +489,7 @@ export class Board {
   /** Starts a card that repeats: it stays where it is, and each time gets a card of its own. */
   async #copy(c: Card, to: Agent, before = '', pictures: string[] = []): Promise<void> {
     if (this.#running(c)) throw new Refused('The last one is still running.');
-    const run = this.#add(c.text, c.repo, c.place);
+    const run = this.#add(c.text, c.repo, c.place, c.from, c.along);
     if (c.timing) c.timing.last = run.id;
     try {
       await this.#launch(run, to, before, pictures);
@@ -505,11 +524,11 @@ export class Board {
       case 'card-add': {
         if ((a.to === 'hermes' || a.to === 'opencode') && !a.timing) {
           this.#ready(a.to, a.repo);
-          await this.#launch(this.#add(a.text, a.repo, a.place), a.to, '', a.pictures);
+          await this.#launch(this.#add(a.text, a.repo, a.place, a.from, a.along), a.to, '', a.pictures);
         } else {
           if (a.pictures?.length) throw new Refused(WAITING);
           const timing = a.timing ? this.#timed(a.timing, a.repo) : null;
-          this.#add(a.text, a.repo, a.place).timing = timing;
+          this.#add(a.text, a.repo, a.place, a.from, a.along).timing = timing;
         }
         break;
       }
@@ -523,6 +542,7 @@ export class Board {
         }
         c.repo = a.repo;
         c.place = a.place || c.place;
+        c.along = a.along ?? c.along;
         if (timing) {
           if (c.lane !== 'todo') {
             void this.#seen(c);

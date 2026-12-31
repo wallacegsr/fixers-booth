@@ -486,8 +486,14 @@ export function createPanel(
       a.id === 'hermes' ? state.pages.hermes : state.pages.opencode && state.pages.opencode + encodeURIComponent(a.id);
     changes.show(a.id === 'hermes' ? '' : a.id, `${a.edited}/${a.status}`);
     const made = !!HAND_ON[a.place] && !live && !!answer(a.id);
-    section('acts', [a.id, a.status, up, state.canPause, page, made], () => [
-      made && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
+    // Once its last answer has been handed on, this leads to where it went. A newer answer can be handed on again.
+    const next = made && state.jobs.findLast((j) => j.from === a.id && j.started >= a.ended);
+    const waits = made && !next && state.cards.find((c) => c.from === a.id && c.lane === 'todo' && c.moved >= a.ended);
+    section('acts', [a.id, a.status, up, state.canPause, page, made, next?.id, waits?.id], () => [
+      next &&
+        button(next.place === 'room' ? 'Open the build' : 'Open the new job', 'main', () => choose(next.id, true)),
+      waits && button('Open the card', 'main', () => void edit(waits)),
+      made && !next && !waits && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
       a.id !== 'hermes' &&
         a.status === 'working' &&
         state.canPause &&
@@ -627,6 +633,8 @@ export function createPanel(
       card?.pictures && !live && !jobShots.any()
         ? `${card.pictures === 1 ? 'The picture' : 'The pictures'} that went along last time ${card.pictures === 1 ? 'is' : 'are'} not kept. Add ${card.pictures === 1 ? 'it' : 'them'} again if needed.`
         : '';
+    $('along-row').hidden = to === 'hermes' || !(plan || card?.from);
+    $('along').disabled = !!live;
     $('repo-row').hidden = to === 'hermes' && !card && every() === 'now';
     $('via-hint').textContent = live
       ? same
@@ -634,7 +642,9 @@ export function createPanel(
         : 'The work so far is stopped first.'
       : {
           opencode: '',
-          hermes: 'Hermes plans the work and starts OpenCode jobs when it needs them.',
+          hermes:
+            'Hermes plans the work and starts OpenCode jobs when it needs them.' +
+            (plan || card?.from ? ' It only gets the text above.' : ''),
           todo: 'Waits on the board. Nothing is sent to an agent.',
         }[to];
     $('where').hidden = to !== 'opencode';
@@ -728,7 +738,7 @@ export function createPanel(
     $('job').focus();
     fresh.scrollIntoView({ block: 'nearest' });
   }
-  /** Hands a plan, or what a review found, to someone who builds: a new job with only that in it, not the conversation behind it. You see it first and can still change it. */
+  /** Hands a plan, or what a review found, to someone who builds: a new job with that in it, and what was said before it unless you leave that out. You see it first and can still change it. */
   function build(a) {
     const text = answer(a.id);
     card = null;
@@ -738,6 +748,7 @@ export function createPanel(
     note.hidden = true;
     $('job').value = drafts.get(slot()) ?? `${HAND_ON[a.place].start(a.title)}\n\n${text}`;
     fresh.querySelector('[value=opencode]').checked = true;
+    $('along').checked = true;
     aim('room');
     render();
     $('repo').value = state.repos.includes(a.repo) ? a.repo : '';
@@ -745,7 +756,7 @@ export function createPanel(
     fresh.scrollTop = 0;
     fresh.scrollIntoView({ block: 'nearest' });
     if (text.length >= 16_000 && text.endsWith('…'))
-      warn('This is too long to take over whole. Its end is missing here.');
+      warn('This is too long to show whole. All of it goes along with the conversation.');
   }
   function close() {
     card = plan = null;
@@ -765,6 +776,7 @@ export function createPanel(
     fresh.querySelector(
       `[name=via][value=${to ?? c.timing?.to ?? (c.lane === 'done' ? c.by || 'todo' : c.lane)}]`,
     ).checked = true;
+    $('along').checked = c.along;
     const box = $('job');
     box.value = say(c.title);
     whole = '';
@@ -815,6 +827,8 @@ export function createPanel(
     const to = via();
     const repo = $('repo').value;
     const place = to === 'opencode' ? where() : '';
+    const along = $('along').checked;
+    const origin = plan ? { from: plan.id, along } : {};
     if ($('begin').disabled) return;
     if (!text || (to === 'opencode' && !repo))
       return warn(text ? 'Pick a project first.' : 'Write what you want done.');
@@ -825,8 +839,8 @@ export function createPanel(
       if (!(at.at > Date.now())) return warn('Pick a time that is still to come.');
       return void run(
         card
-          ? { type: 'card-edit', card: card.id, text, repo, place, timing: at }
-          : { type: 'card-add', text, repo, to: 'todo', place, timing: at },
+          ? { type: 'card-edit', card: card.id, text, repo, place, timing: at, along }
+          : { type: 'card-add', text, repo, to: 'todo', place, timing: at, ...origin },
         () => {
           if (!card) drafts.delete(slot());
           close();
@@ -838,7 +852,7 @@ export function createPanel(
       return void run(
         to === 'hermes'
           ? { type: 'say', id: 'hermes', text, when: 'next', pictures }
-          : { type: 'card-add', text, repo, to, place, pictures },
+          : { type: 'card-add', text, repo, to, place, pictures, ...origin },
         () => {
           drafts.delete(slot());
           jobShots.clear(slot());
@@ -853,8 +867,12 @@ export function createPanel(
     const over = to === 'todo' && c.timing ? { timing: null } : {};
     const changed =
       !LIVE.has(c.status) &&
-      (text !== whole.trim() || repo !== c.repo || (place && place !== c.place) || 'timing' in over);
-    if (changed && !(await run({ type: 'card-edit', card: c.id, text, repo, place, ...over }))) return;
+      (text !== whole.trim() ||
+        repo !== c.repo ||
+        (place && place !== c.place) ||
+        (c.from && along !== c.along) ||
+        'timing' in over);
+    if (changed && !(await run({ type: 'card-edit', card: c.id, text, repo, place, along, ...over }))) return;
     if (to === 'todo' && c.lane === 'todo') return close();
     if (await moveCard(c, to, '', { repo, place, again: to === c.lane, pictures })) {
       jobShots.clear('card ' + c.id);

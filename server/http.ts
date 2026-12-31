@@ -78,6 +78,11 @@ const talkID = (v: unknown): string => {
   if (typeof v !== 'string' || !TALK.test(v)) throw new Bad(400, 'Unknown conversation.');
   return v;
 };
+/** The plan or review a job carries out. */
+const origin = (v: unknown): string => {
+  if (v === 'hermes') throw new Bad(400, 'Unknown job.');
+  return v ? target(v) : '';
+};
 const lane = (v: unknown): Lane => {
   if (v !== 'todo' && v !== 'hermes' && v !== 'opencode' && v !== 'done') throw new Bad(400, 'Unknown list.');
   return v;
@@ -195,6 +200,8 @@ export function parseAction(b: any): Asked {
         place: maybe(b.place),
         timing: timing(b.timing),
         pictures: pictures(b.pictures),
+        from: origin(b.from),
+        along: b.along === true,
       };
     case 'card-edit':
       return {
@@ -204,6 +211,7 @@ export function parseAction(b: any): Asked {
         repo: project(b.repo),
         place: maybe(b.place),
         timing: timing(b.timing),
+        along: b.along === undefined ? undefined : b.along === true,
       };
     case 'card-move':
       return {
@@ -265,6 +273,8 @@ export function parseAction(b: any): Asked {
         text: text(b.text, PROMPT, 'The job'),
         place: maybe(b.place) || 'room',
         pictures: pictures(b.pictures),
+        from: origin(b.from),
+        along: b.along === true,
       };
     case 'place':
       return {

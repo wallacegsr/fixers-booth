@@ -457,6 +457,8 @@ export class Demo implements Backend {
       end: '',
       edited: 0,
       place,
+      from: '',
+      ended: 0,
       model: m ? m.id + (m.variant && ` (${m.variant})`) : 'gpt-6.1-sol',
     };
   }
@@ -468,6 +470,7 @@ export class Demo implements Backend {
     j.status = status;
     j.updated = Date.now();
     j.end = { done: 'succeeded', error: 'failed', idle: 'interrupted' }[status as string] ?? '';
+    if (j.end) j.ended = Date.now();
     j.ask = status === 'needs' ? ASK : null;
     if (status !== 'working') j.helpers = 0;
     j.now = {
@@ -524,8 +527,9 @@ export class Demo implements Backend {
       );
       j.tokens = 0;
       j.started = Date.now();
+      j.from = a.from ?? '';
       s.jobs.push(j);
-      this.#store.line(j.id, 'you', pictured(a.text, a.pictures?.length ?? 0));
+      this.#store.line(j.id, 'you', pictured(a.text, a.pictures?.length ?? 0, !!a.from && a.along));
       this.#set(j, 'working');
       this.#store.changed();
       return j.id;

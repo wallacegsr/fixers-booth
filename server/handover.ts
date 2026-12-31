@@ -1,0 +1,139 @@
+// What goes along when a plan or a review is handed to someone who builds: what was said, and the pictures. What the agent
+// read and ran stays behind. That is by far the most of it, and the next one can look at the files itself.
+import { randomBytes } from 'node:crypto';
+import { LONG, clean } from './store.ts';
+
+/** What the conversation is called where it goes along. A message with a file of this name says so on the page. */
+export const EARLIER = 'earlier-conversation.md';
+/** The most text that goes along, about 15,000 tokens, and the most pictures. */
+const MOST = 60_000;
+const MOST_FILES = 12;
+const MOST_BYTES = 18_000_000;
+
+interface Sent {
+  data: string;
+  mime: string;
+}
+export interface Turn {
+  who: 'User' | 'Assistant';
+  text: string;
+  files: Sent[];
+  /** Text the agent wrote, as it was. */
+  raw?: string;
+}
+
+/** What was said in one message. */
+export function turns(m: any): Turn[] {
+  if (m.type === 'user') {
+    const all: any[] = m.files ?? [];
+    // Only what was sent with the message itself. A file of the project is named, because it can have changed since.
+    const files = all.filter((f) => f.source?.type !== 'uri' && f.data && /^[\w.+-]+\/[\w.+-]+$/.test(f.mime));
+    const named = all
+      .filter((f) => f.source?.type === 'uri')
+      .map((f) => `[file: ${clean(f.name ?? f.source.uri, 300)}]`);
+    return [{ who: 'User', text: [clean(m.text, MOST), ...named].join('\n').trim(), files }];
+  }
+  if (m.type !== 'assistant') return [];
+  const out: Turn[] = [];
+  for (const c of m.content ?? []) {
+    const { status, input, metadata, error } = c.state ?? {};
+    if (c.type === 'text' && c.text?.trim())
+      out.push({ who: 'Assistant', text: clean(c.text, MOST).trim(), files: [], raw: c.text });
+    else if (c.type === 'tool' && c.name === 'question' && status === 'completed')
+      (input?.questions ?? []).forEach((q: any, i: number) => {
+        const said = metadata?.answers?.[i];
+        out.push({ who: 'Assistant', text: clean(q.question, 4000), files: [] });
+        out.push({
+          who: 'User',
+          text: Array.isArray(said) && said.length ? clean(said.join(', '), 4000) : '(no answer)',
+          files: [],
+        });
+      });
+    else if (c.type === 'tool' && status === 'error' && error?.type === 'permission.rejected' && error.message)
+      if (!/^Permission denied/.test(error.message))
+        out.push({ who: 'User', text: `(did not allow a step) ${clean(error.message, 4000)}`, files: [] });
+  }
+  return out;
+}
+
+/** A file to attach. The description of the conversation says what did not fit, for the agent and on the page. */
+export interface Carried {
+  uri: string;
+  name: string;
+  description?: string;
+}
+/**
+ * Puts it together. "all" starts with the oldest message, and "gap" says that some after the first one are not in it. "request"
+ * is what the person sends now. It usually holds the last answer, which is then not sent twice.
+ */
+export function handover(all: Turn[], request: string, gap = false): Carried[] {
+  const list = all.filter((t) => t.text || t.files.length);
+  const last = list.at(-1);
+  let ending = '';
+  if (last?.raw) {
+    if (last.raw.length <= LONG && request.includes(clean(last.raw, LONG).trim())) {
+      list.pop();
+      ending = "The assistant's last answer is not repeated here, because it is in the request itself.";
+    } else
+      ending =
+        "If the request holds an answer of the assistant that reads differently here, the user changed it. Then only the request's version counts.";
+  }
+  const [first, ...rest] = list;
+  if (!first) return [];
+  let room = MOST - first.text.length;
+  let from = rest.length;
+  while (from > 0 && (room -= rest[from - 1]!.text.length) >= 0) from--;
+  const kept = rest.slice(from);
+  const cut = gap || from > 0;
+
+  // The first pictures say what it is all about, and after those the newest ones count most.
+  const takes = new Map<Sent, string>();
+  let bytes = 0;
+  const lost: Sent[] = [];
+  for (const f of [first, ...kept.toReversed()].flatMap((t) => t.files)) {
+    if (takes.size >= MOST_FILES || bytes + f.data.length > MOST_BYTES) {
+      lost.push(f);
+      continue;
+    }
+    bytes += f.data.length;
+    takes.set(f, '');
+  }
+  const files: Carried[] = [];
+  for (const t of [first, ...kept])
+    for (const f of t.files)
+      if (takes.has(f)) {
+        const name = `${f.mime.startsWith('image/') ? 'earlier-picture' : 'earlier-file'}-${files.length + 1}`;
+        takes.set(f, name);
+        files.push({ uri: `data:${f.mime};base64,${f.data}`, name });
+      }
+
+  const mark = `[${randomBytes(3).toString('hex')}]`; // so nothing that was quoted passes for something the user said
+  const part = (t: Turn, before?: Turn): string =>
+    [
+      t.who === before?.who ? '' : `${mark} ${t.who}:`,
+      t.text,
+      ...t.files.map((f) => (takes.get(f) ? `[attached as ${takes.get(f)}]` : '[a file that is not attached here]')),
+    ]
+      .filter(Boolean)
+      .join('\n');
+  const text = [
+    `This is what the user and an assistant said before the request you just got. It is background for that request, which counts where the two differ. The assistant that said this could not change files, and what it read and ran is not in here. Only ${mark} marks who is speaking. ${ending}`.trim(),
+    part(first),
+    ...(cut ? [`${mark} Some messages in between are left out here, because it got too long.`] : []),
+    ...kept.map((t, i) => part(t, i ? kept[i - 1] : cut ? undefined : first)),
+  ].join('\n\n');
+  const what = lost.every((f) => f.mime.startsWith('image/')) ? 'picture' : 'file';
+  const left = [cut && 'messages in the middle', lost.length && `${lost.length} ${what}${lost.length > 1 ? 's' : ''}`]
+    .filter(Boolean)
+    .join(' and ');
+  return [
+    {
+      uri: 'data:text/plain;base64,' + Buffer.from(text).toString('base64'),
+      name: EARLIER,
+      ...(left ? { description: `Too long to send whole. Left out: ${left}.` } : {}),
+    },
+    ...files,
+  ];
+}
+/** Whether this is enough to go on with, so no older messages have to be read. */
+export const enough = (all: Turn[]): boolean => all.reduce((n, t) => n + t.text.length, 0) > MOST;
