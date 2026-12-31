@@ -122,14 +122,19 @@ example with `docker exec -it -u <user> <container> sh`:
 git config --global user.name "Your name"
 git config --global user.email "you@example.com"
 git config --global credential.helper store
-git ls-remote https://github.com/you/a-private-repository
+cd /workspace/your-project && git push --dry-run origin HEAD
 ```
 
-The last line asks for your GitHub name and a password. Paste a
+The last line needs a project that is already in your workspace and linked to GitHub. It
+pushes nothing, but asks for your GitHub name and a password. Paste a
 [fine-grained token](https://github.com/settings/personal-access-tokens) there, not your
 real password. Give the token only the repositories you need, with **Contents: Read and
 write**. The email address ends up in every commit; GitHub has a private one for you under
 Settings, Emails.
+
+If you only have private repositories, you can't add one before you sign in. Use
+`git ls-remote https://github.com/you/a-private-repository` as the last line then. With a
+public one that asks for nothing, and saves nothing.
 
 Git saves this in `~/.gitconfig` and `~/.git-credentials`. Two things to know:
 
