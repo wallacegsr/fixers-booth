@@ -32,6 +32,9 @@ export interface Wait {
 /** Where a job belongs: planning on the street, building in the room, reviewing in the alley. */
 export type Place = 'street' | 'room' | 'alley';
 export const PLACES: readonly Place[] = ['street', 'room', 'alley'];
+/** What has a model of its own: Hermes, and the jobs in each place. */
+export type Slot = Place | 'hermes';
+export const SLOTS: readonly Slot[] = ['hermes', ...PLACES];
 export interface Job {
   id: string;
   code: string;
@@ -71,10 +74,18 @@ interface Model {
   variants: string[];
   price: [number, number] | null;
 }
-/** "usual" is what OpenCode uses in each place when nothing was picked. */
+/** "usual" is what is used when nothing was picked. */
 export interface Models {
   models: Model[];
-  usual: Record<Place, string>;
+  usual: Partial<Record<Slot, string>>;
+  /** The address of the model server that Hermes uses, to fill in when you add it to OpenCode. */
+  server?: string;
+}
+/** A provider that OpenCode can use with a key. "on" says that it already has one. */
+export interface Offer {
+  id: string;
+  name: string;
+  on: boolean;
 }
 /** A folder in the workspace, and how it stands in Git. */
 export interface Project {
@@ -168,8 +179,8 @@ export interface Snapshot {
   projects: Project[];
   git: GitWork[];
   plans: Plan[];
-  /** The model for new jobs in each place, or null to leave it to OpenCode. */
-  places: Record<Place, Choice | null>;
+  /** The model for Hermes and for new jobs in each place, or null to leave it to the agent. */
+  places: Record<Slot, Choice | null>;
   /** Whether the plugin in OpenCode is new enough to pass on what ChatGPT and Copilot say about their limits. */
   canMeter: boolean;
   /** How Claude is connected in OpenCode, to say why it has no bar. Empty while that is not known. */
@@ -305,7 +316,7 @@ export class Store {
       projects: [],
       git: [],
       plans: [],
-      places: { street: null, room: null, alley: null },
+      places: { hermes: null, street: null, room: null, alley: null },
       canMeter: false,
       claude: '',
       alerts: null,
@@ -406,9 +417,14 @@ export type Action =
   | { type: 'start'; repo: string; text: string; place: Place; pictures?: string[] };
 export type PlaceAction = {
   type: 'place';
-  place: Place;
+  place: Slot;
   model: { provider: string; id: string; variant: string } | null;
 };
+
+/** Adds models to OpenCode. "reads" is how much a server lets a model read at once, in tokens. */
+export type SupplyAction =
+  | { type: 'supply'; from: 'ollama' | 'server'; url: string; key: string; reads: number }
+  | { type: 'supply'; from: 'key'; provider: string; key: string };
 
 export type Agent = 'hermes' | 'opencode';
 export type Lane = 'todo' | Agent | 'done';
@@ -463,6 +479,9 @@ export interface Backend {
   watched?(): void;
   /** The models it can use. */
   models?(): Promise<Models>;
+  /** Where more models can come from, and adding them. Returns what came of it, in words. */
+  offers?(): Promise<Offer[]>;
+  supply?(a: SupplyAction): Promise<string>;
   /** Stops the work with this ID. It may take a moment to end. */
   halt?(ref: string): Promise<void>;
   /** Picks up work that was started before a restart. */

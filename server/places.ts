@@ -1,9 +1,9 @@
 // The three places, each for one stage of the work: planning on the street, building in the bar and
-// reviewing in the alley. Each can have a model of its own. Those choices are kept in one file.
+// reviewing in the alley. Each can have a model of its own, and so can Hermes. Those choices are kept in one file.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { keep } from './files.ts';
-import { PLACES, Refused, type Backend, type Choice, type Place, type PlaceAction, type Store } from './store.ts';
+import { Refused, SLOTS, type Backend, type Choice, type PlaceAction, type Snapshot, type Store } from './store.ts';
 
 export interface Rule {
   action: string;
@@ -61,20 +61,34 @@ export function readOnly(own: Rule[]): Rule[] {
   ];
 }
 
+/** Tells Hermes which models to name for the jobs it starts in OpenCode itself. Empty when none was picked. */
+export function handOver(places: Snapshot['places']): string {
+  const line = (work: string, c: Choice | null, more = ''): string =>
+    c ? `\n- ${work}: ${c.provider}/${c.id}${c.variant && '#' + c.variant}${more}` : '';
+  const lines =
+    line('Plans, research and questions', places.street, ', with the agent "plan"') +
+    line('Building, fixing and testing', places.room) +
+    line('Reviews', places.alley);
+  return (
+    lines &&
+    `When you start a job in OpenCode, choose its model by the kind of work, unless you are asked for another one. With "opencode run" that is --model, and --agent for the agent.${lines}`
+  );
+}
+
 const text = (v: unknown, max: number): string => (typeof v === 'string' && v.length <= max ? v : '');
 
 export class Places {
   #store: Store;
-  #agent: Backend | null;
+  #agents: { hermes: Backend | null; opencode: Backend | null };
   #file: string;
-  constructor(store: Store, agent: Backend | null, folder: string) {
+  constructor(store: Store, agents: { hermes: Backend | null; opencode: Backend | null }, folder: string) {
     this.#store = store;
-    this.#agent = agent;
+    this.#agents = agents;
     this.#file = folder ? join(folder, 'places.json') : '';
     if (!this.#file) return;
     try {
       const { models } = JSON.parse(readFileSync(this.#file, 'utf8')) as { models: Record<string, any> };
-      for (const p of PLACES) {
+      for (const p of SLOTS) {
         const m = models[p];
         const c: Choice = {
           provider: text(m?.provider, 200),
@@ -89,14 +103,14 @@ export class Places {
         console.error('The models of the places could not be read:', (e as Error).message);
     }
   }
-  /** Sets the model for new jobs in one place. Without one, OpenCode decides. */
+  /** Sets the model for Hermes, or for new jobs in one place. Without one, the agent decides. */
   async act(a: PlaceAction): Promise<void> {
     let choice: Choice | null = null;
     if (a.model) {
-      const m = (await this.#agent?.models?.())?.models.find(
-        (x) => x.provider === a.model!.provider && x.id === a.model!.id,
-      );
-      if (!m) throw new Refused('OpenCode does not have that model any more. Pick another one.');
+      const [agent, name] =
+        a.place === 'hermes' ? [this.#agents.hermes, 'Hermes'] : [this.#agents.opencode, 'OpenCode'];
+      const m = (await agent?.models?.())?.models.find((x) => x.provider === a.model!.provider && x.id === a.model!.id);
+      if (!m) throw new Refused(`${name} does not have that model any more. Pick another one.`);
       choice = {
         provider: m.provider,
         id: m.id,
@@ -104,7 +118,7 @@ export class Places {
         name: m.name,
       };
     }
-    this.#store.state.places = { ...this.#store.state.places, [a.place satisfies Place]: choice };
+    this.#store.state.places = { ...this.#store.state.places, [a.place]: choice };
     this.#store.changed();
     if (!this.#file) return;
     try {

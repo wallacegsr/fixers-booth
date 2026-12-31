@@ -70,7 +70,7 @@ Please report security problems [privately](../SECURITY.md).
   stand, and the address of your booth: no prompts, titles, commands or projects. The page
   shows only which server they go to. The rest of that address and the token are not shown
   or logged.
-- Only the board, the model of each place and the ID of your conversation with Hermes are
+- Only the board, the models you picked and the ID of your conversation with Hermes are
   saved, in three files in the `/data` volume that only the app can read. The board is not
   encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them.
 - What agents write is neither saved nor logged, and a restart signs everyone out. History
@@ -79,6 +79,10 @@ Please report security problems [privately](../SECURITY.md).
   links are drawn from a fixed set, pictures in it are not loaded, and only links to web and
   mail addresses can be opened. When a link's words differ from its address, the site is
   shown behind it.
+- A key you give under **Add models to OpenCode** goes to OpenCode's own store. It is not
+  kept or logged here, and never comes back to the page. Jobs send their prompts and files
+  to the server or provider you add, so add only ones you trust.
+- The names of the models you picked for the three places go along with what you ask Hermes.
 - Things that look like keys or passwords are masked, but don't rely on that to catch
   everything.
 - Pictures you send go to the agent and are not kept here. The page draws each one again

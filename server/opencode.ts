@@ -25,11 +25,14 @@ import {
   type Job,
   type Line,
   type Models,
+  type Offer,
   type Place,
   type Plan,
   type Spent,
   type Store,
+  type SupplyAction,
 } from './store.ts';
+import * as providers from './providers.ts';
 import * as usage from './usage.ts';
 
 interface Tokens {
@@ -250,6 +253,7 @@ export class OpenCode implements Backend {
   #held = new Set<string>();
   #gated = new Set<string>();
   #said = '';
+  #supplying = false;
   #abort = new AbortController();
   #loaded = new Set<string>();
   #backlog: Event[] | null = null;
@@ -285,11 +289,16 @@ export class OpenCode implements Backend {
     if (this.#poll) clearInterval(this.#poll);
   }
 
+  /** A text goes along as it is, for writing a file. Anything else goes as JSON. */
   async #api<T = any>(method: string, path: string, body?: unknown, timeout = 15_000): Promise<T> {
+    const raw = typeof body === 'string';
     const response = await fetch(this.#config.opencode.url + path, {
       method,
-      headers: { authorization: this.#auth, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: {
+        authorization: this.#auth,
+        ...(body === undefined ? {} : { 'content-type': raw ? 'application/octet-stream' : 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
       redirect: 'error',
       signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(timeout)]),
     });
@@ -601,6 +610,25 @@ export class OpenCode implements Backend {
         : clean(usual.data?.name ?? '', 120);
     const own = nameOf(workers.find((w) => w.id === 'build')?.model);
     return { models, usual: { street: nameOf(workers.find((w) => w.id === 'plan')?.model), room: own, alley: own } };
+  }
+  #reach(): Parameters<typeof providers.supply>[0] {
+    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+    return {
+      api: (method, path, body) => this.#api(method, path, body),
+      shell: (script, args, seconds) => this.shell(script, args, seconds),
+      at: this.#at(this.#config.workspace),
+    };
+  }
+  async offers(): Promise<Offer[]> {
+    return providers.offers(this.#reach());
+  }
+  async supply(a: SupplyAction): Promise<string> {
+    const reach = this.#reach();
+    if (this.#supplying) throw new Refused('Models are being added already. Wait a moment.');
+    this.#supplying = true;
+    return providers.supply(reach, a).finally(() => {
+      this.#supplying = false;
+    });
   }
   /** Runs a script in the workspace folder, without a model. The arguments go along separately, so nothing in them is read as a command. */
   async shell(script: string, args: string[], seconds: number): Promise<{ code: number; out: string }> {

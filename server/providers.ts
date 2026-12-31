@@ -1,0 +1,198 @@
+// Adds models to OpenCode: those of a server of your own, such as Ollama, or of a provider that you have a key for.
+// A server goes into OpenCode's settings file, and everything else in that file stays as it is, comments too. A key goes
+// to OpenCode's own store for them. Neither is kept or logged here.
+import { isDeepStrictEqual } from 'node:util';
+import { Refused, type Offer, type SupplyAction } from './store.ts';
+
+interface Token {
+  text: string;
+  at: number;
+}
+const tokens = (text: string): Token[] =>
+  [...text.matchAll(/"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*|\/\*[^]*?\*\/|[{}[\],:]|[^\s{}[\],:"/]+|./g)]
+    .map((m) => ({ text: m[0], at: m.index }))
+    .filter((t) => t.text.trim() && !/^\/[/*]/.test(t.text));
+/** Reads JSON that may have comments, and commas that are not needed. */
+export function parse(text: string): any {
+  const all = tokens(text).map((t) => t.text);
+  return JSON.parse(all.filter((t, i) => t !== ',' || !/^[\]}]$/.test(all[i + 1] ?? '')).join(' '));
+}
+/** Sets one value in such a text, or takes it out when it is undefined, and leaves the rest of it as it is. */
+export function put(text: string, path: string[], value: unknown): string {
+  const all = tokens(text);
+  const deeper = (t: string): number => (t === '{' || t === '[' ? 1 : t === '}' || t === ']' ? -1 : 0);
+  let from = 0; // where the value starts that we are in
+  let next = text;
+  for (const [level, key] of path.entries()) {
+    let found = 0;
+    for (let i = from + 1, deep = 0; i < all.length && deep >= 0; deep += deeper(all[i++]!.text))
+      if (!deep && all[i + 1]?.text === ':' && JSON.parse(all[i]!.text) === key) found = i + 2;
+    if (!found && value === undefined) return text;
+    if (!found) {
+      const inside = path.slice(level + 1).reduceRight((v: unknown, k) => ({ [k]: v }), value);
+      const pad = '\n' + '  '.repeat(level + 1);
+      const at = (all[from]?.at ?? 0) + 1;
+      const more = all[from + 1]?.text === '}' ? pad.slice(0, -2) : ',';
+      next = `${text.slice(0, at)}${pad}${JSON.stringify(key)}: ${JSON.stringify(inside, null, 2).replaceAll('\n', pad)}${more}${text.slice(at)}`;
+      break;
+    }
+    from = found;
+    if (level < path.length - 1) continue;
+    let end = from;
+    for (let deep = 0; end < all.length; end++) if (!(deep += deeper(all[end]!.text))) break;
+    const after = (i: number): number => all[i]!.at + all[i]!.text.length;
+    if (value !== undefined) next = text.slice(0, all[from]!.at) + JSON.stringify(value) + text.slice(after(end));
+    else {
+      // Without its comma, which is the one before it when nothing follows.
+      const comma = all[end + 1]?.text === ',';
+      const rest = text.slice(after(comma ? end + 1 : end));
+      const before = all[from - 3]!.at;
+      const key = all[from - 2]!.at;
+      const head =
+        comma || text[before] !== ',' ? text.slice(0, key) : text.slice(0, before) + text.slice(before + 1, key);
+      next = (/^[ \t]*\r?\n/.test(rest) ? head.replace(/\r?\n[ \t]*$/, '') : head) + rest;
+    }
+  }
+  const want = parse(text);
+  let at = want;
+  for (const k of path.slice(0, -1)) at = at[k] ??= {};
+  if (value === undefined) delete at[path.at(-1)!];
+  else at[path.at(-1)!] = value;
+  if (!isDeepStrictEqual(parse(next), want)) throw new Error('that would change something else too');
+  return next;
+}
+
+/** The first line says which file it is. Without one, OpenCode's usual place. */
+const FIND = `d=\${XDG_CONFIG_HOME:-$HOME/.config}/opencode
+for f in opencode.jsonc opencode.json; do [ ! -e "$d/$f" ] || { printf '%s\\n' "$d/$f"; cat -- "$d/$f"; exit; }; done
+printf '%s\\n' "$d/opencode.json"`;
+const NEW = '{\n  "$schema": "https://opencode.ai/config.json"\n}\n';
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** How to reach OpenCode. "at" is the folder it is asked about. */
+interface Reach {
+  api(method: string, path: string, body?: unknown): Promise<any>;
+  shell(script: string, args: string[], seconds: number): Promise<{ code: number; out: string }>;
+  at: string;
+}
+interface Found {
+  id: string;
+  providerID: string;
+  enabled: boolean;
+  capabilities?: { tools?: boolean };
+  limit?: { context?: number };
+}
+const modelsOf = async ({ api, at }: Reach, id: string): Promise<Found[]> =>
+  ((await api('GET', `/api/model?${at}`)).data as Found[]).filter((m) => m.providerID === id);
+
+/** The providers that only need a key. */
+export async function offers({ api, at }: Reach): Promise<Offer[]> {
+  const { data } = await api('GET', `/api/integration?${at}`);
+  return (data as any[])
+    .filter((p) => p.methods.some((m: any) => m.type === 'key' && !m.form))
+    .map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 80), on: p.connections.length > 0 }));
+}
+
+const many = (n: number, more = ''): string => `${n} ${more}model${n === 1 ? '' : 's'}`;
+export async function supply(reach: Reach, a: SupplyAction): Promise<string> {
+  return a.from === 'key' ? addKey(reach, a.provider, a.key) : addServer(reach, a);
+}
+const giveKey = ({ api, at }: Reach, id: string, key: string): Promise<void> =>
+  api('POST', `/api/integration/${encodeURIComponent(id)}/connect/key?${at}`, { key, label: "Fixer's Booth" });
+
+async function addKey(reach: Reach, id: string, key: string): Promise<string> {
+  const p = (await offers(reach)).find((o) => o.id === id);
+  if (!p) throw new Refused('Pick a provider from the list.');
+  await giveKey(reach, id, key);
+  let found = 0;
+  for (let i = 0; i < 20 && !found; i++) {
+    await sleep(250);
+    found = (await modelsOf(reach, id)).length;
+  }
+  return found
+    ? `OpenCode has ${many(found)} from ${p.name} now. Whether the key is right shows when you use one.`
+    : `OpenCode has the key, but shows no models from ${p.name} yet.`;
+}
+
+async function addServer(reach: Reach, a: Extract<SupplyAction, { url: string }>): Promise<string> {
+  const { api, at } = reach;
+  const { host } = new URL(a.url);
+  const id = a.from === 'ollama' ? 'ollama' : host.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const { code, out } = await reach.shell(FIND, [], 10);
+  const cut = out.indexOf('\n');
+  const file = out.slice(0, cut);
+  const was = out.slice(cut + 1);
+  const start = was.trim() ? was : NEW;
+  if (code || !file.startsWith('/')) throw new Refused("OpenCode's settings file could not be read.");
+  const write = (text: string): Promise<void> =>
+    api('POST', `/api/experimental/fs/write?path=${encodeURIComponent(file)}&${at}`, text).catch((e) => {
+      console.error('Adding models:', (e as Error).message);
+      throw new Refused(`OpenCode can't change its settings file, ${file}. It may be read-only.`);
+    });
+  const change = (text: string, path: string[], value: unknown): string => {
+    try {
+      return put(text, ['providers', id, ...path], value);
+    } catch {
+      throw new Refused(`Nothing was changed, because ${file} is not written the way OpenCode's settings usually are.`);
+    }
+  };
+  // A model with a setting of its own counts as there, whether the server has it or not. So the limits from the last time
+  // go first. Those with more in them are someone else's, and stay.
+  const mine = { limit: { context: 0 } };
+  const own = (v: any): boolean =>
+    isDeepStrictEqual({ limit: { ...v?.limit, context: 0 } }, mine) && Object.keys(v).length === 1;
+  let text = change(start, ['settings', 'baseURL'], a.url);
+  for (const [m, v] of Object.entries(parse(text).providers[id].models ?? {}))
+    if (own(v)) text = change(text, ['models', m], undefined);
+  if (a.from === 'server') {
+    text = change(text, ['name'], host);
+    text = change(text, ['package'], '@opencode/ai/providers/openai-compatible'); // without it, models are listed but do not run
+    text = change(text, ['discovery'], { format: 'openai' });
+  }
+  const place = `/api/integration/${encodeURIComponent(id)}?${at}`;
+  const keys = async (): Promise<string[]> =>
+    ((await api('GET', place).catch(() => null))?.data?.connections ?? []).flatMap((c: any) => c.id ?? []);
+  const had = await keys();
+  await write(text);
+  // OpenCode reads its settings again by itself, and then asks the server for its models. What it had from an earlier
+  // address goes away a moment later, so they have to be there a few times in a row.
+  let found: Found[] = [];
+  let given = !a.key;
+  for (let i = 0, same = 0; i < 40 && same < 3; i++) {
+    await sleep(250);
+    const now = (await api('GET', `/api/provider/${encodeURIComponent(id)}?${at}`).catch(() => null))?.data;
+    // Its key can only be given once OpenCode knows the server.
+    if (!given && (await api('GET', place).catch(() => null))?.data)
+      given = await giveKey(reach, id, a.key).then(
+        () => true,
+        () => false,
+      );
+    found = given && now?.settings?.baseURL === a.url ? await modelsOf(reach, id) : [];
+    same = found.length ? same + 1 : 0;
+  }
+  if (!found.length) {
+    await write(start);
+    for (const k of await keys())
+      if (!had.includes(k)) await api('DELETE', `/api/credential/${encodeURIComponent(k)}?${at}`).catch(() => {});
+    throw new Refused(
+      `OpenCode found no models at ${host}, so nothing was changed. Use the address as OpenCode sees it: in a container, "localhost" is the container itself.`,
+    );
+  }
+  // OpenCode only knows what a model could read at once. What the server allows is often less, and it does not say so.
+  // The IDs come from that server, so odd ones are left out: OpenCode fills in names in braces when it reads the file.
+  const fits = (m: Found): boolean => (m.limit?.context ?? Infinity) <= a.reads;
+  const large = found.filter((m) => /^[\w.:/@+-]+$/.test(m.id) && !fits(m)).map((m) => m.id);
+  for (const m of large) text = change(text, ['models', m, 'limit', 'context'], a.reads);
+  if (large.length) await write(text);
+  for (let i = 0; i < 20 && large.length; i++) {
+    await sleep(250);
+    if ((await modelsOf(reach, id)).filter((m) => large.includes(m.id) && fits(m)).length === large.length) break;
+  }
+  const useful = found.filter((m) => m.enabled && m.capabilities?.tools);
+  return useful.length
+    ? `OpenCode has ${many(useful.length)} from ${host} now: ${useful
+        .slice(0, 6)
+        .map((m) => m.id)
+        .join(', ')}${useful.length > 6 ? ' and more' : ''}.`
+    : `OpenCode found ${many(found.length)} at ${host}, but none that can use tools, which its jobs need.`;
+}

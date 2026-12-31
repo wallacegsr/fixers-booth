@@ -1,5 +1,6 @@
 // What each place is for, and the window where you pick its model.
 import { el } from './dom.js';
+import { createSupply } from './supply.js';
 
 export const PLACES = {
   street: {
@@ -90,8 +91,10 @@ export function createTip(tip, tabs, news) {
 const same = (m, c) => m.provider === c.provider && m.id === c.id;
 const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
 
-/** Picks the model for each place. "box" is a part of the settings. */
-export function createModels(box, { load, set }) {
+const effortName = (v) => (v === 'none' ? 'No thinking' : `${v[0].toUpperCase()}${v.slice(1)} effort`);
+
+/** Picks the model for Hermes and for each place. "box" is a part of the settings. */
+export function createModels(box, { load, set, offers }) {
   let state = null;
   let kept = true;
   let got = null;
@@ -106,7 +109,27 @@ export function createModels(box, { load, set }) {
     { class: 'hint', hidden: true },
     "These choices are lost when Fixer's Booth restarts. To keep them, add a volume at /data.",
   );
-  box.append(el('h3', {}, 'Models', el('small', {}, 'for jobs you start from now on')), problem, rows, lost);
+  const supply = createSupply({ send: set, offers, onDone: () => void fetchAll() });
+  const more = el(
+    'button',
+    {
+      type: 'button',
+      class: 'act open',
+      onclick: () => {
+        supply.toggle(got?.hermes?.server);
+        more.setAttribute('aria-expanded', String(!supply.form.hidden));
+      },
+    },
+    'Add models to OpenCode',
+  );
+  box.append(
+    el('h3', {}, 'Models', el('small', {}, 'for what you start from now on')),
+    problem,
+    rows,
+    lost,
+    more,
+    supply.form,
+  );
 
   async function choose(place, model) {
     warn('');
@@ -121,82 +144,101 @@ export function createModels(box, { load, set }) {
   function draw(again) {
     if (!box.closest('dialog').open || !state) return;
     lost.hidden = kept;
-    const key = JSON.stringify([state.places, !!got]);
+    more.hidden = state.links.opencode === 'off';
+    const both = state.links.hermes !== 'off' && state.links.opencode !== 'off';
+    const key = JSON.stringify([state.places, state.links, !!got]);
     if (key === shown && !again) return;
     shown = key;
     const focus = rows.contains(document.activeElement) && document.activeElement.id;
     rows.replaceChildren(
-      ...Object.entries(PLACES).map(([id, p]) => {
-        const now = state.places[id];
-        const models = got?.models ?? [];
-        const m = now && models.find((x) => same(x, now));
-        const makers = [...new Set(models.map((x) => x.maker))];
-        const usual = got?.usual[id];
-        const variants = m?.variants ?? [];
-        const option = (x) => el('option', { value: String(models.indexOf(x)), selected: x === m }, x.name);
-        const model = el(
-          'select',
-          {
-            id: `model-${id}`,
-            disabled: !got,
-            'aria-label': `Model for ${p.what}`,
-            onchange: (e) => {
-              const x = models[e.target.value];
-              void choose(id, x ? { provider: x.provider, id: x.id, variant: '' } : null);
-            },
-          },
-          el('option', { value: '', selected: !now }, usual ? `Usual: ${usual}` : "OpenCode's usual model"),
-          now &&
-            !m &&
-            el(
-              'option',
-              { value: 'gone', selected: true, disabled: true },
-              got ? `${now.name} (not there any more)` : now.name,
-            ),
-          makers.map((k) => el('optgroup', { label: k }, models.filter((x) => x.maker === k).map(option))),
-        );
-        const effort =
-          variants.length > 0 &&
-          el(
+      ...[
+        state.links.hermes !== 'off' && ['hermes', { name: 'Hermes', icon: 'hermes.svg', what: 'Hermes' }],
+        ...(state.links.opencode === 'off' ? [] : Object.entries(PLACES)),
+      ]
+        .filter(Boolean)
+        .map(([id, p]) => {
+          const now = state.places[id];
+          const has = id === 'hermes' ? got?.hermes : got?.models.length ? got : null;
+          const models = has?.models ?? [];
+          const m = now && models.find((x) => same(x, now));
+          const makers = [...new Set(models.map((x) => x.maker))];
+          const usual = has?.usual[id];
+          const variants = m?.variants ?? [];
+          const option = (x) => el('option', { value: String(models.indexOf(x)), selected: x === m }, x.name);
+          const model = el(
             'select',
             {
-              id: `effort-${id}`,
-              'aria-label': `Effort for ${p.what}`,
-              onchange: (e) => void choose(id, { provider: now.provider, id: now.id, variant: e.target.value }),
+              id: `model-${id}`,
+              disabled: !has,
+              'aria-label': `Model for ${p.what}`,
+              onchange: (e) => {
+                const x = models[e.target.value];
+                void choose(id, x ? { provider: x.provider, id: x.id, variant: '' } : null);
+              },
             },
-            el('option', { value: '', selected: !now.variant }, 'Usual effort'),
-            variants.map((v) =>
-              el('option', { value: v, selected: v === now.variant }, `${v[0].toUpperCase()}${v.slice(1)} effort`),
+            el(
+              'option',
+              { value: '', selected: !now },
+              usual ? `Usual: ${usual}` : `${id === 'hermes' ? 'Hermes' : 'OpenCode'}'s usual model`,
+            ),
+            now &&
+              !m &&
+              el(
+                'option',
+                { value: 'gone', selected: true, disabled: true },
+                has ? `${now.name} (not there any more)` : now.name,
+              ),
+            makers.map((k) => el('optgroup', { label: k }, models.filter((x) => x.maker === k).map(option))),
+          );
+          const effort =
+            variants.length > 0 &&
+            el(
+              'select',
+              {
+                id: `effort-${id}`,
+                'aria-label': `Effort for ${p.what}`,
+                onchange: (e) => void choose(id, { provider: now.provider, id: now.id, variant: e.target.value }),
+              },
+              el('option', { value: '', selected: !now.variant }, 'Usual effort'),
+              variants.map((v) => el('option', { value: v, selected: v === now.variant }, effortName(v))),
+            );
+          return el(
+            'div',
+            { 'data-id': id },
+            el('h4', { title: p.name }, el('img', { src: p.icon, alt: '', width: 24, height: 24 }), p.what),
+            el(
+              'div',
+              {},
+              el('div', { class: 'row' }, model, effort),
+              m?.price &&
+                el('p', { class: 'hint' }, `${money(m.price[0])} in and ${money(m.price[1])} out per million tokens`),
+              id === 'hermes' &&
+                both &&
+                el(
+                  'p',
+                  { class: 'hint' },
+                  'Hermes is asked to use the models below for the jobs it hands to OpenCode.',
+                ),
             ),
           );
-        return el(
-          'div',
-          { 'data-id': id },
-          el('h4', { title: p.name }, el('img', { src: p.icon, alt: '', width: 24, height: 24 }), p.what),
-          el(
-            'div',
-            {},
-            el('div', { class: 'row' }, model, effort),
-            m?.price &&
-              el('p', { class: 'hint' }, `${money(m.price[0])} in and ${money(m.price[1])} out per million tokens`),
-          ),
-        );
-      }),
+        }),
     );
     if (focus) rows.querySelector('#' + focus)?.focus();
   }
+  async function fetchAll() {
+    warn('');
+    draw(true);
+    try {
+      got = await load();
+      warn(got.trouble);
+    } catch (e) {
+      got = null;
+      warn(e.message);
+    }
+    draw(true);
+  }
   return {
-    async show() {
-      warn('');
-      draw(true);
-      try {
-        got = await load();
-      } catch (e) {
-        got = null;
-        warn(e.message);
-      }
-      draw(true);
-    },
+    show: fetchAll,
     update(next, saved) {
       state = next;
       kept = saved;

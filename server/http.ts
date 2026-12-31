@@ -18,8 +18,10 @@ import {
   type FileChange,
   type Lane,
   type Models,
+  type Offer,
   type Place,
   type PlaceAction,
+  type SupplyAction,
   type Spent,
   type Store,
   type Talk,
@@ -133,7 +135,25 @@ const names = (v: unknown): string[] => {
     throw new Bad(400, 'Pick at least one file, and no more than 300.');
   return v;
 };
-export type Asked = Action | BoardAction | GitAction | PlaceAction | { type: 'alert-test' };
+const secret = (v: unknown): string => {
+  if (typeof v !== 'string' || !/^[\x21-\x7e]{1,1000}$/.test(v.trim())) throw new Bad(400, 'That is not a key.');
+  return v.trim();
+};
+/** The address of a server with models. Without a path, it gets the usual one. */
+const server = (v: unknown): string => {
+  const given = text(v, 500, 'The address').trim();
+  const u = URL.parse(/^[a-z][a-z\d+.-]*:\/\//i.test(given) ? given : 'http://' + given);
+  if (!u || !/^https?:$/.test(u.protocol) || u.username || u.password || u.search || u.hash)
+    throw new Bad(400, 'Give an address such as http://ollama:11434.');
+  return u.origin + (u.pathname.replace(/\/+$/, '') || '/v1');
+};
+const reads = (v: unknown): number => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 2000 || n > 10_000_000)
+    throw new Bad(400, 'Give the context length in tokens, such as 64000.');
+  return n;
+};
+export type Asked = Action | BoardAction | GitAction | PlaceAction | SupplyAction | { type: 'alert-test' };
 /** Turns a request body into one of the known actions, or refuses it. */
 export function parseAction(b: any): Asked {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
@@ -244,7 +264,7 @@ export function parseAction(b: any): Asked {
     case 'place':
       return {
         type: 'place',
-        place: place(b.place),
+        place: b.place === 'hermes' ? b.place : place(b.place),
         model: b.model
           ? {
               provider: word(b.model.provider, 200),
@@ -252,6 +272,15 @@ export function parseAction(b: any): Asked {
               variant: b.model.variant ? word(b.model.variant, 100) : '',
             }
           : null,
+      };
+    case 'supply':
+      if (b.from === 'key') return { type: 'supply', from: 'key', provider: word(b.provider, 200), key: secret(b.key) };
+      return {
+        type: 'supply',
+        from: b.from === 'ollama' ? 'ollama' : 'server',
+        url: server(b.url),
+        key: b.key ? secret(b.key) : '',
+        reads: reads(b.reads),
       };
     case 'reply': {
       const answer: Record<string, string | number | boolean | string[]> = {};
@@ -317,7 +346,10 @@ export interface Desk {
   plans(): Promise<string>;
   /** A page was opened. */
   watched(): void;
-  models(): Promise<Models>;
+  /** What OpenCode has, and Hermes next to it. "trouble" says which of them did not answer. */
+  models(): Promise<Models & { hermes: Models | null; trouble: string }>;
+  /** The providers that OpenCode can use with a key. */
+  offers(): Promise<Offer[]>;
   history(id: string): Promise<void>;
   prompt(card: string): Promise<string>;
   output(id: string, ref: string): Promise<string>;
@@ -342,7 +374,9 @@ export function serve(
         ['/', 'index.html', 'text/html; charset=utf-8'],
         ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
         ['/style.css', 'style.css', 'text/css; charset=utf-8'],
-        ...['icon', 'logo', 'plan', 'build', 'review'].map((n) => [`/${n}.svg`, `${n}.svg`, 'image/svg+xml'] as const),
+        ...['icon', 'logo', 'hermes', 'plan', 'build', 'review'].map(
+          (n) => [`/${n}.svg`, `${n}.svg`, 'image/svg+xml'] as const,
+        ),
       ] as const
     ).map(([path, name, type]) => {
       const body = readFileSync(join(dist, name));
@@ -582,6 +616,7 @@ export function serve(
       }
       if (path === '/api/plans' && req.method === 'GET') return json(res, 200, { trouble: await desk.plans() });
       if (path === '/api/models' && req.method === 'GET') return json(res, 200, await desk.models());
+      if (path === '/api/offers' && req.method === 'GET') return json(res, 200, { offers: await desk.offers() });
       if (path === '/api/stream' && req.method === 'GET') {
         if (streams.size >= 12) throw new Bad(429, "Fixer's Booth is open in too many tabs.");
         streams.set(res, token(req));

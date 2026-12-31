@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { fits, readOnly } from '../server/places.ts';
+import { fits, handOver, readOnly } from '../server/places.ts';
 import { startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
@@ -33,6 +33,16 @@ test('planning and reviewing: never looser than your own rules', () => {
   assert.equal(asks([all, shell('*', 'deny'), shell('ls *', 'allow')], 'ls'), 'ask');
   assert.equal(asks([all, shell('*', 'deny'), shell('ls *', 'allow')], 'cat x'), 'deny');
   assert.equal(asks([shell('*', 'deny'), all], 'ls'), 'ask', 'a later general rule replaces the earlier ones');
+});
+
+test('Hermes hears which models were picked, and nothing when none were', () => {
+  const none = { hermes: null, street: null, room: null, alley: null };
+  const one = (provider, id, variant = '') => ({ provider, id, variant, name: id });
+  assert.equal(handOver({ ...none, hermes: one('custom', 'qwen4:32b') }), '');
+  const said = handOver({ ...none, street: one('claude-agent', 'opus', 'high'), room: one('ollama', 'qwen4:32b') });
+  assert.match(said, /Plans.*: claude-agent\/opus#high, with the agent "plan"\n/);
+  assert.match(said, /Building.*: ollama\/qwen4:32b$/);
+  assert.ok(!said.includes('Reviews'));
 });
 
 const missing = spawnSync('opencode', ['--version']).status !== 0 && 'OpenCode is not installed here';
@@ -154,6 +164,7 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     await set('alley', { provider: 'fake', id: 'quick', variant: 'low' });
     await until(() => booth.state.places.alley, 'the choice');
     assert.deepEqual(booth.state.places, {
+      hermes: null,
       street: null,
       room: null,
       alley: { provider: 'fake', id: 'quick', variant: 'low', name: 'Quick' },
@@ -195,7 +206,7 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     await booth.stop();
     writeFileSync(join(data, 'places.json'), '{ broken');
     booth = await open();
-    assert.deepEqual(booth.state.places, { street: null, room: null, alley: null });
+    assert.deepEqual(booth.state.places, { hermes: null, street: null, room: null, alley: null });
     assert.match(booth.output(), /could not be read/);
   });
 });

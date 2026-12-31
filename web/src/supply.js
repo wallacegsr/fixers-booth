@@ -1,0 +1,117 @@
+// The form that adds models to OpenCode: from a server of your own, or from a provider you have a key for.
+import { el } from './dom.js';
+
+export function createSupply({ send, offers, onDone }) {
+  let list = null;
+  let busy = false;
+  const field = (props) => el('input', { type: 'text', autocomplete: 'off', spellcheck: false, ...props });
+  const from = el(
+    'select',
+    { 'aria-label': 'Where the models come from', onchange: () => (say(''), show()) },
+    el('option', { value: 'ollama' }, 'Ollama'),
+    el('option', { value: 'server' }, 'Another model server'),
+    el('option', { value: 'key' }, 'A provider, with a key'),
+  );
+  const url = field({ maxLength: 500, placeholder: 'http://ollama:11434' });
+  const reads = field({ type: 'number', min: 2000, max: 10_000_000, step: 'any', value: 64000 });
+  const names = el('datalist', { id: 'offers' });
+  const provider = field({ maxLength: 200, placeholder: 'Type to search' });
+  provider.setAttribute('list', 'offers');
+  const key = field({ type: 'password', maxLength: 1000, autocomplete: 'new-password' });
+  const label = (text, node) => el('label', {}, text, node);
+  const [atUrl, atReads, atProvider, atKey] = [
+    label('Address', url),
+    label('Context length, in tokens', reads),
+    label('Provider', provider),
+    label('Key', key),
+  ];
+  const hint = el('p', { class: 'hint' });
+  const said = el('p', { class: 'hint', role: 'status' });
+  const add = el('button', { class: 'act main' }, 'Add to OpenCode');
+  const form = el(
+    'form',
+    {
+      id: 'supply',
+      hidden: true,
+      onsubmit: async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const kind = from.value;
+        const typed = provider.value.trim().toLowerCase();
+        const one = list?.find((o) => [o.id, o.name.toLowerCase()].includes(typed));
+        if (kind === 'key' && !one) return say('Pick a provider from the list.', true);
+        busy = add.disabled = true;
+        say(kind === 'key' ? 'Adding it…' : 'Looking for models there…');
+        try {
+          const { text } = await send(
+            kind === 'key'
+              ? { type: 'supply', from: kind, provider: one.id, key: key.value }
+              : {
+                  type: 'supply',
+                  from: kind,
+                  url: url.value,
+                  key: kind === 'server' ? key.value : '',
+                  reads: +reads.value,
+                },
+          );
+          key.value = '';
+          say(text);
+          onDone();
+        } catch (err) {
+          say(err.message, true);
+        }
+        busy = add.disabled = false;
+      },
+    },
+    label('From', from),
+    atUrl,
+    atReads,
+    atProvider,
+    names,
+    atKey,
+    hint,
+    el('div', { class: 'row' }, add),
+    said,
+  );
+  function say(text, bad = false) {
+    said.textContent = text;
+    said.classList.toggle('warn', bad);
+  }
+  function show() {
+    const kind = from.value;
+    atUrl.hidden = atReads.hidden = kind === 'key';
+    atProvider.hidden = kind !== 'key';
+    atKey.hidden = kind === 'ollama';
+    atKey.firstChild.textContent = kind === 'server' ? 'Key, if it needs one' : 'Key';
+    hint.textContent =
+      kind === 'key'
+        ? 'The key goes to OpenCode and is not kept here. To sign in with a plan, such as ChatGPT or Claude, use /connect in OpenCode.'
+        : kind === 'ollama'
+          ? 'Give the number of OLLAMA_CONTEXT_LENGTH on your Ollama, which cuts off anything longer without saying so.'
+          : 'For servers that speak the OpenAI language, such as LM Studio, vLLM or llama.cpp.';
+    if (kind === 'key' && !list)
+      offers().then(
+        (got) => {
+          list = got;
+          names.replaceChildren(...got.map((o) => el('option', { value: o.name }, o.on ? 'has a key' : '')));
+        },
+        (err) => say(err.message, true),
+      );
+  }
+  show();
+  return {
+    form,
+    /** Opens or closes the form. "near" is the server that Hermes uses, to fill in. */
+    toggle(near) {
+      form.hidden = !form.hidden;
+      if (form.hidden) return;
+      say('');
+      if (near && !url.value) {
+        url.value = near;
+        from.value = near.endsWith(':11434') ? 'ollama' : 'server';
+      }
+      show();
+      from.focus();
+    },
+  };
+}

@@ -519,3 +519,37 @@ test('signing out while a page is not reading does not stop the server', async (
     await b.stop();
   }
 });
+test('its model can be picked, and goes along with every request', async () => {
+  const asked = () => hermes.calls.filter((c) => c.path === '/v1/runs').at(-1).body;
+  const set = (model) => booth.act({ type: 'place', place: 'hermes', model });
+  assert.ok(!('model' in asked()) && !('instructions' in asked()), 'nothing extra as long as nothing was picked');
+  const got = await (await booth.get('/api/models')).json();
+  assert.deepEqual(
+    got.hermes.models.map((m) => [m.provider, m.maker, m.id, m.variants.length > 0]),
+    [
+      ['custom', 'Custom endpoint', 'gemma4:31b', false],
+      ['custom', 'Custom endpoint', 'qwen4:32b', true],
+    ],
+  );
+  assert.deepEqual([got.models, got.trouble, got.hermes.usual], [[], '', { hermes: 'gemma4:31b' }]);
+  assert.equal(got.hermes.server, 'http://ollama:11434', 'without the password in it');
+  await assert.rejects(set({ provider: 'openrouter', id: 'x/y' }), /Hermes does not have that model/);
+  await set({ provider: 'custom', id: 'qwen4:32b', variant: 'none' });
+  await until(() => booth.state.places.hermes?.name === 'qwen4:32b', 'the choice');
+  await say('wait with qwen');
+  await me('working');
+  const { model, provider, model_options: options } = asked();
+  assert.deepEqual([model, provider, options], ['qwen4:32b', 'custom', { reasoning_effort: 'none' }]);
+  await set(null);
+  await say('and this', 'now');
+  assert.deepEqual([asked().if_busy, asked().model], ['steer', 'qwen4:32b'], 'or it would wait for its turn');
+  await say('later');
+  assert.deepEqual([asked().if_busy, asked().model], ['queue', undefined]);
+  await booth.act({ type: 'stop', id: 'hermes' });
+  await me('idle');
+  hermes.mood.old = true;
+  const { hermes: none, trouble } = await (await booth.get('/api/models')).json();
+  hermes.mood.old = false;
+  assert.equal(none, null);
+  assert.match(trouble, /too old/);
+});

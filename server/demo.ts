@@ -11,6 +11,7 @@ import {
   type FileChange,
   type Job,
   type Models,
+  type Offer,
   type Place,
   type Project,
   type Spent,
@@ -268,6 +269,7 @@ export class Demo implements Backend {
       at: hours(-ago),
     }));
     s.places = {
+      hermes: { provider: 'openrouter', id: 'qwen/qwen-4-coder', variant: '', name: 'Qwen 4 Coder' },
       street: { provider: 'claude-agent', id: 'opus', variant: 'high', name: 'Opus' },
       room: null,
       alley: { provider: 'openai', id: 'gpt-6.1-luna', variant: 'low', name: 'GPT-6.1 Luna' },
@@ -337,7 +339,17 @@ export class Demo implements Backend {
     };
   }
   async models(): Promise<Models> {
-    return { models: MODELS, usual: { street: 'GPT-6.1 Sol', room: 'GPT-6.1 Sol', alley: 'GPT-6.1 Sol' } };
+    const [{ name }] = MODELS as [Models['models'][number]];
+    return { models: MODELS, usual: { hermes: name, street: name, room: name, alley: name } };
+  }
+  async offers(): Promise<Offer[]> {
+    return [
+      { id: 'anthropic', name: 'Anthropic', on: false },
+      { id: 'openrouter', name: 'OpenRouter', on: true },
+    ];
+  }
+  async supply(): Promise<string> {
+    throw new Refused('This is a demo, so there is no OpenCode to add models to.');
   }
   async plans(): Promise<string> {
     for (const p of this.#store.state.plans) if (p.id === 'claude') p.at = Date.now();

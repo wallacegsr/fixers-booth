@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
 import { keep } from './files.ts';
+import { handOver } from './places.ts';
 import { answer, sse } from './sse.ts';
 import {
   LONG,
@@ -22,6 +23,7 @@ import {
   type Field,
   type CardStatus,
   type Line,
+  type Models,
   type Store,
   type Talk,
   type TalkText,
@@ -69,7 +71,24 @@ interface Sent {
   text: string;
   pictures: string[];
   joined: boolean;
+  /** The model that was picked for it, if any, and what Hermes should know about the ones for OpenCode. */
+  extra: Extra;
 }
+interface Extra {
+  model?: string;
+  provider?: string;
+  model_options?: { reasoning_effort: string };
+  instructions?: string;
+}
+/** An address without anything secret in it, or nothing when it only means something to Hermes itself. */
+const near = (v: unknown): string => {
+  const u = URL.parse(String(v));
+  return u && /^https?:$/.test(u.protocol) && !/^(localhost|127\..*|0\.0\.0\.0|\[::1?\])$/.test(u.hostname)
+    ? u.origin + u.pathname.replace(/\/(v1\/?)?$/, '')
+    : '';
+};
+/** How hard a model thinks. Hermes passes this on to those that know it. */
+const EFFORTS = ['none', 'low', 'medium', 'high'];
 const input = ({ text, pictures }: Sent): string | object[] =>
   pictures.length
     ? [
@@ -384,6 +403,29 @@ export class HermesLink implements Backend {
   async history(): Promise<void> {
     /* loaded when the link comes up */
   }
+  /** What Hermes is signed in to, and what a server of your own has, such as Ollama. */
+  async models(): Promise<Models> {
+    this.#up();
+    const r = await this.#api<any>('GET', '/api/model/options?include_unconfigured=0').catch((e) => {
+      if (e.status !== 404) throw e;
+      throw new Refused('This Hermes is too old to say which models it has. Update it to pick one here.');
+    });
+    const models = (r.providers ?? [])
+      .filter((p: any) => p.authenticated !== false)
+      .flatMap((p: any) =>
+        (p.models ?? []).map((id: unknown) => ({
+          provider: String(p.slug),
+          maker: clean(p.name || p.slug, 80),
+          id: String(id),
+          name: clean(id, 120),
+          variants: p.capabilities?.[String(id)]?.reasoning ? EFFORTS : [],
+          price: null,
+        })),
+      )
+      .slice(0, 500);
+    const own = (r.providers ?? []).find((p: any) => p.is_current && p.is_user_defined)?.api_url;
+    return { models, usual: { hermes: clean(r.model, 120) }, server: near(own) };
+  }
 
   /** Shows how it stands. As long as it waits for an answer, that comes first, whatever else goes on beside it. */
   #show(status: 'idle' | 'working' | 'error', now: string): void {
@@ -427,7 +469,7 @@ export class HermesLink implements Backend {
       if (ENDED.has(run.status))
         return this.#over(id, run.status === 'completed' ? 'done' : run.status === 'cancelled' ? 'stopped' : 'error');
       this.#sync(id, run);
-      await this.#follow(id, { text, pictures: [], joined: false });
+      await this.#follow(id, { text, pictures: [], joined: false, extra: this.#extra() });
     } catch {
       this.#over(id, 'stopped');
     }
@@ -832,7 +874,9 @@ export class HermesLink implements Backend {
   async send(text: string, when: 'now' | 'next', pictures: string[] = []): Promise<string> {
     this.#up();
     const busy = this.#runs.size > 0;
-    const sent: Sent = { text, pictures, joined: false };
+    // What is added to a running request has to say the same about models, or Hermes lets it wait its turn.
+    const now = when === 'now' ? this.#runs.get(this.#first() ?? '') : undefined;
+    const sent: Sent = { text, pictures, joined: false, extra: now?.extra ?? this.#extra() };
     const run = await this.#submit(sent, when === 'now' ? 'steer' : 'queue');
     // Hermes says where it ended up: a request with pictures waits its turn, also when it was meant for now.
     sent.joined = when === 'now' && busy && (run.delivery ?? 'steered') === 'steered';
@@ -841,11 +885,21 @@ export class HermesLink implements Backend {
     this.#show('working', 'Thinking');
     return sent.joined ? '' : run.run_id;
   }
+  #extra(): Extra {
+    const { places, links } = this.#store.state;
+    const m = places.hermes;
+    const instructions = links.opencode === 'off' ? '' : handOver(places);
+    return {
+      ...(m && { model: m.id, provider: m.provider }),
+      ...(m?.variant && { model_options: { reasoning_effort: m.variant } }),
+      ...(instructions && { instructions }),
+    };
+  }
   #submit(sent: Sent, how: 'steer' | 'queue'): Promise<Run> {
     return this.#api<Run>(
       'POST',
       '/v1/runs',
-      { input: input(sent), session_id: this.#session, if_busy: how },
+      { input: input(sent), session_id: this.#session, if_busy: how, ...sent.extra },
       { 'idempotency-key': randomUUID() },
     );
   }

@@ -218,7 +218,11 @@ function open(me) {
     spent: (days) => ask('/api/spent', { days }).then((r) => r.models),
     plans: () => call('/api/plans').then((r) => r.trouble),
   });
-  models ??= createModels($('models'), { load: () => call('/api/models'), set: act });
+  models ??= createModels($('models'), {
+    load: () => call('/api/models'),
+    set: act,
+    offers: () => call('/api/offers').then((r) => r.offers),
+  });
   history ??= createHistory($('history-box'), {
     list: () => call('/api/talks').then((r) => r.talks),
     read: (id) => ask('/api/talk', { id }),

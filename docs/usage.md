@@ -38,10 +38,12 @@ any time; then a bar stays away or stops moving.
 
 Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on
 what you press. The usage bars, History, Settings and everything under Projects cost no
-tokens. Seven things to know:
+tokens. Eight things to know:
 
-- A cheaper model or a lower effort saves the most. Pick one for each place under
-  **Settings**. **Usage** shows what each model used.
+- A cheaper model or a lower effort saves the most. Pick one for Hermes and for each place
+  under **Settings**. **Usage** shows what each model used.
+- Once you pick a model for a place, Hermes is told with every request, for the jobs it
+  hands to OpenCode. That is about a hundred tokens.
 - Hermes reads the whole conversation again with every request, so a long one costs more
   each time. Start a new one for a new subject.
 - Every card you drop on an agent is a new request, and costs what that request costs.

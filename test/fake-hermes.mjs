@@ -13,7 +13,7 @@ export async function fakeHermes(key) {
   const kept = [];
   const said = new Map(); // what was asked and answered, by conversation
   const calls = [];
-  const mood = { slow: null, broken: false };
+  const mood = { slow: null, broken: false, old: false };
   let n = 0;
   let swap;
   // Newest first, the way Hermes lists them. The one in the middle was shrunk, so it goes on under another ID.
@@ -94,6 +94,26 @@ export async function fakeHermes(key) {
       return json(200, {
         object: 'hermes.api_server.capabilities',
         features: { run_submission: true, run_events_sse: true, run_stop: true },
+      });
+    }
+    if (path === '/api/model/options' && !mood.old) {
+      const models = ['gemma4:31b', 'qwen4:32b'];
+      return json(200, {
+        providers: [
+          {
+            slug: 'custom',
+            name: 'Custom endpoint',
+            is_current: true,
+            is_user_defined: true,
+            models,
+            api_url: 'http://me:hidden@ollama:11434/v1',
+            authenticated: true,
+            capabilities: Object.fromEntries(models.map((m) => [m, { fast: false, reasoning: m.startsWith('q') }])),
+          },
+          { slug: 'openrouter', name: 'OpenRouter', is_current: false, models: ['x/y'], authenticated: false },
+        ],
+        model: 'gemma4:31b',
+        provider: 'custom',
       });
     }
     if (path === '/api/sessions') {

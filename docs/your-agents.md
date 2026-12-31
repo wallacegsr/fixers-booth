@@ -11,7 +11,7 @@
 
 Start a job through Hermes, or straight in OpenCode in a project you pick, to plan, build
 or review. [The three places](places.md#what-each-place-is-for) explains those, and how to
-pick a model for each.
+pick a model for each and for Hermes.
 
 Start a **New conversation** with Hermes, or send `/new`. Hermes then no longer sees what was
 said before, and the old conversation stays under [History](#history). After a restart you

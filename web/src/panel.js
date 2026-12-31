@@ -86,6 +86,7 @@ export function createPanel(
           helpers: 0,
           cached: 0,
           started: 0,
+          model: state.places.hermes ? modelName(state.places.hermes) : '',
           ...state.hermes,
         }
       : state.jobs.find((j) => j.id === chosen);

@@ -3,6 +3,7 @@
 - [Reading the scene](#reading-the-scene)
 - [What each place is for](#what-each-place-is-for)
 - [Choosing a model for each](#choosing-a-model-for-each)
+- [Adding models to OpenCode](#adding-models-to-opencode)
 - [Finding your way around](#finding-your-way-around)
 - [The Steep End](#the-steep-end)
 - [Chrome & Tonic](#chrome--tonic)
@@ -48,16 +49,46 @@ new job may have to read some files itself.
 A review often starts with a command such as `git diff` to see what changed, and asks you
 first. Name the files or the commit in your prompt, and it needs fewer of those.
 
-Jobs that Hermes or you start elsewhere are under Build, or under Plan if they use
+Jobs that Hermes starts, or you start elsewhere, are under Build, or under Plan if they use
 OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.
 
 ## Choosing a model for each
 
-**Settings**, below the picture, has the model and effort for each. A review by another
-model than the one that built it is more likely to see what that one missed. Until you pick
-one, OpenCode uses its usual model. A change is for new jobs only.
+**Settings**, below the picture, has the model and effort for Hermes and for each place. A
+review by another model than the one that built it is more likely to see what that one
+missed. Until you pick one, Hermes and OpenCode use their usual model. A change is for what
+you start or ask from then on.
 
-![Settings, with a model for each place](images/settings.jpg)
+![Settings, with a model for Hermes and for each place](images/settings.jpg)
+
+- **Hermes** offers what it is signed in to, and everything on the model server it uses. A
+  model you just pulled in Ollama is there when you open Settings again. Your pick is for
+  what you ask Hermes from Fixer's Booth. Elsewhere, such as in Telegram, it keeps the one
+  set with `hermes model`.
+- **Jobs that Hermes hands to OpenCode** should use the models of the three places too, so
+  Hermes is told which ones you picked. That is a request, not a rule: a small model may
+  forget it. The details of each job show the model it really uses.
+
+## Adding models to OpenCode
+
+Press **Add models to OpenCode** under **Settings**. No restart is needed.
+
+- **Ollama** needs its address, which is filled in if Hermes uses one that OpenCode may
+  reach too. Every model there that can chat is added, and ones you pull later show up by
+  themselves. Give the same **context length** as `OLLAMA_CONTEXT_LENGTH` on your Ollama.
+  Without it, OpenCode counts on all a model could read, and Ollama cuts off the start of
+  a long conversation without saying so. After pulling a new model, add the address once
+  more to set it for that one.
+- **Another model server** is for anything that speaks the OpenAI language, such as LM
+  Studio, vLLM or llama.cpp, with a key if it wants one.
+- **A provider, with a key** is for the likes of OpenRouter, Anthropic or OpenAI. To sign
+  in with a plan instead, use `/connect` in OpenCode. For Claude, see
+  [Use your Claude subscription](install.md#use-your-claude-subscription).
+
+A server goes into OpenCode's own settings file, `opencode.json` or `opencode.jsonc` in
+`~/.config/opencode`, and the rest of that file stays as it is. To take it out, delete its
+part under `providers` there. A key goes to OpenCode's own store, and `/connect` removes
+it. Both need OpenCode's home folder on a volume to last when its container is replaced.
 
 ## Finding your way around
 

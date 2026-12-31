@@ -7,7 +7,7 @@ import { HERMES, HermesLink } from './hermes.ts';
 import { serve, type Asked } from './http.ts';
 import { OpenCode } from './opencode.ts';
 import { Places } from './places.ts';
-import { Refused, Store, type Backend } from './store.ts';
+import { Refused, Store, type Backend, type Models } from './store.ts';
 
 let config: Config;
 try {
@@ -38,7 +38,7 @@ const git: GitDesk =
         () => real.repos(),
       )
     : { refresh: none, act: none, look: none, patch: none });
-const places = new Places(store, opencode, config.data);
+const places = new Places(store, { hermes, opencode }, config.data);
 const board = new Board(store, { hermes, opencode }, config.data);
 const alerts = new Alerts(store, config.alerts, config.url.href);
 board.onMissed = () => alerts.missed();
@@ -47,6 +47,10 @@ const forGit = (a: Asked): a is GitAction => a.type.startsWith('git-');
 async function act(a: Asked): Promise<string | void> {
   if (forGit(a)) return git.act(a);
   if (a.type === 'place') return places.act(a);
+  if (a.type === 'supply') {
+    if (!opencode?.supply) throw new Refused('OpenCode is not set up.');
+    return opencode.supply(a);
+  }
   if (a.type === 'alert-test') return alerts.test();
   if ('card' in a || a.type === 'card-add' || a.type === 'cards-clear') return board.act(a);
   if (a.type === 'start')
@@ -71,9 +75,20 @@ const server = serve(config, store, {
   plans: async () => (await opencode?.plans?.()) ?? '',
   watched: () => opencode?.watched?.(),
   models: async () => {
-    if (!opencode?.models) throw new Refused('OpenCode is not set up.');
-    return opencode.models();
+    const trouble: string[] = [];
+    const ask = async (b: Backend | null, name: string): Promise<Models | null> => {
+      try {
+        return (await b?.models?.()) ?? null;
+      } catch (e) {
+        if (!(e instanceof Refused)) console.error('Models:', (e as Error).message);
+        trouble.push(e instanceof Refused ? e.message : `${name} did not say which models it has.`);
+        return null;
+      }
+    };
+    const [own, hers] = await Promise.all([ask(opencode, 'OpenCode'), ask(hermes, 'Hermes')]);
+    return { ...(own ?? { models: [], usual: {} }), hermes: hers, trouble: trouble.join(' ') };
   },
+  offers: async () => (await opencode?.offers?.()) ?? [],
   history: (id) => pick(id).history(id),
   prompt: (card) => board.text(card),
   changes: async (id) => (await pick(id).changes?.(id)) ?? [],
