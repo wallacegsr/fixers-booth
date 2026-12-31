@@ -414,7 +414,8 @@ test('a late approval does not count for the next request, even when Hermes give
   assert.notEqual(next.id, first.id);
   assert.equal((await reply({ type: 'approve', ask: first.id }))[0], 409);
   await reply({ type: 'deny', ask: next.id });
-  await until(async () => (await last()) === 'Heard once and deny.', 'the end');
+  // The note that it was denied may come after this.
+  await until(async () => (await booth.lines('hermes')).some((l) => l.text === 'Heard once and deny.'), 'the end');
   await me('idle');
 });
 test('without names, nothing can be approved once Hermes has asked for something else', async () => {
