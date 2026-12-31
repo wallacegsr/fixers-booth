@@ -102,9 +102,27 @@ export async function supply(reach: Reach, a: SupplyAction): Promise<string> {
 const giveKey = ({ api, at }: Reach, id: string, key: string): Promise<void> =>
   api('POST', `/api/integration/${encodeURIComponent(id)}/connect/key?${at}`, { key, label: "Fixer's Booth" });
 
+/** Stops when OpenCode's settings don't allow a provider. The last rule that fits counts, and those of the settings read first come last. */
+async function allowed({ api, at }: Reach, id: string): Promise<void> {
+  const all: any[] = await api('GET', `/api/config?${at}`).catch(() => []);
+  const fits = (rule: string): boolean =>
+    new RegExp(
+      `^${rule
+        .replace(/[^\w*?]/g, '\\$&')
+        .replaceAll('*', '.*')
+        .replaceAll('?', '.')}$`,
+    ).test(id);
+  const rules = all.toReversed().flatMap((d) => d.info?.policies ?? []);
+  if (rules.findLast((p) => p.action === 'provider.use' && fits(p.resource))?.effect === 'deny')
+    throw new Refused(
+      `Nothing was changed, because OpenCode's settings only allow certain providers. To allow this one, add { "action": "provider.use", "resource": "${id}", "effect": "allow" } at the end of "policies" there.`,
+    );
+}
+
 async function addKey(reach: Reach, id: string, key: string): Promise<string> {
   const p = (await offers(reach)).find((o) => o.id === id);
   if (!p) throw new Refused('Pick a provider from the list.');
+  await allowed(reach, id);
   await giveKey(reach, id, key);
   let found = 0;
   for (let i = 0; i < 20 && !found; i++) {
@@ -140,6 +158,7 @@ async function addServer(reach: Reach, a: Extract<SupplyAction, { url: string }>
   const { api, at } = reach;
   const { host } = new URL(a.url);
   const id = a.from === 'ollama' ? 'ollama' : host.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  await allowed(reach, id);
   const { code, out } = await reach.shell(FIND, [], 10);
   const cut = out.indexOf('\n');
   const file = out.slice(0, cut);

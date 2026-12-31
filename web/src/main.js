@@ -425,7 +425,8 @@ function travel(to, who) {
 for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
 $('home').addEventListener('click', () => travel('street')); // the street shows everyone, so that is the main view
 const hush = (on) => {
-  $('hide').setAttribute('aria-pressed', String(on));
+  $('hide').textContent = on ? 'Show details' : 'Hide details';
+  $('hide').classList.toggle('on', on);
   save('hide', on);
   panel?.hide(on);
   board?.hide(on);
@@ -433,7 +434,7 @@ const hush = (on) => {
   history?.hide(on);
   alerts?.hide(on);
 };
-$('hide').addEventListener('click', () => hush($('hide').getAttribute('aria-pressed') !== 'true'));
+$('hide').addEventListener('click', () => hush(!$('hide').classList.contains('on')));
 async function all(type, from) {
   for (const id of state.jobs.filter((j) => from.includes(j.status)).map((j) => j.id))
     await act({ type, id }).catch((e) => {

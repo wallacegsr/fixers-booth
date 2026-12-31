@@ -233,6 +233,34 @@ describe('adding models to a real OpenCode', { skip: missing }, () => {
     await assert.rejects(add({ from: 'server', url: odd.address }), /needs its key again, so nothing/);
     assert.equal(settings(), was);
   });
+  test('a provider that the settings of OpenCode do not allow', async () => {
+    const was = settings();
+    const only = (...ids) =>
+      put(
+        was,
+        ['policies'],
+        [
+          { action: 'provider.use', resource: '*', effect: 'deny' },
+          ...ids.map((resource) => ({ action: 'provider.use', resource, effect: 'allow' })),
+        ],
+      );
+    const has = (id, there) => until(async () => (await from(id)).length > 0 === there, id);
+    writeFileSync(file, only('fake'));
+    await has('ollama', false);
+    const locked = settings();
+    const id = other.address.replace(/\W/g, '-');
+    await assert.rejects(
+      add({ from: 'server', url: other.address, key: 'sk-of-my-own' }),
+      (e) => e.message.includes('only allow certain providers') && e.message.includes(`"resource": "${id}"`),
+    );
+    await assert.rejects(add({ from: 'key', provider: 'openrouter', key: 'sk-or-x' }), /"resource": "openrouter"/);
+    assert.equal(settings(), locked);
+    writeFileSync(file, only('fake', '127-0-?-1-*'));
+    await has(id, true);
+    assert.match(await add({ from: 'server', url: other.address, key: 'sk-of-my-own' }), /local-one/);
+    writeFileSync(file, was);
+    await has('ollama', true);
+  });
   test('a provider with a key', async () => {
     const { offers } = await (await booth.get('/api/offers')).json();
     const one = () => offers.find((o) => o.id === 'openrouter');

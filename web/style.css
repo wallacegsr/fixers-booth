@@ -398,7 +398,7 @@ button:disabled {
 #new:hover {
   background: #33265f;
 }
-#tools button[aria-pressed='true'] {
+#hide.on {
   background: #46348a;
 }
 @container (max-width:520px) {

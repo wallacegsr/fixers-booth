@@ -93,7 +93,8 @@ Press **Add models to OpenCode** under **Settings**. No restart is needed.
 A server goes into OpenCode's own settings file, `opencode.json` or `opencode.jsonc` in
 `~/.config/opencode`, and the rest of that file stays as it is. To take it out, delete its
 part under `providers` there. A key goes to OpenCode's own store, and `/connect` removes
-it. Both need OpenCode's home folder on a volume to last when its container is replaced.
+it. Both need OpenCode's home folder on a volume to last when its container is replaced. If
+your compose file writes OpenCode's settings at every start, add the server there instead.
 
 ## Finding your way around
 

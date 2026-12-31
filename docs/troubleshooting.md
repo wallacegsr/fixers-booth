@@ -9,11 +9,12 @@
 | Hermes refuses the key | It made its own when it first ran, and that one wins. [Remove it](install.md#turn-on-the-hermes-api) |
 | Hermes soon says that a conversation has grown too long | Check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service |
 | **Change Hermes' model server** says that the settings service can't be reached | Check the [lines in your compose file](install.md#change-the-model-server-of-hermes). The log of Hermes says whether its dashboard started |
+| **Add models to OpenCode** says that only certain providers are allowed | OpenCode's settings have `policies` that name the providers it may use. Add the line from the message there. If your compose file writes those settings at every start, change it there |
 | A model is missing under **Settings** | For Hermes: pull it on the Ollama it uses, or [change its model server](places.md#choosing-a-model-for-each). For the places: [add it to OpenCode](places.md#adding-models-to-opencode) |
 | OpenCode finds no models at an address | The address has to work from inside OpenCode's container, where `localhost` is the container itself. Use the name of the Ollama service, or the address of the machine it runs on |
 | A job by Hermes uses another model than you picked | Hermes is [asked to use yours](places.md#choosing-a-model-for-each), but decides itself. Say so in your request, or start the job in OpenCode |
 | No 3D picture, and no **Plan**, **Build** and **Review** at the top | The browser can't use WebGL 2. Turn on hardware acceleration in its settings, or use another one. The board, the projects and the list of agents work without it |
-| **Approve once** stays grey | The page can't show everything that would run, and says why above the button. Deny it, or approve it in OpenCode or Hermes. Or **Hide details** is on |
+| **Approve once** stays grey | The page can't show everything that would run, and says why above the button. Deny it, or approve it in OpenCode or Hermes. If the details are hidden, press **Show details** first |
 | Projects says that a folder belongs to another user | Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R` |
 | A repository can't be cloned or pushed | If it's private, or for a push, [let Git sign in](install.md#let-git-sign-in) |
 | No alerts on your phone | Press **Settings**, then **Send a test**: it says what is wrong. Home Assistant [never says so](install.md#alerts-on-your-phone), so look in its logs |

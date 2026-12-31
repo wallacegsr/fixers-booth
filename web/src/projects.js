@@ -396,7 +396,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
     clone.hidden = hidden || !(adding || (none && tick));
     put(add, adding ? 'Cancel' : 'Add project');
     const words = hidden
-      ? 'Hidden. Turn off "Hide details" to see your projects.'
+      ? 'Hidden. Press "Show details" to see your projects.'
       : down
         ? 'OpenCode is not connected, and the projects are in its container.'
         : trouble ||

@@ -39,7 +39,7 @@ are back in the conversation you were in. Its other slash commands only work in 
   press **Send**, and go to the job as one message with the lines they are about. They are
   kept in the page only, so send them before you close it.
 - **Hide details** hides all titles, text and commands when someone is looking over your
-  shoulder.
+  shoulder. **Show details** brings them back.
 - **Open in OpenCode** and **Open in Hermes**, a link on each job, take you to their own
   web pages for anything else. Set
   [`OPENCODE_PAGE` and `HERMES_PAGE`](install.md#settings) to get them.
