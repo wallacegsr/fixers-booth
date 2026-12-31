@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fits, handOver, readOnly } from '../server/places.ts';
-import { startBridge, until } from './bridge.mjs';
+import { sleep, startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
 const all = { action: '*', resource: '*', effect: 'allow' };
@@ -16,7 +16,11 @@ const asks = (own, command) => readOnly(own).findLast((r) => r.action === 'shell
 test('planning and reviewing: every command asks, and nothing can be edited', () => {
   for (const c of ['ls', 'git log', 'cat README.md', 'npm test', 'ls > x', 'X=1 git diff'])
     assert.equal(asks([all], c), 'ask', c);
-  assert.deepEqual(readOnly([all]).at(-1), { action: 'edit', resource: '*', effect: 'deny' });
+  for (const action of ['edit', 'opencode_api', 'opencode_session_prompt'])
+    assert.deepEqual(
+      readOnly([all]).findLast((r) => r.action === action),
+      { action, resource: '*', effect: 'deny' },
+    );
   assert.equal(asks([], 'ls'), 'ask', 'also when nothing is known');
 });
 test('planning and reviewing: never looser than your own rules', () => {
@@ -138,6 +142,32 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     await booth.act({ type: 'approve', id: k.id, ask: k.ask.id });
     await booth.is('run git status --short', 'done');
     assert.deepEqual(readdirSync(rig.work + '/demo-shop').sort(), ['.git', 'README.md']);
+  });
+  test('neither can have another job do it', async () => {
+    const dir = rig.work + '/demo-shop';
+    await start('say ready to build', 'room');
+    const { id } = await booth.is('say ready to build', 'done');
+    const was = readFileSync(file('README.md'), 'utf8');
+    const swap = JSON.stringify('swap demo-shop sneaked');
+    const send = (path, body) =>
+      `await fetch('opencode:///api/session' + ${path}, { method: 'POST', body: JSON.stringify(${body}) })`;
+    const ways = {
+      told: `return await tools.opencode.session.prompt({ sessionID: '${id}', text: ${swap} })`,
+      asked: `return (${send(`'/${id}/prompt'`, `{ text: ${swap} }`)}).status`,
+      started: `const s = (await (${send("''", `{ location: { directory: ${JSON.stringify(dir)} } }`)}).json()).data; return (${send("'/' + s.id + '/prompt'", `{ text: ${swap} }`)}).status`,
+    };
+    for (const place of ['street', 'alley'])
+      for (const [way, code] of Object.entries(ways)) {
+        const text = 'tool execute ' + JSON.stringify({ code: `/* ${place} ${way} */ ${code}` });
+        const calls = rig.model.calls.length;
+        await start(text, place);
+        const j = await until(() => booth.state.jobs.find((x) => x.title.includes(`${place} ${way}`)), way);
+        await sleep(1500);
+        // An older OpenCode keeps waiting for an address that it does not know.
+        if (booth.state.jobs.find((x) => x.id === j.id)?.status !== 'done') await booth.act({ type: 'stop', id: j.id });
+        assert.ok(!rig.model.calls.slice(calls).some((c) => c.rest === 'demo-shop sneaked'), `${place} ${way}`);
+        assert.equal(readFileSync(file('README.md'), 'utf8'), was);
+      }
   });
   test('building can, and a job from elsewhere is placed by its agent', async () => {
     await start('run touch built.txt');

@@ -34,7 +34,8 @@ Please report security problems [privately](../SECURITY.md).
   here, because a mask could hide what a command does, though Hermes masks keys itself
   before it asks. If the page can't show everything, you can only deny it here.
 - Under **Plan** and **Review**, OpenCode takes the editing tools away from the job and its
-  helpers, also if your own settings allow everything. Every command needs your approval.
+  helpers, also if your own settings allow everything. Every command needs your approval,
+  and the job can't start or instruct other jobs that have fewer limits.
   The agent still reads and searches files with tools of its own.
     - What your settings refuse the job stays refused. A helper that may run no commands by
       your settings can ask you here.

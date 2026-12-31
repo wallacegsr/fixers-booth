@@ -58,6 +58,9 @@ export function readOnly(own: Rule[]): Rule[] {
     { action: 'shell', resource: '*', effect: 'ask' },
     ...rules,
     { action: 'edit', resource: '*', effect: 'deny' },
+    // Other jobs have rules of their own, so starting or telling one would be a way around these.
+    { action: 'opencode_api', resource: '*', effect: 'deny' },
+    { action: 'opencode_session_prompt', resource: '*', effect: 'deny' },
   ];
 }
 

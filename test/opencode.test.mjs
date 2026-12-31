@@ -313,7 +313,10 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
       assert.equal(ask.changes[0].file, 'config.txt');
       assert.match(ask.changes[0].patch, /-one\n\+ONE/);
       ask = await asked('*** Add File: notes.txt', '+new');
-      assert.deepEqual([ask.detail, ask.changes[0].file], [[], 'notes.txt (new, or replaced as a whole)']);
+      // Before 2.7, OpenCode does not say that a file is there already. From then on, it shows what goes.
+      if (ask.changes[0].file === 'notes.txt') assert.match(ask.changes[0].patch, /-one\n-two\n\+new/);
+      else assert.equal(ask.changes[0].file, 'notes.txt (new, or replaced as a whole)');
+      assert.deepEqual(ask.detail, []);
     } finally {
       await b.stop();
       await other.stop();
