@@ -426,6 +426,9 @@ export type SupplyAction =
   | { type: 'supply'; from: 'ollama' | 'server'; url: string; key: string; reads: number }
   | { type: 'supply'; from: 'key'; provider: string; key: string };
 
+/** Points Hermes at another model server. Without a model, it takes the only one there. */
+export type MoveAction = { type: 'move'; url: string; key: string; model: string; reads: number };
+
 export type Agent = 'hermes' | 'opencode';
 export type Lane = 'todo' | Agent | 'done';
 export type CardStatus = '' | 'queued' | 'working' | 'needs' | 'paused' | 'error' | 'stopped' | 'done';

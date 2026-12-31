@@ -1,6 +1,6 @@
 // What each place is for, and the window where you pick its model.
 import { el } from './dom.js';
-import { createSupply } from './supply.js';
+import { createMove, createSupply } from './supply.js';
 
 export const PLACES = {
   street: {
@@ -110,6 +110,20 @@ export function createModels(box, { load, set, offers }) {
     "These choices are lost when Fixer's Booth restarts. To keep them, add a volume at /data.",
   );
   const supply = createSupply({ send: set, offers, onDone: () => void fetchAll() });
+  const move = createMove({ send: set, onDone: () => void fetchAll() });
+  const other = el(
+    'button',
+    {
+      type: 'button',
+      class: 'act open',
+      'aria-expanded': 'false',
+      onclick: () => {
+        move.toggle(!!got?.movable);
+        other.setAttribute('aria-expanded', String(!move.form.hidden));
+      },
+    },
+    "Change Hermes' model server",
+  );
   const more = el(
     'button',
     {
@@ -127,6 +141,8 @@ export function createModels(box, { load, set, offers }) {
     problem,
     rows,
     lost,
+    other,
+    move.form,
     more,
     supply.form,
   );
@@ -144,6 +160,7 @@ export function createModels(box, { load, set, offers }) {
   function draw(again) {
     if (!box.closest('dialog').open || !state) return;
     lost.hidden = kept;
+    other.hidden = state.links.hermes === 'off';
     more.hidden = state.links.opencode === 'off';
     const both = state.links.hermes !== 'off' && state.links.opencode !== 'off';
     const key = JSON.stringify([state.places, state.links, !!got]);

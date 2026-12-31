@@ -16,7 +16,7 @@ const say = (text, when = 'next') => booth.act({ type: 'say', id: 'hermes', text
 const last = async () => (await booth.lines('hermes')).at(-1).text;
 before(async () => {
   hermes = await fakeHermes('stub-key');
-  booth = await startBridge({ HERMES_URL: hermes.url, HERMES_KEY: 'stub-key' });
+  booth = await startBridge({ HERMES_URL: hermes.url, HERMES_KEY: 'stub-key', HERMES_SETTINGS_URL: hermes.url });
   await booth.login();
   await booth.watch();
   await until(() => booth.state.links.hermes === 'up', 'Hermes');
@@ -552,4 +552,39 @@ test('its model can be picked, and goes along with every request', async () => {
   hermes.mood.old = false;
   assert.equal(none, null);
   assert.match(trouble, /too old/);
+});
+test('Hermes can be pointed at another model server, once that works', async () => {
+  const saved = () => hermes.calls.filter((c) => ['/api/model/set', '/api/config'].includes(c.path));
+  const move = async (a) =>
+    (await booth.act({ type: 'move', url: '10.0.0.5:8085', key: 'right-key', reads: 64000, ...a })).text;
+  await booth.act({ type: 'place', place: 'hermes', model: { provider: 'custom', id: 'gemma4:31b' } });
+  await until(() => booth.state.places.hermes, 'the choice');
+  await assert.rejects(move({ key: 'wrong-key' }), /Nothing was changed.*rejected the API key/);
+  await assert.rejects(move({ url: 'http://gone:1/v1' }), /can't reach gone:1/);
+  await assert.rejects(move({ url: 'http://many:1/v1' }), /more than one.*a, b/);
+  await assert.rejects(move({ url: 'http://many:1/v1', model: 'c' }), /c is not there.*a, b/);
+  await assert.rejects(move({ reads: 32000 }), /at least 64000/);
+  await assert.rejects(move({ url: 'file:///etc/passwd' }), /address/);
+  assert.deepEqual(saved(), [], 'nothing was saved');
+  assert.ok(booth.state.places.hermes);
+  assert.equal(await move({}), 'Hermes uses qwen4 from 10.0.0.5:8085 now.');
+  const [set, context] = saved();
+  assert.deepEqual(
+    [set.body.scope, set.body.provider, set.body.model, set.body.base_url, set.body.api_key],
+    ['main', 'custom', 'qwen4', 'http://10.0.0.5:8085/v1', 'right-key'],
+  );
+  assert.deepEqual([context.method, context.body], ['PUT', { config: { model_context_length: 64000 } }]);
+  await until(() => !booth.state.places.hermes, 'the old choice to go');
+  assert.match(await move({ url: 'http://many:1/v1', model: 'b' }), /uses b from many:1/);
+  assert.ok(!/(right|wrong)-key/.test(booth.output()), 'keys are not logged');
+});
+test('without its settings service, Hermes stays where it is', async () => {
+  const other = await startBridge({ HERMES_URL: hermes.url, HERMES_KEY: 'stub-key' });
+  try {
+    await other.login();
+    assert.equal((await (await other.get('/api/models')).json()).movable, false);
+    await assert.rejects(other.act({ type: 'move', url: 'x:1', key: 'k', reads: 64000 }), /HERMES_SETTINGS_URL/);
+  } finally {
+    await other.stop();
+  }
 });

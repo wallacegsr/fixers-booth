@@ -1,10 +1,87 @@
-// The form that adds models to OpenCode: from a server of your own, or from a provider you have a key for.
+// The forms that point Hermes at another model server, and that add models to OpenCode.
 import { el } from './dom.js';
+
+const field = (props) => el('input', { type: 'text', autocomplete: 'off', spellcheck: false, ...props });
+const label = (text, node) => el('label', {}, text, node);
+const GUIDE = 'https://github.com/wallacegsr/fixers-booth/blob/main/docs/install.md#change-the-model-server-of-hermes';
+
+/** The form that points Hermes at another model server. */
+export function createMove({ send, onDone }) {
+  const url = field({ maxLength: 500, placeholder: 'http://192.168.1.20:8080/v1' });
+  const key = field({ type: 'password', maxLength: 1000, autocomplete: 'new-password' });
+  const model = field({ maxLength: 300, placeholder: 'Only needed if there are several' });
+  const reads = field({ type: 'number', min: 64_000, max: 10_000_000, step: 'any', value: 64_000 });
+  const said = el('p', { class: 'hint', role: 'status' });
+  const go = el('button', { class: 'act main' }, 'Switch Hermes over');
+  const say = (text, bad = false) => {
+    said.textContent = text;
+    said.classList.toggle('warn', bad);
+  };
+  const parts = [
+    label('Address', url),
+    label('Key, if it needs one', key),
+    label('Model', model),
+    label('Context length, in tokens', reads),
+    el(
+      'p',
+      { class: 'hint' },
+      'No more than the server gives the model. Hermes needs at least 64000. It checks the server first, and then uses it everywhere, without a restart. The key goes to Hermes and is not kept here.',
+    ),
+    el('div', { class: 'row' }, go),
+  ];
+  const how = el(
+    'p',
+    { class: 'hint' },
+    'This needs a few lines in your compose file once. ',
+    el('a', { href: GUIDE, target: '_blank', rel: 'noreferrer' }, 'The install guide'),
+    ' has them.',
+  );
+  const form = el(
+    'form',
+    {
+      class: 'supply',
+      hidden: true,
+      onsubmit: async (e) => {
+        e.preventDefault();
+        if (go.disabled) return;
+        go.disabled = true;
+        say('Hermes is checking that server…');
+        try {
+          const { text } = await send({
+            type: 'move',
+            url: url.value,
+            key: key.value,
+            model: model.value.trim(),
+            reads: +reads.value,
+          });
+          key.value = '';
+          say(text);
+          onDone();
+        } catch (err) {
+          say(err.message, true);
+        }
+        go.disabled = false;
+      },
+    },
+    parts,
+    how,
+    said,
+  );
+  return {
+    form,
+    toggle(ready) {
+      form.hidden = !form.hidden;
+      for (const p of parts) p.hidden = !ready;
+      how.hidden = ready;
+      say('');
+      if (!form.hidden && ready) url.focus();
+    },
+  };
+}
 
 export function createSupply({ send, offers, onDone }) {
   let list = null;
   let busy = false;
-  const field = (props) => el('input', { type: 'text', autocomplete: 'off', spellcheck: false, ...props });
   const from = el(
     'select',
     { 'aria-label': 'Where the models come from', onchange: () => (say(''), show()) },
@@ -18,7 +95,6 @@ export function createSupply({ send, offers, onDone }) {
   const provider = field({ maxLength: 200, placeholder: 'Type to search' });
   provider.setAttribute('list', 'offers');
   const key = field({ type: 'password', maxLength: 1000, autocomplete: 'new-password' });
-  const label = (text, node) => el('label', {}, text, node);
   const [atUrl, atReads, atProvider, atKey] = [
     label('Address', url),
     label('Context length, in tokens', reads),
@@ -32,6 +108,7 @@ export function createSupply({ send, offers, onDone }) {
     'form',
     {
       id: 'supply',
+      class: 'supply',
       hidden: true,
       onsubmit: async (e) => {
         e.preventDefault();

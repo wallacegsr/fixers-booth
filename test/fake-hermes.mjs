@@ -96,6 +96,20 @@ export async function fakeHermes(key) {
         features: { run_submission: true, run_events_sse: true, run_stop: true },
       });
     }
+    // Its settings service, which is another port in a real one.
+    if (path === '/api/providers/custom-endpoints/validate') {
+      const there = !body.base_url.includes('gone');
+      const right = body.api_key === 'right-key';
+      const models = body.base_url.includes('many') ? ['a', 'b'] : ['qwen4'];
+      return json(200, {
+        ok: there && right,
+        reachable: there,
+        message: right ? '' : 'The endpoint rejected the API key.',
+        models: there && right ? models : [],
+        resolved_base_url: body.base_url,
+      });
+    }
+    if (path === '/api/model/set' || path === '/api/config') return json(200, { ok: true });
     if (path === '/api/model/options' && !mood.old) {
       const models = ['gemma4:31b', 'qwen4:32b'];
       return json(200, {

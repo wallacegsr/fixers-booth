@@ -60,7 +60,8 @@ export interface Config {
   data: string;
   alerts: AlertConfig;
   opencode: { url: string; user: string; password: string; page: string };
-  hermes: { url: string; key: string; page: string };
+  /** "settings" is where its settings service answers, for pointing it at another model server. */
+  hermes: { url: string; key: string; page: string; settings: string };
 }
 
 export function loadConfig(): Config {
@@ -89,12 +90,18 @@ export function loadConfig(): Config {
       password: env('OPENCODE_PASSWORD'),
       page: link('OPENCODE_PAGE'),
     },
-    hermes: { url: link('HERMES_URL'), key: env('HERMES_KEY'), page: link('HERMES_PAGE') },
+    hermes: {
+      url: link('HERMES_URL'),
+      key: env('HERMES_KEY'),
+      page: link('HERMES_PAGE'),
+      settings: link('HERMES_SETTINGS_URL'),
+    },
   };
   // The demo has no login, so it must never be able to reach real agents.
   if (demo) {
     config.opencode.url = '';
     config.hermes.url = '';
+    config.hermes.settings = '';
     config.data = '';
     config.alerts.url = '';
     return config;

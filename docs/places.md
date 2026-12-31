@@ -63,8 +63,12 @@ you start or ask from then on.
 
 - **Hermes** offers what it is signed in to, and everything on the model server it uses. A
   model you just pulled in Ollama is there when you open Settings again. Your pick is for
-  what you ask Hermes from Fixer's Booth. Elsewhere, such as in Telegram, it keeps the one
-  set with `hermes model`.
+  what you ask Hermes from Fixer's Booth.
+- **Change Hermes' model server** gives Hermes another address, key and model. That becomes
+  its own main model, also in Telegram and for its own schedules, without a restart. Hermes
+  tries the server first, and nothing changes if it can't be reached or refuses the key.
+  This needs [a few lines in your compose file](install.md#change-the-model-server-of-hermes)
+  once.
 - **Jobs that Hermes hands to OpenCode** should use the models of the three places too, so
   Hermes is told which ones you picked. That is a request, not a rule: a small model may
   forget it. The details of each job show the model it really uses.

@@ -5,6 +5,7 @@ import { Demo, ideas } from './demo.ts';
 import { Git, type GitAction, type GitDesk } from './git.ts';
 import { HERMES, HermesLink } from './hermes.ts';
 import { serve, type Asked } from './http.ts';
+import { move } from './move.ts';
 import { OpenCode } from './opencode.ts';
 import { Places } from './places.ts';
 import { Refused, Store, type Backend, type Models } from './store.ts';
@@ -47,6 +48,13 @@ const forGit = (a: Asked): a is GitAction => a.type.startsWith('git-');
 async function act(a: Asked): Promise<string | void> {
   if (forGit(a)) return git.act(a);
   if (a.type === 'place') return places.act(a);
+  if (a.type === 'move') {
+    if (!config.hermes.settings) throw new Refused('HERMES_SETTINGS_URL is not set.');
+    const said = await move({ url: config.hermes.settings, key: config.hermes.key }, a);
+    // What was picked before belongs to the old server.
+    await places.act({ type: 'place', place: HERMES, model: null });
+    return said;
+  }
   if (a.type === 'supply') {
     if (!opencode?.supply) throw new Refused('OpenCode is not set up.');
     return opencode.supply(a);
@@ -86,7 +94,12 @@ const server = serve(config, store, {
       }
     };
     const [own, hers] = await Promise.all([ask(opencode, 'OpenCode'), ask(hermes, 'Hermes')]);
-    return { ...(own ?? { models: [], usual: {} }), hermes: hers, trouble: trouble.join(' ') };
+    return {
+      ...(own ?? { models: [], usual: {} }),
+      hermes: hers,
+      trouble: trouble.join(' '),
+      movable: !!config.hermes.settings,
+    };
   },
   offers: async () => (await opencode?.offers?.()) ?? [],
   history: (id) => pick(id).history(id),

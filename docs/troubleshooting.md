@@ -8,7 +8,8 @@
 | No bar for another provider | Bars appear after the first reply in OpenCode. If there is still none, the provider may have changed its format |
 | Hermes refuses the key | It made its own when it first ran, and that one wins. [Remove it](install.md#turn-on-the-hermes-api) |
 | Hermes soon says that a conversation has grown too long | Check how much your model can read at once. Ollama often gives a model 4,096 tokens, and Hermes needs at least 64,000: set `OLLAMA_CONTEXT_LENGTH=64000` on the Ollama service |
-| A model is missing under **Settings** | For Hermes: pull it on the Ollama it uses, or sign in with `hermes model`. For the places: [add it to OpenCode](places.md#adding-models-to-opencode) |
+| **Change Hermes' model server** says that the settings service can't be reached | Check the [lines in your compose file](install.md#change-the-model-server-of-hermes). The log of Hermes says whether its dashboard started |
+| A model is missing under **Settings** | For Hermes: pull it on the Ollama it uses, or [change its model server](places.md#choosing-a-model-for-each). For the places: [add it to OpenCode](places.md#adding-models-to-opencode) |
 | OpenCode finds no models at an address | The address has to work from inside OpenCode's container, where `localhost` is the container itself. Use the name of the Ollama service, or the address of the machine it runs on |
 | A job by Hermes uses another model than you picked | Hermes is [asked to use yours](places.md#choosing-a-model-for-each), but decides itself. Say so in your request, or start the job in OpenCode |
 | No 3D picture, and no **Plan**, **Build** and **Review** at the top | The browser can't use WebGL 2. Turn on hardware acceleration in its settings, or use another one. The board, the projects and the list of agents work without it |

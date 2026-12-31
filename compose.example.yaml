@@ -12,6 +12,8 @@ services:
       OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:?set OPENCODE_PASSWORD}
       HERMES_URL: http://hermes:8642                          # leave out to use only OpenCode
       HERMES_KEY: ${HERMES_API_KEY:?set HERMES_API_KEY}
+      # Optional: to change the model server of Hermes under Settings. Also needs the two lines below.
+      # HERMES_SETTINGS_URL: http://hermes:9119
       # Optional: links to their own web pages, at the address your browser reaches them.
       # OPENCODE_PAGE: https://opencode.example.com
       # HERMES_PAGE: https://hermes.example.com
@@ -32,6 +34,9 @@ services:
       API_SERVER_ENABLED: "true"
       API_SERVER_HOST: 0.0.0.0
       API_SERVER_KEY: ${HERMES_API_KEY:?set HERMES_API_KEY}
+      # Optional, with HERMES_SETTINGS_URL above. Do not publish port 9119 either.
+      # HERMES_DASHBOARD: "1"
+      # HERMES_DASHBOARD_SESSION_TOKEN: ${HERMES_API_KEY}
 
 volumes:
   booth-data:

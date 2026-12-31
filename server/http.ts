@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { constants, brotliCompressSync, createGzip, gzipSync } from 'node:zlib';
 import { EVERY, knownZone, type Every } from './clock.ts';
 import type { Config } from './config.ts';
+import { LEAST } from './move.ts';
 import { BRANCH, FOLDER, RISKY, type GitAction, type GitDesk } from './git.ts';
 import { TALK } from './hermes.ts';
 import {
@@ -21,6 +22,7 @@ import {
   type Offer,
   type Place,
   type PlaceAction,
+  type MoveAction,
   type SupplyAction,
   type Spent,
   type Store,
@@ -147,13 +149,15 @@ const server = (v: unknown): string => {
     throw new Bad(400, 'Give an address such as http://ollama:11434.');
   return u.origin + (u.pathname.replace(/\/+$/, '') || '/v1');
 };
-const reads = (v: unknown): number => {
+const reads = (v: unknown, least = 2000): number => {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 2000 || n > 10_000_000)
+  if (Number.isInteger(n) && n > 0 && n < least)
+    throw new Bad(400, `The context length has to be at least ${least} tokens.`);
+  if (!Number.isInteger(n) || n < least || n > 10_000_000)
     throw new Bad(400, 'Give the context length in tokens, such as 64000.');
   return n;
 };
-export type Asked = Action | BoardAction | GitAction | PlaceAction | SupplyAction | { type: 'alert-test' };
+export type Asked = Action | BoardAction | GitAction | PlaceAction | SupplyAction | MoveAction | { type: 'alert-test' };
 /** Turns a request body into one of the known actions, or refuses it. */
 export function parseAction(b: any): Asked {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
@@ -273,6 +277,14 @@ export function parseAction(b: any): Asked {
             }
           : null,
       };
+    case 'move':
+      return {
+        type: 'move',
+        url: server(b.url),
+        key: b.key ? secret(b.key) : '',
+        model: b.model ? word(b.model, 300) : '',
+        reads: reads(b.reads, LEAST),
+      };
     case 'supply':
       if (b.from === 'key') return { type: 'supply', from: 'key', provider: word(b.provider, 200), key: secret(b.key) };
       return {
@@ -347,7 +359,7 @@ export interface Desk {
   /** A page was opened. */
   watched(): void;
   /** What OpenCode has, and Hermes next to it. "trouble" says which of them did not answer. */
-  models(): Promise<Models & { hermes: Models | null; trouble: string }>;
+  models(): Promise<Models & { hermes: Models | null; trouble: string; movable: boolean }>;
   /** The providers that OpenCode can use with a key. */
   offers(): Promise<Offer[]>;
   history(id: string): Promise<void>;

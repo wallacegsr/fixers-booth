@@ -17,6 +17,7 @@ The image is built by this repository's GitHub Actions and published to
 Then, if you need it:
 
 - [Updating](#updating)
+- [Change the model server of Hermes](#change-the-model-server-of-hermes)
 - [Use your Claude subscription](#use-your-claude-subscription)
 - [Let Git sign in](#let-git-sign-in)
 - [Alerts on your phone](#alerts-on-your-phone)
@@ -91,6 +92,31 @@ If **Usage** then says that the plugin needs an update,
 
 `latest` is the newest build of `main`. Every build also has a tag of its own, such as
 `sha-ef5c6ca`, if you would rather stay on one.
+
+## Change the model server of Hermes
+
+To give Hermes another model server from **Settings**, with its address and key, Fixer's
+Booth has to reach the settings service of Hermes. Add this to your compose file once, then
+update the stack:
+
+```yaml
+  booth:
+    environment:
+      HERMES_SETTINGS_URL: http://hermes:9119
+
+  hermes:
+    environment:
+      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD_SESSION_TOKEN: ${HERMES_API_KEY}
+```
+
+- Use the name of your own Hermes service instead of `hermes`, the same as in `HERMES_URL`.
+- The token has to be the same as `HERMES_KEY`, and should have 32 characters or more.
+- Keep port 9119 unpublished, like 8642: whoever can use it can change everything in Hermes.
+
+Then open **Settings**, press **Change Hermes' model server**, and fill in the address, such
+as `http://192.168.1.20:8080/v1`, and the key. Tested with Hermes 1.1.2, which calls this
+service its dashboard and plans to replace it one day.
 
 ## Use your Claude subscription
 
@@ -186,6 +212,7 @@ address you open. Treat `BOOTH_ALERT_URL` like a password.
 | `OPENCODE_URL`, `OPENCODE_PASSWORD` | | Your OpenCode server |
 | `OPENCODE_USER` | `opencode` | |
 | `HERMES_URL`, `HERMES_KEY` | | The Hermes API and its key |
+| `HERMES_SETTINGS_URL` | | For [changing the model server of Hermes](#change-the-model-server-of-hermes) under **Settings** |
 | `OPENCODE_PAGE` | | Adds **Open in OpenCode**. The address where your browser reaches your OpenCode server, which has a web page built in |
 | `HERMES_PAGE` | | Adds **Open in Hermes**. The address where your browser reaches the Hermes web app, which you start with `hermes webapp` |
 | `BOOTH_WORKSPACE` | `/workspace` | The folder with your projects, as OpenCode sees it |

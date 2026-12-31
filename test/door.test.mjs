@@ -120,7 +120,9 @@ test('live updates and pages are sent compressed to whoever can read that', asyn
     assert.deepEqual([small.how, plain.how], ['gzip', undefined]);
     for (let i = 0; i < 5; i++) await b.act({ type: 'card-add', text: `Card ${i}`, repo: '', to: 'todo' });
     await until(() => small.text.includes('Card 4') && plain.text.includes('Card 4'), 'every update arrives at once');
-    assert.equal(small.text, plain.text);
+    // They connect one after the other, so only what came after both were there has to be the same.
+    const shared = (t) => t.slice(t.indexOf('Card 0'), t.indexOf('Card 4'));
+    assert.equal(shared(small.text), shared(plain.text));
     assert.ok(small.size < plain.size / 3, `${small.size} of ${plain.size}`);
     for (const how of ['br', 'gzip', '']) {
       const r = await new Promise((done) =>
