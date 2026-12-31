@@ -58,6 +58,8 @@ export interface Config {
   gauge: number;
   checkSeconds: number;
   data: string;
+  /** The address of its own that running apps are shown at. Off without one. */
+  preview: { url: URL | null; port: number };
   alerts: AlertConfig;
   opencode: { url: string; user: string; password: string; page: string };
   /** "settings" is where its settings service answers, for pointing it at another model server. */
@@ -79,6 +81,10 @@ export function loadConfig(): Config {
     gauge: number('BOOTH_TOKEN_GAUGE', 1_000_000, 1),
     checkSeconds: number('BOOTH_CHECK_SECONDS', 30, 1),
     data: env('BOOTH_DATA'),
+    preview: {
+      url: link('BOOTH_PREVIEW_URL') ? new URL(link('BOOTH_PREVIEW_URL')) : null,
+      port: number('BOOTH_PREVIEW_PORT', 8701, 1),
+    },
     alerts: {
       url: alertsTo(),
       token: env('BOOTH_ALERT_TOKEN'),
@@ -104,8 +110,16 @@ export function loadConfig(): Config {
     config.hermes.settings = '';
     config.data = '';
     config.alerts.url = '';
+    config.preview.url = null;
     return config;
   }
+  const { url: apps, port: door } = config.preview;
+  if (apps?.origin === config.url.origin || (apps && door === port))
+    throw new Error(
+      "BOOTH_PREVIEW_URL needs another address and port than Fixer's Booth itself: an app shown there could otherwise press its buttons.",
+    );
+  if (apps?.protocol === 'http:' && config.url.protocol === 'https:')
+    throw new Error('BOOTH_PREVIEW_URL must start with https:// too, or browsers refuse to show it inside the page.');
   if (!config.password)
     throw new Error(
       'Set BOOTH_PASSWORD to at least 12 characters (or BOOTH_DEMO=true to look around with made-up data).',

@@ -6,7 +6,7 @@ import { LIVE, ago, copyButton, el, put, readable } from './dom.js';
 const TRUST = 'Only use repositories you trust: OpenCode also uses settings and plugins that come with a project.';
 const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
 
-export function createProjects(root, { send, sure, refresh, look, patch, onJob, warn }) {
+export function createProjects(root, { send, sure, refresh, look, patch, onJob, onPreview, warn }) {
   let state = null;
   let hidden = false;
   let open = '';
@@ -373,6 +373,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
       if (r.all && r.pick.value !== p.branch) branches(r, r.all);
       r.acts.replaceChildren(
         button('New job here', '', () => onJob(p.name)),
+        button('Preview', '', () => onPreview(p.name)),
         ...(net && p.upstream
           ? [
               button(p.behind ? `Get ${many(p.behind, 'update')}` : 'Get updates', p.behind ? 'main' : '', () =>

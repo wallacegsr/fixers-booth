@@ -4,6 +4,7 @@ import { LIVE, STATUS, byTouch, dialog, merge, put } from './dom.js';
 import { createHistory } from './history.js';
 import { count, createPanel } from './panel.js';
 import { PLACES, createModels, createTip } from './places.js';
+import { createPreview } from './preview.js';
 import { createProjects } from './projects.js';
 import { URGENT } from './seats.js';
 import { createStage } from './stage.js';
@@ -16,6 +17,7 @@ let panel = null;
 let board = null;
 let alerts = null;
 let projects = null;
+let preview = null;
 let usage = null;
 let history = null;
 let models = null;
@@ -70,6 +72,7 @@ async function call(path, body) {
   return data;
 }
 const act = (action) => call('/api/act', action);
+const ask = (path, q) => call(`${path}?${new URLSearchParams(q)}`);
 /** The page shows the name as it is drawn. A name of your own takes its place, in letters. */
 const title = (node, name) => {
   if (name !== node.querySelector('img')?.alt) node.textContent = name;
@@ -110,6 +113,7 @@ function show() {
   panel.update(state);
   board.update(state);
   projects.update(state);
+  preview.update(state);
   usage.update(state);
   history.update(state);
   placeOf('projects').hidden = state.links.opencode === 'off';
@@ -190,8 +194,12 @@ function open(me) {
     onHistory: () => history.show(),
     fold: load('fold') ?? '',
     onFold: (v) => keep('fold', v),
-    output: (id, ref) =>
-      call(`/api/output?id=${encodeURIComponent(id)}&ref=${encodeURIComponent(ref)}`).then((r) => r.text),
+    output: (id, ref) => ask('/api/output', { id, ref }),
+    onSee: (id, repo, to) => {
+      if (to.src) preview.still(to.name, to.src);
+      else if (to.path) void preview.pictures(id, to.path, to.near);
+      else preview.app(repo, to.port, to.page);
+    },
     changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)),
     patch: (id, file) =>
       call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch),
@@ -212,7 +220,6 @@ function open(me) {
       else panel.edit(c);
     },
   });
-  const ask = (path, q) => call(`${path}?${new URLSearchParams(q)}`);
   usage ??= createUsage($('usage'), $('usage-box'), {
     count,
     spent: (days) => ask('/api/spent', { days }).then((r) => r.models),
@@ -226,7 +233,7 @@ function open(me) {
   history ??= createHistory($('history-box'), {
     list: () => call('/api/talks').then((r) => r.talks),
     read: (id) => ask('/api/talk', { id }),
-    output: (ref) => ask('/api/output', { id: 'hermes', ref }).then((r) => r.text),
+    output: (ref) => ask('/api/output', { id: 'hermes', ref }),
     run: act,
     sure,
     count,
@@ -248,7 +255,16 @@ function open(me) {
     look: (repo) => ask('/api/project', { repo }),
     patch: (repo, file) => ask('/api/project', { repo, file }).then((r) => r.patch),
     onJob: (repo) => panel.startIn(repo),
+    onPreview: (repo) => preview.app(repo),
     warn: panel.warn,
+  });
+  preview ??= createPreview($('preview'), {
+    list: (id, path, near) => ask('/api/pictures', [['id', id], ['path', path], ...near.map((n) => ['near', n])]),
+    read: (path) => ask('/api/picture', { path }).then((r) => r.src),
+    look: (repo) => ask('/api/apps', { repo }),
+    act,
+    onOpen: () => travel('preview'),
+    onBack: () => travel(load('place') ?? 'street'),
   });
   if (!stage && FLAT.has(load('place'))) travel(load('place'));
   stream?.close();
@@ -379,7 +395,7 @@ $('together').addEventListener('change', (e) => {
 const places = [...document.querySelectorAll('[data-place]')];
 const placeOf = (name) => places.find((b) => b.dataset.place === name);
 const tip = createTip($('tip'), Object.keys(PLACES).map(placeOf), news);
-const FLAT = new Set(['board', 'projects']);
+const FLAT = new Set(['board', 'projects', 'preview']);
 $('gauge').addEventListener('click', () => usage?.show());
 function mark(name) {
   for (const b of places) b.setAttribute('aria-pressed', String(b.dataset.place === name));
@@ -411,7 +427,7 @@ function build(start) {
   stage.choose(picked);
   show();
 }
-/** Goes to a place, to the board or to the projects. The scene stops drawing while one of those two is open. */
+/** Goes to a place, or to the board, the projects or a preview. The scene stops drawing while one of those is open. */
 function travel(to, who) {
   if (!tried && !FLAT.has(to)) build(to);
   const flat = FLAT.has(to) || !stage;
@@ -420,8 +436,9 @@ function travel(to, who) {
   $('app').dataset.view = flat ? 'flat' : 'scene';
   board.open(name === 'board');
   projects.open(name === 'projects');
+  preview.open(name === 'preview');
   mark(name);
-  keep('place', name);
+  if (name !== 'preview') keep('place', name); // that is where Back leads
 }
 for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
 $('home').addEventListener('click', () => travel('street')); // the street shows everyone, so that is the main view
@@ -432,6 +449,7 @@ const hush = (on) => {
   panel?.hide(on);
   board?.hide(on);
   projects?.hide(on);
+  preview?.hide(on);
   history?.hide(on);
   alerts?.hide(on);
 };

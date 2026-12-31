@@ -31,7 +31,12 @@ export interface GitDesk {
   patch(repo: string, file: string): Promise<string>;
 }
 /** Runs a script in the workspace folder. */
-export type Run = (script: string, args: string[], seconds: number) => Promise<{ code: number; out: string }>;
+export type Run = (
+  script: string,
+  args: string[],
+  seconds: number,
+  most?: number,
+) => Promise<{ code: number; out: string }>;
 
 /** Names a folder may have. The first character keeps out "..", hidden folders and anything that looks like an option. */
 export const FOLDER = /^\w[\w.-]{0,99}$/;

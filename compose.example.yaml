@@ -19,7 +19,11 @@ services:
       # HERMES_PAGE: https://hermes.example.com
       # Optional: alerts on your phone, through ntfy or Home Assistant. See docs/install.md.
       # BOOTH_ALERT_URL: ${BOOTH_ALERT_URL}
-    ports: ["${BOOTH_BIND:-127.0.0.1}:8700:8700"]
+      # Optional: shows the app an agent works on. Needs an address of its own. See docs/previews.md.
+      # BOOTH_PREVIEW_URL: https://preview.example.com
+    ports:
+      - "${BOOTH_BIND:-127.0.0.1}:8700:8700"
+      # - "${BOOTH_BIND:-127.0.0.1}:8701:8701"                # with BOOTH_PREVIEW_URL
     volumes: ["booth-data:/data"]                           # keeps the board and what you chose
     read_only: true
     cap_drop: [ALL]

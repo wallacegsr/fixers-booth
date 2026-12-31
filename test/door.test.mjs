@@ -205,6 +205,15 @@ test('signing in, bad input and signing out', async () => {
   assert.ok(end, 'open pages stop getting news');
   assert.equal((await booth.get('/api/stream')).status, 401, 'the old cookie stops working');
 });
+test('another page on this host cannot shut you out with a cookie of the same name', async () => {
+  await booth.login();
+  const ask = (cookie) => booth.get('/api/projects', { cookie }).then((r) => r.status);
+  const good = await ask(booth.cookie);
+  assert.notEqual(good, 401);
+  assert.equal(await ask(`booth=junk; ${booth.cookie}; booth=more`), good);
+  assert.equal(await ask('booth=junk; booth=more'), 401);
+});
+
 test('wrong passwords are slowed down', async () => {
   const got = [];
   for (let i = 0; i < 7; i++) got.push((await booth.post('/api/login', { password: 'guess ' + i })).status);

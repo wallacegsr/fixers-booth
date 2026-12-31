@@ -328,11 +328,73 @@ export function address(to) {
     return null;
   }
 }
+// ---- what can be opened here besides links: pictures an agent named, and pages of the app it works on
+const PICTURE = /\.(?:png|jpe?g|gif|webp|svg)$/i;
+const SHOTS = /shot|screen|picture|image|render|capture|gallery/i;
+const APP = /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})([/?#]\S*)?$/i;
+const PATHS = /(?<=^|[\s("'])((?:[\w@+.~-]*\/)+[\w@+.~-]*|[\w@+.~-]+\.(?:png|jpe?g|gif|webp|svg))/gi;
+/** The folders an answer names. A picture that stands there without one is often in one of these. */
+export function folders(text) {
+  const all = new Set(
+    [...text.matchAll(/(?<=^|[\s`"'(*])(?:[\w@+.~-]*\/)+/gm)].map((m) => m[0]).filter((f) => f.length > 1),
+  );
+  const first = (f) => (SHOTS.test(f) ? 0 : 2) + (/^[~.]{0,2}\//.test(f) ? 0 : 1);
+  return [...all].sort((a, b) => first(a) - first(b)).slice(0, 5);
+}
+/** What a piece of text leads to: "path" for pictures, or "port" and "page" for an app. "shots" is whether folders have pictures here. */
+export function goal(text, { app, shots }) {
+  if (text.length > 1000 || /[\n{}<>$]/.test(text)) return null;
+  const [, port, page = '/'] = text.match(APP) ?? [];
+  if (port) return app ? { port: Number(port), page: page.replace(/^(?!\/)/, '/') } : null;
+  if (/^\/[^\s?]*\?\S*$/.test(text)) return app ? { port: 0, page: text } : null;
+  const path = text.replace(/^file:\/\//, '');
+  if (/^[a-z][\w+.-]*:|^\/\//i.test(path)) return null;
+  if (PICTURE.test(path))
+    return path.includes('*') ? (path.includes('/') ? { path: path.replace(/[^/]*\*.*/, '') } : null) : { path };
+  const folder = /^(?:[~.]{0,2}\/)?(?:[^/\s*?]+\/)*[^/\s*?]+\/?$/.test(path) && path.includes('/');
+  if (folder && (path.endsWith('/') ? shots : path[0] === '/' && SHOTS.test(path) && !/\.\w+$/.test(path)))
+    return { path };
+  return null;
+}
+let see = null; // set while an answer is drawn
+/** A piece of an answer that opens something here. Without a goal it stays what it was. */
+function opens(text, node) {
+  const to = see && goal(text, see);
+  if (!to) return node;
+  const { open } = see;
+  const go = (e) => {
+    e.preventDefault();
+    open(to);
+  };
+  return el('a', { href: '#', class: 'see', title: 'Open it here', onclick: go }, node);
+}
+/** Text with the paths in it made to open. */
+function plain(text) {
+  if (!see) return [text];
+  return text
+    .split(PATHS)
+    .map((t, i) => {
+      if (i % 2 === 0) return t;
+      const end = t.match(/(?<!\.)\.*$/)[0]; // the full stop of the sentence
+      const path = end ? t.slice(0, -end.length) : t;
+      const node = opens(path, path);
+      return node === path ? t : [node, end];
+    })
+    .flat();
+}
 const words = (parts) => parts.map((p) => (typeof p === 'string' ? p : (p.text ?? words(p.parts)))).join('');
 const bare = (s) => s.replace(/^https?:\/\//, '').replace(/\/$/, '');
 function link({ to, title, parts }) {
   const u = address(to);
   const label = words(parts);
+  const here = see && goal(to, see);
+  if (here) {
+    const own = see;
+    see = null; // no link inside a link
+    const inside = draw(parts);
+    see = own;
+    return [opens(to, el('span', {}, ...inside)), label === to ? '' : el('small', {}, ` (${to})`)];
+  }
   if (!u)
     return [...draw(parts), bare(label) === bare(to) && !title ? '' : ` (${[to, title].filter(Boolean).join(' ')})`];
   // A link can say one thing and lead somewhere else, so where it leads is always there to see.
@@ -350,8 +412,8 @@ function link({ to, title, parts }) {
 }
 function draw(parts) {
   return parts.flatMap((p) => {
-    if (typeof p === 'string') return p;
-    if (p.is === 'code') return el('code', {}, p.text);
+    if (typeof p === 'string') return plain(p);
+    if (p.is === 'code') return opens(p.text, el('code', {}, p.text));
     if (p.is === 'link') return link(p);
     return el(p.is, {}, ...draw(p.parts));
   });
@@ -399,6 +461,16 @@ function block(b) {
       return el('p', {}, ...shown(b.text));
   }
 }
-export const format = (text) => el('div', { class: 'md' }, ...blocks(text).map(block));
+/** "with" says what can be opened from here, and how: see goal(). Without it, only links can. */
+export function format(text, how = null) {
+  see = how;
+  try {
+    return el('div', { class: 'md' }, ...blocks(text).map(block));
+  } finally {
+    see = null;
+  }
+}
+/** Whether an answer is about pictures, so that a folder in it is likely to have some. */
+export const pictured = (text) => SHOTS.test(text) || /\.(?:png|jpe?g|gif|webp|svg)\b/i.test(text);
 /** A line without the signs, for when it stands alone. */
 export const unsigned = (line) => words(inline(line.replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d{1,9}[.)])[ \t]+/, '')));

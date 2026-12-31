@@ -2464,3 +2464,186 @@ dd button:hover {
   font-style: normal;
   color: var(--c);
 }
+
+/* ---- previews: pictures an agent made, and the app it works on */
+.see {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--cyan);
+  text-underline-offset: 3px;
+}
+.look {
+  display: block;
+  margin: 6px 10px;
+  padding: 0;
+  max-width: calc(100% - 20px);
+  cursor: zoom-in;
+}
+.look img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+}
+#preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 14px 0;
+}
+#preview > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+#preview > header > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+#preview :is(h2, header small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#preview h2 {
+  font: 700 15px/1.3 var(--mono);
+}
+#preview header small {
+  display: block;
+  font: 12px/1.4 var(--mono);
+  color: var(--dim);
+}
+#preview .does {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#preview .hint {
+  margin: 0;
+}
+#preview .hint a {
+  color: var(--cyan);
+}
+#preview .mini[aria-pressed='true'] {
+  color: #0a0616;
+  background: var(--cyan);
+}
+#preview .body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.names {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 88px;
+  overflow-y: auto;
+}
+.names .mini {
+  font: 12px var(--mono);
+}
+.shown {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  background: #120b26;
+}
+.shown img {
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+.shown img.full {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+.where {
+  display: flex;
+  gap: 6px;
+}
+#preview .where :is(input, select) {
+  width: auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 9px;
+  font: 13px var(--mono);
+}
+.where input {
+  flex: 1;
+}
+.where select {
+  max-width: 45%;
+}
+.starts {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.starts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.starts .act {
+  flex: none;
+  font: 600 14px var(--mono);
+}
+.starts code {
+  font: 13px var(--mono);
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+#preview pre {
+  margin: 0;
+  padding: 8px 10px;
+  min-height: 60px;
+  overflow: auto;
+  font: 13px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #120b26;
+}
+.app {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.app:empty {
+  display: none;
+}
+.app iframe {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: #fff;
+}
+.phone .app iframe {
+  flex: 0 1 390px;
+  margin: 0 auto;
+}
+@media (max-width: 860px) {
+  #preview {
+    padding: 2px 10px 0;
+  }
+  #app:has(#preview:not([hidden])) {
+    grid-template-rows: minmax(0, 70%) minmax(0, 1fr);
+  }
+  .names {
+    flex-wrap: nowrap;
+    overflow: auto hidden;
+  }
+  .wide-only {
+    display: none;
+  }
+}

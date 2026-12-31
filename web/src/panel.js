@@ -32,6 +32,7 @@ export function createPanel(
     moveCard,
     sure,
     onHistory,
+    onSee,
     fold,
     onFold,
     output,
@@ -97,6 +98,8 @@ export function createPanel(
     start: fold,
     onFold,
     output: (ref) => output(chosen, ref),
+    app: () => !!state.preview && !!agent()?.repo,
+    onSee: (to) => onSee(chosen, agent()?.repo, to),
     onBoard: (text) =>
       run({ type: 'card-add', text, repo: '', to: 'todo' }, () => tell('Added to the board, under To do.'), true),
     onType(text) {
@@ -489,50 +492,58 @@ export function createPanel(
     // Once its last answer has been handed on, this leads to where it went. A newer answer can be handed on again.
     const next = made && state.jobs.findLast((j) => j.from === a.id && j.started >= a.ended);
     const waits = made && !next && state.cards.find((c) => c.from === a.id && c.lane === 'todo' && c.moved >= a.ended);
-    section('acts', [a.id, a.status, up, state.canPause, page, made, next?.id, waits?.id], () => [
-      next &&
-        button(next.place === 'room' ? 'Open the build' : 'Open the new job', 'main', () => choose(next.id, true)),
-      waits && button('Open the card', 'main', () => void edit(waits)),
-      made && !next && !waits && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
-      a.id !== 'hermes' &&
-        a.status === 'working' &&
-        state.canPause &&
-        button('Pause', '', { type: 'pause', id: a.id }, !up),
-      a.status === 'paused' && button('Resume', 'main', { type: 'resume', id: a.id }, !up),
-      ((live && a.id !== 'hermes') || (a.id === 'hermes' && (a.status === 'working' || a.status === 'needs'))) &&
-        button('Stop', 'stop', { type: 'stop', id: a.id }, !up),
-      (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up),
-      a.id === 'hermes' &&
-        !live &&
-        button(
-          'New conversation',
-          '',
-          async () => {
-            if (
-              await sure(
-                'Start a new conversation?',
-                'Hermes will not see what was said in this one. Finished work and OpenCode jobs stay as they are.',
-                'Start new',
+    section(
+      'acts',
+      [a.id, a.status, up, state.canPause, page, made, next?.id, waits?.id, a.repo, state.preview],
+      () => [
+        next &&
+          button(next.place === 'room' ? 'Open the build' : 'Open the new job', 'main', () => choose(next.id, true)),
+        waits && button('Open the card', 'main', () => void edit(waits)),
+        made && !next && !waits && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
+        a.id !== 'hermes' &&
+          a.status === 'working' &&
+          state.canPause &&
+          button('Pause', '', { type: 'pause', id: a.id }, !up),
+        a.status === 'paused' && button('Resume', 'main', { type: 'resume', id: a.id }, !up),
+        ((live && a.id !== 'hermes') || (a.id === 'hermes' && (a.status === 'working' || a.status === 'needs'))) &&
+          button('Stop', 'stop', { type: 'stop', id: a.id }, !up),
+        (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up),
+        a.id === 'hermes' &&
+          !live &&
+          button(
+            'New conversation',
+            '',
+            async () => {
+              if (
+                await sure(
+                  'Start a new conversation?',
+                  'Hermes will not see what was said in this one. Finished work and OpenCode jobs stay as they are.',
+                  'Start new',
+                )
               )
-            )
-              void run({ type: 'new', id: 'hermes' }, () => input.focus());
-          },
-          !up,
-        ),
-      a.id === 'hermes' && button('History', '', onHistory, !up),
-      page &&
-        el(
-          'a',
-          {
-            class: 'act away-link',
-            href: page,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            title: `Opens this in ${app}'s own page. You sign in there separately.`,
-          },
-          `Open in ${app}`,
-        ),
-    ]);
+                void run({ type: 'new', id: 'hermes' }, () => input.focus());
+            },
+            !up,
+          ),
+        a.id === 'hermes' && button('History', '', onHistory, !up),
+        a.id !== 'hermes' &&
+          a.repo &&
+          state.preview &&
+          button('Preview', '', () => onSee(a.id, a.repo, { port: 0 }), !up || hidden),
+        page &&
+          el(
+            'a',
+            {
+              class: 'act away-link',
+              href: page,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              title: `Opens this in ${app}'s own page. You sign in there separately.`,
+            },
+            `Open in ${app}`,
+          ),
+      ],
+    );
     section('waiting', [a.id, a.waiting, up], () =>
       a.waiting.length
         ? [

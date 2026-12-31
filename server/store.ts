@@ -178,6 +178,8 @@ export interface Snapshot {
   pages: { opencode: string; hermes: string };
   gauge: number;
   canPause: boolean;
+  /** Whether a running app can be shown. That has to be set up. */
+  preview: boolean;
   links: { opencode: LinkState; hermes: LinkState };
   hermes: Hermes;
   jobs: Job[];
@@ -319,6 +321,7 @@ export class Store {
       pages: { opencode: '', hermes: '' },
       gauge,
       canPause: false,
+      preview: false,
       links: { opencode: 'off', hermes: 'off' },
       hermes: { status: 'idle', now: '', tokens: 0, ask: null, waiting: [], finished: 0 },
       jobs: [],
@@ -488,6 +491,11 @@ export type BoardAction =
   | { type: 'card-remove'; card: string }
   | { type: 'cards-clear' };
 
+/** What one step printed, and the pictures in it, as addresses that hold the picture itself. */
+export interface Output {
+  text: string;
+  pictures?: string[];
+}
 export interface Backend {
   start(): void;
   stop(): void;
@@ -495,7 +503,7 @@ export interface Backend {
   /** Returns the ID of the work it started, or the text it took back. */
   act(action: Action): Promise<string | void>;
   /** What one step printed or changed. */
-  output?(id: string, ref: string): Promise<string>;
+  output?(id: string, ref: string): Promise<string | Output>;
   /** The files a job changed, or with a name what changed in that file. */
   changes?(id: string): Promise<FileChange[]>;
   patch?(id: string, file: string): Promise<string>;

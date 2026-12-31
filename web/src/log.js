@@ -1,7 +1,7 @@
 // The terminal: what an agent did and said. New lines are added below the old ones without
 // touching them, so text you are selecting stays selected.
 import { byTouch, copyButton, diff, el, readable } from './dom.js';
-import { format, unsigned } from './format.js';
+import { folders, format, pictured, unsigned } from './format.js';
 
 const MOST = 140;
 const TALL = 12;
@@ -53,7 +53,7 @@ export function join(read, late) {
   ];
 }
 
-export function createLog(log, bar, { say, start, onBoard, onFold, onType, output }) {
+export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee, app, output }) {
   let all = [];
   let empty = '';
   let hidden = false;
@@ -107,10 +107,26 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, outpu
     body.replaceChildren(el('p', {}, 'Reading…'));
     node.dataset.done = '';
     try {
-      const text = await output(l.ref);
+      const { text, pictures = [] } = await output(l.ref);
       body.replaceChildren(
-        el('div', { class: 'tools' }, copyButton('Copy output', text)),
-        el('pre', {}, text.startsWith('@@ ') ? diff(text) : text),
+        ...(text
+          ? [
+              el('div', { class: 'tools' }, copyButton('Copy output', text)),
+              el('pre', {}, text.startsWith('@@ ') ? diff(text) : text),
+            ]
+          : []),
+        ...pictures.map((src) =>
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'look',
+              title: 'Open it larger',
+              onclick: () => onSee?.({ name: l.text.split('/').at(-1), src }),
+            },
+            el('img', { src, alt: l.text }),
+          ),
+        ),
       );
     } catch (e) {
       body.replaceChildren(el('p', {}, e.message));
@@ -143,11 +159,16 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, outpu
       log.append(node);
       return;
     }
+    const see = onSee && {
+      app: !!app?.(),
+      shots: pictured(l.text),
+      open: (to) => onSee({ ...to, near: folders(l.text) }),
+    };
     const body =
       l.kind === 'agent' && !hidden
         ? split(l.text).map((p) =>
             p.code === undefined
-              ? block(p.text, true, 30, format, unsigned)
+              ? block(p.text, true, 30, (t) => format(t, see), unsigned)
               : el(
                   'div',
                   { class: 'block' },
@@ -206,7 +227,7 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, outpu
       }
     });
     log.addEventListener('click', (e) => {
-      if (!byTouch() && !selecting() && !e.target.closest('button,summary')) onType('');
+      if (!byTouch() && !selecting() && !e.target.closest('button,summary,a')) onType('');
     });
     document.addEventListener('paste', (e) => {
       if (document.querySelector('dialog[open]')) return;

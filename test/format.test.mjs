@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 globalThis.matchMedia = () => ({ matches: false });
-const { address, blocks, inline, unsigned } = await import('../web/src/format.js');
+const { address, blocks, folders, goal, inline, unsigned } = await import('../web/src/format.js');
 
 const kinds = (text) => blocks(text).map((b) => b.is);
 /** The words with their marks, short enough to compare. */
@@ -165,4 +165,63 @@ test('nothing in an answer takes long to read', () => {
     const took = performance.now() - from;
     assert.ok(took < 1500, `${JSON.stringify(s)} took ${Math.round(took)} ms`);
   }
+});
+
+test('finds pictures, folders and pages of an app that an answer names', () => {
+  const all = { app: true, shots: true };
+  const path = (t, how = all) => goal(t, how)?.path ?? '';
+  for (const t of ['a1.png', '/tmp/opencode/shots/a1.png', 'docs/My Shot.JPG', '~/x.webp', '../x/y.svg', '/tmp/shots/'])
+    assert.equal(path(t), t, t);
+  assert.equal(path('file:///tmp/a.png'), '/tmp/a.png');
+  assert.equal(path('/tmp/shots/*.png'), '/tmp/shots/');
+  assert.equal(path('/tmp/shots/a-*/b.png'), '/tmp/shots/');
+  assert.equal(path('/tmp/screenshots', { shots: false }), '/tmp/screenshots');
+  assert.equal(path('/src/', { shots: false }), '', 'nothing says there are pictures in it');
+  for (const t of [
+    'npm run dev',
+    'a.ts',
+    'src/a.ts',
+    '/tmp/x',
+    '*.png',
+    'https://x.example/a.png',
+    '//x.example/a.png',
+  ])
+    assert.equal(goal(t, all), null, t);
+  for (const t of [
+    'data:image/png',
+    '${name}.png',
+    'a\nb.png',
+    '<b>.png',
+    'and/or',
+    '/',
+    '',
+    'x'.repeat(2000) + '.png',
+  ])
+    assert.equal(goal(t, all), null, t.slice(0, 40));
+
+  assert.deepEqual(goal('http://localhost:5199/dev/?a=1#top', all), { port: 5199, page: '/dev/?a=1#top' });
+  assert.deepEqual(goal('localhost:3000', all), { port: 3000, page: '/' });
+  assert.deepEqual(goal('http://[::1]:80?x', all), { port: 80, page: '/?x' });
+  assert.deepEqual(goal('/dev/?card_theme=storybook&icons', all), {
+    port: 0,
+    page: '/dev/?card_theme=storybook&icons',
+  });
+  for (const t of ['http://localhost:5199/', '/dev/?x']) assert.equal(goal(t, { app: false, shots: true }), null, t);
+  for (const t of [
+    'http://localhost.evil.example:80/',
+    'http://localhost:5199@evil.example/',
+    'https://example.com:443/',
+  ])
+    assert.equal(goal(t, all), null, t);
+
+  assert.deepEqual(
+    folders(
+      'See `src/app.ts` and https://x.example/a/b.\n**Screenshots** are in `/tmp/oc/shots/`, and/or `docs/a.png`.',
+    ),
+    ['/tmp/oc/shots/', 'src/', 'and/', 'docs/'],
+  );
+  const start = Date.now();
+  folders('a/'.repeat(50_000) + '!');
+  folders('a'.repeat(100_000));
+  assert.ok(Date.now() - start < 500);
 });

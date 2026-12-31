@@ -21,6 +21,7 @@ Then, if you need it:
 - [Use your Claude subscription](#use-your-claude-subscription)
 - [Let Git sign in](#let-git-sign-in)
 - [Alerts on your phone](#alerts-on-your-phone)
+- [Show the running app](previews.md#show-the-running-app)
 - [Settings](#settings)
 
 ## Add it to your stack
@@ -223,10 +224,12 @@ address you open. Treat `BOOTH_ALERT_URL` like a password.
 | `BOOTH_ALERT_URL` | | Sends [alerts to your phone](#alerts-on-your-phone): an ntfy topic or a webhook |
 | `BOOTH_ALERT_TOKEN` | | An access token, if that address wants one |
 | `BOOTH_ALERT_SECONDS` | `60` | How long nobody may have touched the page before an alert is sent. At least 30 |
+| `BOOTH_PREVIEW_URL` | | The second address, for [showing a running app](previews.md#show-the-running-app) |
+| `BOOTH_PREVIEW_PORT` | `8701` | The port behind that address |
 | `BOOTH_DEMO` | | `true` for made-up data and no sign-in |
 
 Any of these can be read from a file instead, for example
 `BOOTH_PASSWORD_FILE=/run/secrets/booth`.
 
-`BOOTH_BIND` belongs to the compose file: it is the address on your server where port 8700
-is published, `127.0.0.1` unless you set it.
+`BOOTH_BIND` belongs to the compose file: it is the address on your server where port 8700,
+and 8701 for previews, is published, `127.0.0.1` unless you set it.

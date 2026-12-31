@@ -21,6 +21,10 @@
 | The board is empty after a restart | It needs [a volume on `/data`](install.md#settings) |
 | A scheduled card did not start | The card says why. Fixer's Booth and the agent both have to be running [at that time](your-agents.md#start-it-later-or-again-and-again) |
 | An agent says it can't see a picture | The model it uses can't read pictures. Pick another one under **Settings** |
+| A preview stays empty, or says **Open this from Fixer's Booth** again and again | The browser holds back its sign-in, because the two addresses [don't have the same domain](previews.md#show-the-running-app). **New tab** works then |
+| Fixer's Booth stops loading in one browser after a preview, with error 431 | The app set too many large cookies for the whole domain. Clear the cookies of that domain in the browser |
+| A preview doesn't change by itself | The proxy in front of it has to pass on [WebSocket](previews.md#show-the-running-app) |
+| A preview says that Fixer's Booth can't reach the OpenCode container | `OPENCODE_URL` has to have the name of the OpenCode service, with both on the same Docker network |
 
 ## Known limits
 

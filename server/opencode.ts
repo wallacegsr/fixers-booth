@@ -3,6 +3,8 @@
 import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
 import { MOST_OUT } from './git.ts';
+import { picture } from './pictures.ts';
+import type { Task, Tasks } from './preview.ts';
 import { answer, sse } from './sse.ts';
 import { EARLIER, enough, handover, turns, type Carried, type Turn } from './handover.ts';
 import { readOnly, type Rule } from './places.ts';
@@ -27,6 +29,7 @@ import {
   type Job,
   type Line,
   type Models,
+  type Output,
   type Offer,
   type Place,
   type Plan,
@@ -657,17 +660,14 @@ export class OpenCode implements Backend {
     });
   }
   /** Runs a script in the workspace folder, without a model. The arguments go along separately, so nothing in them is read as a command. */
-  async shell(script: string, args: string[], seconds: number): Promise<{ code: number; out: string }> {
-    const quote = (s: string): string => {
-      if (s.includes('\0')) throw new Refused('That is not allowed here.');
-      return `'${s.replaceAll("'", "'\\''")}'`;
-    };
+  async shell(
+    script: string,
+    args: string[],
+    seconds: number,
+    most = MOST_OUT,
+  ): Promise<{ code: number; out: string }> {
     const at = this.#at(this.#config.workspace);
-    let { data } = await this.#api<{ data: any }>('POST', `/api/shell?${at}`, {
-      command: `exec sh -c ${quote(script)} booth ${args.map(quote).join(' ')}`,
-      cwd: this.#config.workspace,
-      timeout: seconds * 1000,
-    });
+    let data = await this.#launch(script, args, seconds);
     const path = `/api/shell/${data.id}`;
     try {
       for (let wait = 40; data.status === 'running'; wait = Math.min(1000, wait * 1.3)) {
@@ -675,12 +675,57 @@ export class OpenCode implements Backend {
         data = (await this.#api<{ data: any }>('GET', `${path}?${at}`)).data;
       }
       const { output } = (
-        await this.#api<{ data: { output: string } }>('GET', `${path}/output?limit=${MOST_OUT}&${at}`)
+        await this.#api<{ data: { output: string } }>('GET', `${path}/output?limit=${most}&${at}`, undefined, 30_000)
       ).data;
       return { code: data.status === 'exited' ? (data.exit ?? 0) : -1, out: output };
     } finally {
       void this.#api('DELETE', `${path}?${at}`).catch(() => {});
     }
+  }
+  async #launch(script: string, args: string[], seconds: number, metadata = {}): Promise<any> {
+    const quote = (s: string): string => {
+      if (s.includes('\0')) throw new Refused('That is not allowed here.');
+      return `'${s.replaceAll("'", "'\\''")}'`;
+    };
+    const { data } = await this.#api<{ data: any }>('POST', `/api/shell?${this.#at(this.#config.workspace)}`, {
+      command: `exec sh -c ${quote(script)} booth ${args.map(quote).join(' ')}`,
+      cwd: this.#config.workspace,
+      timeout: seconds * 1000,
+      metadata,
+    });
+    return data;
+  }
+  /** Commands that go on by themselves, such as the dev server of a project. */
+  readonly tasks: Tasks = {
+    run: (script, args, seconds, most) => this.shell(script, args, seconds, most),
+    start: async (script, args, seconds, mark) => (await this.#launch(script, args, seconds, mark)).id,
+    list: async () => {
+      const { data } = await this.#api<{ data: any[] }>('GET', `/api/shell?${this.#at(this.#config.workspace)}`);
+      return data.map((d): Task => ({ id: d.id, running: d.status === 'running', mark: d.metadata ?? {} }));
+    },
+    look: async (id) => {
+      const at = this.#at(this.#config.workspace);
+      try {
+        const { data } = await this.#api<{ data: any }>('GET', `/api/shell/${id}?${at}`);
+        const read = async (cursor: number): Promise<{ output: string; size: number }> =>
+          (await this.#api<{ data: any }>('GET', `/api/shell/${id}/output?cursor=${cursor}&limit=8000&${at}`)).data;
+        const start = await read(0);
+        const out = start.size > 8000 ? await read(start.size - 8000) : start;
+        return { running: data.status === 'running', out: out.output };
+      } catch (e) {
+        if ((e as { status?: number }).status === 404) return null;
+        throw e;
+      }
+    },
+    end: async (id) => {
+      await this.#api('DELETE', `/api/shell/${id}?${this.#at(this.#config.workspace)}`);
+    },
+  };
+  /** The folder of a job, to find what it names. */
+  folder(id: string): string {
+    const s = this.#sessions.get(id);
+    if (!s) throw new Refused('That job is no longer there.');
+    return s.dir;
   }
   /** Looks which projects there are now. */
   async repos(): Promise<void> {
@@ -1352,7 +1397,7 @@ export class OpenCode implements Backend {
   }
 
   /** Asks OpenCode for the output of one step. Nothing of it is kept here. */
-  async output(id: string, ref: string): Promise<string> {
+  async output(id: string, ref: string): Promise<string | Output> {
     const s = this.#sessions.get(id);
     const at = ref.indexOf('/');
     const message = ref.slice(0, at);
@@ -1369,13 +1414,16 @@ export class OpenCode implements Backend {
       .map((f: any) => (typeof f?.patch === 'string' ? hunks(f.patch) : ''))
       .filter(Boolean);
     if (edits.length) return edits.join('\n\n');
-    return (
-      printed(
-        (state.content ?? [])
-          .map((c: any) => (c.type === 'text' ? String(c.text).replace(/\n$/, '') : `[${clean(c.mime ?? c.type, 60)}]`))
-          .join('\n'),
-      ) || 'It printed nothing.'
-    );
+    const pictures: string[] = [];
+    const parts = (state.content ?? []).map((c: any) => {
+      if (c.type === 'text') return String(c.text).replace(/\n$/, '');
+      const src =
+        pictures.length < 8 && /^data:image\/[\w.+-]+;base64,/.test(c.uri) ? picture(c.uri.split(',')[1]) : '';
+      if (src) pictures.push(src);
+      return src ? '' : `[${clean(c.mime ?? c.type, 60)}]`;
+    });
+    const text = printed(parts.filter(Boolean).join('\n'));
+    return pictures.length ? { text, pictures } : text || 'It printed nothing.';
   }
   /** Everything a job changed, from its first request to its last. */
   async #changed(id: string, again: boolean): Promise<Diff[]> {

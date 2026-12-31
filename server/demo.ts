@@ -1,6 +1,7 @@
 // Made-up agents for looking around and for screenshots. Connects to nothing.
 import { source, type GitAction, type GitDesk } from './git.ts';
 import { BACK, NEW } from './hermes.ts';
+import type { Shots } from './pictures.ts';
 import {
   Refused,
   pictured,
@@ -116,6 +117,13 @@ function pretend(step: string): string {
 }
 const PATCH =
   '@@ -12,7 +12,9 @@ export function total(rows) {\n   let sum = 0;\n   for (const row of rows) {\n-    sum += Math.round(row.price * row.count * 100) / 100;\n+    sum += row.price * row.count;\n   }\n-  return sum;\n+  // Round once, at the end, so small errors do not add up.\n+  return Math.round(sum * 100) / 100;\n }';
+
+/** Pictures an agent would have made. They are drawn when someone looks at them. */
+const SHOTS = '/tmp/demo-screenshots';
+const DRAWN: Record<string, [string, string, string]> = {
+  '1-usage-light.svg': ['#f4f1fb', '#1a1335', '#5b6cff'],
+  '2-usage-dark.svg': ['#120b26', '#ece8ff', '#22f0e0'],
+};
 
 const PROJECT: Project = {
   name: '',
@@ -283,6 +291,8 @@ export class Demo implements Backend {
       this.#tool(j.id, this.#step(j, 0));
       if (code === 'HALO') this.#store.line(j.id, 'agent', PLAN);
       if (code === 'LYNX') this.#store.line(j.id, 'agent', REVIEW);
+      if (code === 'MOTH')
+        this.#store.line(j.id, 'agent', `The limit holds at 60 requests a minute. Screenshots are in \`${SHOTS}/\`.`);
     });
     this.#store.line('hermes', 'you', 'Add a rate limit to the demo API and fix the cart rounding bug.');
     this.#store.line(
@@ -375,6 +385,21 @@ export class Demo implements Backend {
     }));
   }
   /** Made-up projects. Everything seems to work and nothing is done. */
+  async pictures(path: string): Promise<Shots> {
+    const names = Object.keys(DRAWN);
+    const name = names.find((n) => path.endsWith(n)) ?? '';
+    if (!name && !path.startsWith(SHOTS)) throw new Refused('The demo only has made-up pictures.');
+    return { folder: SHOTS, name, names, more: false };
+  }
+  async picture(path: string): Promise<string> {
+    const [paper, ink, bar] = DRAWN[path.slice(SHOTS.length + 1)] ?? ['#223', '#eef', '#889'];
+    const rows = [62, 88, 40, 74, 20].map(
+      (w, i) =>
+        `<rect x="60" y="${150 + i * 62}" width="${w * 6}" height="30" fill="${i === 4 ? '#ff5a70' : bar}"/><rect x="60" y="${132 + i * 62}" width="90" height="8" fill="${ink}" opacity=".5"/>`,
+    );
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="500" viewBox="0 0 720 500"><rect width="720" height="500" fill="${paper}"/><text x="60" y="80" font-family="sans-serif" font-size="34" font-weight="700" fill="${ink}">Requests per key</text>${rows.join('')}</svg>`;
+    return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+  }
   git: GitDesk = {
     refresh: async () => {
       /* already there */

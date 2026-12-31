@@ -7,7 +7,9 @@ import { HERMES, HermesLink } from './hermes.ts';
 import { serve, type Asked } from './http.ts';
 import { move } from './move.ts';
 import { OpenCode } from './opencode.ts';
+import { Pictures } from './pictures.ts';
 import { Places } from './places.ts';
+import { Preview, type AppAction } from './preview.ts';
 import { Refused, Store, type Backend, type Models } from './store.ts';
 
 let config: Config;
@@ -39,14 +41,35 @@ const git: GitDesk =
         () => real.repos(),
       )
     : { refresh: none, act: none, look: none, patch: none });
+const pictures = real && new Pictures(real.tasks.run);
+const preview =
+  real &&
+  config.preview.url &&
+  new Preview(
+    {
+      url: config.preview.url,
+      port: config.preview.port,
+      booth: config.url.origin,
+      workspace: config.workspace,
+      opencode: config.opencode.url,
+    },
+    real.tasks,
+  );
+store.state.preview = !!preview;
 const places = new Places(store, { hermes, opencode }, config.data);
 const board = new Board(store, { hermes, opencode }, config.data);
 const alerts = new Alerts(store, config.alerts, config.url.href);
 board.onMissed = () => alerts.missed();
 /** Everything that starts work goes through the board, so it has a card there. */
 const forGit = (a: Asked): a is GitAction => a.type.startsWith('git-');
-async function act(a: Asked): Promise<string | void> {
+const running = (): Preview => {
+  if (!preview) throw new Refused('BOOTH_PREVIEW_URL is not set.');
+  return preview;
+};
+const forApps = (a: Asked): a is AppAction => a.type.startsWith('app-');
+async function act(a: Asked, alive: () => boolean): Promise<string | void> {
   if (forGit(a)) return git.act(a);
+  if (forApps(a)) return running().act(a, alive);
   if (a.type === 'place') return places.act(a);
   if (a.type === 'move') {
     if (!config.hermes.settings) throw new Refused('HERMES_SETTINGS_URL is not set.');
@@ -81,6 +104,18 @@ async function act(a: Asked): Promise<string | void> {
 const server = serve(config, store, {
   act,
   git,
+  apps: async (repo) => running().look(repo),
+  pictures: async (id, path, near) => {
+    if (demo) return demo.pictures(path);
+    if (!pictures || !real) throw new Refused('OpenCode is not set up.');
+    // Hermes passes on what its jobs said, so what it names is most likely there too.
+    return pictures.list(id === HERMES ? config.workspace : real.folder(id), path, near);
+  },
+  picture: async (path) => {
+    if (demo) return demo.picture(path);
+    if (!pictures) throw new Refused('OpenCode is not set up.');
+    return pictures.read(path);
+  },
   spent: async (days) => (await opencode?.spent?.(days)) ?? [],
   plans: async () => (await opencode?.plans?.()) ?? '',
   watched: () => opencode?.watched?.(),
@@ -110,7 +145,8 @@ const server = serve(config, store, {
   output: async (id, ref) => {
     const b = pick(id);
     if (!b.output) throw new Refused('There is no output to show.');
-    return b.output(id, ref);
+    const got = await b.output(id, ref);
+    return typeof got === 'string' ? { text: got } : got;
   },
   patch: async (id, file) => {
     const b = pick(id);
@@ -133,11 +169,18 @@ server.listen(config.port, config.host, () => {
       "BOOTH_URL is not https, so your password and your agents' output cross the network unencrypted. Put it behind HTTPS, for example with Tailscale Serve.",
     );
 });
+const door = preview?.serve();
+door?.listen(config.preview.port, config.host, () =>
+  console.log(`Running apps are shown at ${config.preview.url!.origin}`),
+);
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
-  process.once(signal, () => {
+  process.once(signal, async () => {
     board.close();
     alerts.close();
+    await Promise.race([preview?.close(), new Promise((r) => setTimeout(r, 2000))]);
     for (const b of new Set([opencode, hermes])) b?.stop();
+    door?.closeAllConnections();
+    door?.close();
     server.closeAllConnections();
     server.close(() => process.exit(0));
   });

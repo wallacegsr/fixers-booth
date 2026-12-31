@@ -9,6 +9,8 @@ import { EVERY, knownZone, type Every } from './clock.ts';
 import type { Config } from './config.ts';
 import { LEAST } from './move.ts';
 import { BRANCH, FOLDER, RISKY, type GitAction, type GitDesk } from './git.ts';
+import type { Shots } from './pictures.ts';
+import type { AppAction, Apps } from './preview.ts';
 import { TALK } from './hermes.ts';
 import {
   PLACES,
@@ -17,6 +19,7 @@ import {
   type Action,
   type BoardAction,
   type FileChange,
+  type Output,
   type Lane,
   type Models,
   type Offer,
@@ -162,7 +165,8 @@ const reads = (v: unknown, least = 2000): number => {
     throw new Bad(400, 'Give the context length in tokens, such as 64000.');
   return n;
 };
-export type Asked = Action | BoardAction | GitAction | PlaceAction | SupplyAction | MoveAction | { type: 'alert-test' };
+export type Asked =
+  Action | BoardAction | GitAction | AppAction | PlaceAction | SupplyAction | MoveAction | { type: 'alert-test' };
 /** Turns a request body into one of the known actions, or refuses it. */
 export function parseAction(b: any): Asked {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
@@ -242,6 +246,13 @@ export function parseAction(b: any): Asked {
         repo: folder(b.repo),
         anyway: b.anyway === true,
       };
+    case 'app-start':
+      return { type: 'app-start', repo: folder(b.repo), script: word(b.script, 60) };
+    case 'app-stop':
+      return { type: 'app-stop', repo: folder(b.repo) };
+    case 'app-open':
+      if (!Number.isInteger(b.port) || b.port < 1 || b.port > 65_535) throw new Bad(400, 'That is not a port.');
+      return { type: 'app-open', repo: folder(b.repo), port: b.port, path: b.path ? word(b.path, 2000) : '/' };
     case 'git-check':
       return { type: 'git-check' };
     case 'git-pull':
@@ -362,8 +373,13 @@ const summary = (all: FileChange[]): object => ({
 /** What the page can ask for besides the live updates. */
 export interface Desk {
   /** Returns the text of a message that was taken back. */
-  act(a: Asked): Promise<string | void>;
+  act(a: Asked, alive: () => boolean): Promise<string | void>;
   git: GitDesk;
+  /** What runs in a project, and what can be started there. */
+  apps(repo: string): Promise<Apps>;
+  /** The pictures at a path that a job named, and one of them. "near" has the folders it named along with it. */
+  pictures(id: string, path: string, near: string[]): Promise<Shots>;
+  picture(path: string): Promise<string>;
   spent(days: number): Promise<Spent[]>;
   /** Asks how much of each subscription is used by now. Answers with what stood in the way, if anything. */
   plans(): Promise<string>;
@@ -375,7 +391,7 @@ export interface Desk {
   offers(): Promise<Offer[]>;
   history(id: string): Promise<void>;
   prompt(card: string): Promise<string>;
-  output(id: string, ref: string): Promise<string>;
+  output(id: string, ref: string): Promise<Output>;
   changes(id: string): Promise<FileChange[]>;
   patch(id: string, file: string): Promise<string>;
   talks(): Promise<Talk[]>;
@@ -424,14 +440,15 @@ export function serve(
   const wanted = digest(config.password);
   const streams = new Map<ServerResponse, string>();
 
-  const given = (req: IncomingMessage, name: string): string =>
+  /** All cookies of a name. Other pages on the same host can add one, and that must not keep you out. */
+  const given = (req: IncomingMessage, name: string): string[] =>
     (req.headers.cookie ?? '')
       .split(/;\s*/)
-      .find((c) => c.startsWith(name + '='))
-      ?.slice(name.length + 1) ?? '';
+      .filter((c) => c.startsWith(name + '='))
+      .map((c) => c.slice(name.length + 1));
   const token = (req: IncomingMessage): string => {
-    const raw = given(req, cookie);
-    return raw ? digest(raw).toString('hex') : '';
+    const all = given(req, cookie).map((raw) => digest(raw).toString('hex'));
+    return all.find((k) => sessions.has(k)) ?? '';
   };
   /**
    * A browser sends its cookies to every port of a host, so anything else that runs on this machine and is opened there gets to see
@@ -453,6 +470,14 @@ export function serve(
     s.idle = now + DAY;
     return true;
   };
+  /** Whether whoever sent this is still signed in later on. */
+  const standing = (req: IncomingMessage): (() => boolean) => {
+    const key = token(req);
+    return () => {
+      const s = sessions.get(key);
+      return config.demo || (!!s && Date.now() < Math.min(s.until, s.idle));
+    };
+  };
   const baked = (name: string, value: string, age: number): string =>
     `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
   // A browser that has signed in before gets a mark. It opens nothing, but its tries are counted apart from everyone else's,
@@ -461,8 +486,11 @@ export function serve(
   const seal = config.demo ? randomBytes(32) : scryptSync(config.password, 'booth known browser', 32);
   const sign = (id: string): string => createHmac('sha256', seal).update(id).digest('base64url');
   const browser = (req: IncomingMessage): string => {
-    const [id = '', mark = ''] = given(req, known).split('.');
-    return /^[\w-]{22}$/.test(id) && timingSafeEqual(digest(mark), digest(sign(id))) ? id : '';
+    for (const all of given(req, known)) {
+      const [id = '', mark = ''] = all.split('.');
+      if (/^[\w-]{22}$/.test(id) && timingSafeEqual(digest(mark), digest(sign(id)))) return id;
+    }
+    return '';
   };
   const json = (res: ServerResponse, status: number, body: unknown): void => {
     res
@@ -497,8 +525,10 @@ export function serve(
     tries.set(key, [...recent(key), Date.now()]);
   };
 
+  const headers = { ...HEADERS };
+  if (config.preview.url) headers['content-security-policy'] += `; frame-src ${config.preview.url.origin}`;
   const server = createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
-    for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
+    for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
     if (secure) res.setHeader('strict-transport-security', 'max-age=31536000');
     try {
       let url: URL;
@@ -586,7 +616,7 @@ export function serve(
       }
       if (path === '/api/act' && req.method === 'POST') {
         store.here = Date.now();
-        const text = await desk.act(parseAction(await body(req, MOST_PICTURED + 200_000)));
+        const text = await desk.act(parseAction(await body(req, MOST_PICTURED + 200_000)), standing(req));
         return json(res, 200, { ok: true, text });
       }
       if (path === '/api/lines' && req.method === 'GET') {
@@ -600,8 +630,25 @@ export function serve(
       }
       if (path === '/api/output' && req.method === 'GET') {
         const id = target(url.searchParams.get('id'));
-        return json(res, 200, { text: await desk.output(id, word(url.searchParams.get('ref'), 300)) });
+        return json(res, 200, await desk.output(id, word(url.searchParams.get('ref'), 300)));
       }
+      if (path === '/api/pictures' && req.method === 'GET') {
+        const id = target(url.searchParams.get('id'));
+        const near = url.searchParams.getAll('near').slice(0, 5);
+        return json(
+          res,
+          200,
+          await desk.pictures(
+            id,
+            word(url.searchParams.get('path'), 1000),
+            near.map((n) => word(n, 1000)),
+          ),
+        );
+      }
+      if (path === '/api/picture' && req.method === 'GET')
+        return json(res, 200, { src: await desk.picture(word(url.searchParams.get('path'), 2000)) });
+      if (path === '/api/apps' && req.method === 'GET')
+        return json(res, 200, await desk.apps(folder(url.searchParams.get('repo'))));
       if (path === '/api/changes' && req.method === 'GET') {
         const id = target(url.searchParams.get('id'));
         const file = url.searchParams.get('file');

@@ -39,6 +39,8 @@ Each job is a person at a desk, and the lights around them show how it's going.
 - **Lets you steer.** Approve a command once or deny it with a reason, add
   instructions or a screenshot, comment on the lines a job changed, and pause, resume or
   stop one job or all of them.
+- **Shows what they made.** Open the screenshots an agent names, and the app it works on,
+  next to its answer.
 - **Tells you when you're needed**, in your browser, or on your phone through ntfy or Home
   Assistant.
 - **Keeps planning, building and small jobs apart**, each in a place of its own with
@@ -127,6 +129,7 @@ before you open it to more than your own machine.
   is for, choosing models, finding your way around
 - [Working with your agents](docs/your-agents.md): starting and steering jobs, the activity
   window, the board, history, alerts
+- [Previews](docs/previews.md): looking at screenshots and at the running app
 - [Projects](docs/projects.md): cloning, branches, commits and pushes
 - [Usage and tokens](docs/usage.md): where the bars get their numbers, and how to spend
   less

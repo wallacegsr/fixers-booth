@@ -6,6 +6,7 @@ server itself. Use HTTPS if you open Fixer's Booth from another machine: see
 
 - [Signing in](#signing-in)
 - [What agents may do](#what-agents-may-do)
+- [Previews](#previews)
 - [What is kept, and what is sent](#what-is-kept-and-what-is-sent)
 - [The container](#the-container)
 
@@ -76,6 +77,30 @@ Please report security problems [privately](../SECURITY.md).
 - A Git or Claude sign-in in the OpenCode container can be used by the agents that run
   there. Give a token [only the repositories you need](install.md#let-git-sign-in).
 
+## Previews
+
+- Whoever is signed in can open any picture that the OpenCode user can read. What is in the
+  file decides whether it is one, not its name, so nothing else comes out this way.
+- Showing a running app is off until you give it [an address of its own](previews.md#show-the-running-app).
+  The browser keeps that address apart from Fixer's Booth, so the app can't use your sign-in,
+  read the page around it or lead it elsewhere. Don't give both the same address through a
+  proxy.
+- That address opens nothing by itself. The page gets a link there that works once, within a
+  minute, and signing out ends it.
+- Only what was started in the folder of a project can be opened, not OpenCode itself or
+  other services. The server of the app doesn't get your address, and of your cookies only
+  those it has set itself, so no sign-in for other services on the same domain.
+- Still, it is a web page that an agent wrote, running in your browser. It can send what you
+  type into it anywhere, so don't enter real passwords there. It can read cookies for the
+  whole domain, unless they are marked HttpOnly, as sign-ins usually are. All apps you
+  preview share one address, and can read what the others keep in the browser.
+- The buttons to start an app run the scripts in the project's own `package.json`, which an
+  agent can change. The page shows what each one does. They run in the OpenCode container
+  with the rights that OpenCode has there.
+- To get to the app, Fixer's Booth starts a small program in the OpenCode container. It only
+  listens to whoever has its key, which is made anew each time, and ends after ten minutes
+  without use.
+
 ## What is kept, and what is sent
 
 - The page loads nothing from other sites and sends nothing to them. There is no tracking.
@@ -95,8 +120,8 @@ Please report security problems [privately](../SECURITY.md).
   OpenCode, your cards, backups and what a model provider keeps are not touched either. If a
   password or key was in there, change it.
 - Nothing an agent writes becomes part of the page's code. Its headings, lists, tables and
-  links are drawn from a fixed set, pictures in it are not loaded, and only links to web and
-  mail addresses can be opened. When a link's words differ from its address, the site is
+  links are drawn from a fixed set, and pictures in it only load when you
+  [open them](previews.md). Links lead to web and mail addresses, nothing else. When a link's words differ from its address, the site is
   shown behind it.
 - A key you give under **Add models to OpenCode** goes to OpenCode's own store, and one
   under **Change Hermes' model server** to Hermes. For a model server you add to OpenCode,

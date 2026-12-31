@@ -21,7 +21,7 @@ COPY --from=build /app/web/dist ./web/dist
 # The board is kept here. A new volume takes over this owner; without a volume it stays read-only.
 RUN install -d -o 10001 -g 10001 -m 700 /data
 USER 10001:10001
-EXPOSE 8700
+EXPOSE 8700 8701
 # Bash asks for the page itself: starting Node for it every time would take more than the whole server at rest.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${BOOTH_PORT:-8700} && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $line == *' 200 '* ]]"]

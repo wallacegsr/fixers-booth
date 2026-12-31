@@ -61,6 +61,9 @@ activity, **Changed files** lists everything an OpenCode job changed so far, wit
 in each file. Fixer's Booth asks your agents for this when you look at it and doesn't save
 it. Very long output shows its start and end.
 
+The name of a screenshot in an answer is a link that [opens it](previews.md), next to the
+answer.
+
 ![What a job changed, with a comment that waits to be sent](images/changes.jpg)
 
 ## The board

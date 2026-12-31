@@ -16,7 +16,7 @@ changed files, and what there is to push or to get. From there you can:
 - See what changed, line by line, **commit** all of it or only the files you tick, and
   **push**. It asks before a push, and before a commit with a file that often holds
   passwords or keys.
-- Start a job there.
+- Start a job there, or [look at the app](previews.md#the-running-app) while it runs.
 
 ![A project with changes, ready to commit](images/projects.jpg)
 
