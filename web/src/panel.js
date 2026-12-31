@@ -3,7 +3,7 @@ import { createChanges } from './changes.js';
 import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable, soon } from './dom.js';
 import { createLog, join } from './log.js';
 import { createPictures } from './pictures.js';
-import { PLACES, modelName } from './places.js';
+import { PLACES, kindOf, modelName, titleOf } from './places.js';
 import { createReview, message } from './review.js';
 import { ORDER } from './seats.js';
 
@@ -33,6 +33,7 @@ export function createPanel(
     sure,
     onHistory,
     onSee,
+    onFollow,
     fold,
     onFold,
     output,
@@ -190,6 +191,11 @@ export function createPanel(
       text,
     );
 
+  /** Opens someone, and goes to where they are. */
+  function go(id) {
+    choose(id, true);
+    onFollow(id);
+  }
   function choose(id, focus) {
     drafts.set(chosen, input.value);
     chosen = id;
@@ -390,7 +396,7 @@ export function createPanel(
               ? 'Not connected'
               : state.hermes.now || 'Ready for a request',
       },
-      ...jobs.map((j) => ({ id: j.id, code: j.code, status: j.status, sub: j.title, place: j.place })),
+      ...jobs.map((j) => ({ id: j.id, code: j.code, status: j.status, sub: titleOf(j), place: j.place })),
     ];
     section('list', [rows, chosen, view], () =>
       rows.map((r) =>
@@ -402,21 +408,11 @@ export function createPanel(
             'data-id': r.id,
             'data-status': r.status,
             'aria-pressed': String(view === 'agent' && r.id === chosen),
-            onclick: () => choose(r.id, true),
+            onclick: () => go(r.id),
           },
           el('b', {}, r.code),
-          r.place
-            ? el(
-                'small',
-                {},
-                el('img', {
-                  src: PLACES[r.place].icon,
-                  alt: PLACES[r.place].what,
-                  title: `${PLACES[r.place].what}, at ${PLACES[r.place].name}`,
-                }),
-              )
-            : el('small', {}),
-          el('span', {}, say(r.sub)),
+          r.place ? kindOf(r.place) : el('small', {}),
+          el('span', { class: 'sub' }, say(r.sub)),
           el('i', {}, STATUS[r.status]),
         ),
       ),
@@ -429,14 +425,15 @@ export function createPanel(
     const a = agent();
     const up = link() === 'up';
     const live = ['working', 'needs', 'paused'].includes(a.status);
-    section('head', [a.code, a.status, a.title, a.now, !!a.ask], () => [
+    section('head', [a.code, a.status, a.title, a.now, a.place, !!a.ask], () => [
       el(
         'div',
         { class: 'title' },
         el('h2', {}, a.code),
+        a.place && kindOf(a.place),
         el('span', { class: 'chip', 'data-status': a.status }, STATUS[a.status]),
       ),
-      el('p', { class: 'about' }, chosen === 'hermes' ? a.title : say(a.title)),
+      el('p', { class: 'about' }, chosen === 'hermes' ? a.title : say(titleOf(a))),
       a.now && !a.ask && el('p', { class: 'now' }, say(a.now)),
     ]);
     section(
@@ -496,8 +493,7 @@ export function createPanel(
       'acts',
       [a.id, a.status, up, state.canPause, page, made, next?.id, waits?.id, a.repo, state.preview],
       () => [
-        next &&
-          button(next.place === 'room' ? 'Open the build' : 'Open the new job', 'main', () => choose(next.id, true)),
+        next && button(next.place === 'room' ? 'Open the build' : 'Open the new job', 'main', () => go(next.id)),
         waits && button('Open the card', 'main', () => void edit(waits)),
         made && !next && !waits && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
         a.id !== 'hermes' &&
@@ -757,7 +753,7 @@ export function createPanel(
     view = 'new';
     setTime(null);
     note.hidden = true;
-    $('job').value = drafts.get(slot()) ?? `${HAND_ON[a.place].start(a.title)}\n\n${text}`;
+    $('job').value = drafts.get(slot()) ?? `${HAND_ON[a.place].start(titleOf(a))}\n\n${text}`;
     fresh.querySelector('[value=opencode]').checked = true;
     $('along').checked = true;
     aim('room');

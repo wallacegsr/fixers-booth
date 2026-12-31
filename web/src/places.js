@@ -28,6 +28,16 @@ export const PLACES = {
     hint: "Looks over code and changes. Can't edit files, and asks before a command that does more than read.",
   },
 };
+/** The kind of work a job is, as a drawing and a word. */
+export const kindOf = (place) =>
+  el(
+    'small',
+    { class: 'kind', title: `${PLACES[place].what}, at ${PLACES[place].name}` },
+    el('img', { src: PLACES[place].icon, alt: '' }),
+    el('span', {}, PLACES[place].what),
+  );
+/** A plan that was handed on starts with "Build:" in OpenCode, where nothing else tells the two apart. Here the kind stands next to it. */
+export const titleOf = (j) => (j.place === 'room' ? j.title.replace(/^(?:Build: +)+(?=\S)/, '') : j.title);
 export const modelName = (c) =>
   c ? c.name + (c.variant ? ` (${c.variant})` : '') : 'the model OpenCode usually takes';
 /**

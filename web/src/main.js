@@ -172,6 +172,19 @@ function meet(id, scroll = true) {
   if (j && stage && !together() && $('app').dataset.view === 'scene') travel(j.place, id);
 }
 
+/**
+ * Someone picked from the list is shown where they are. The street has everyone, and Hermes is in every place, so there you stay.
+ * If you were looking at someone else from close by, you go on to who you picked, or see all of the place again.
+ */
+function follow(id) {
+  if (!stage || $('app').dataset.view !== 'scene') return;
+  const { bound, near } = stage.stats();
+  const place = state.jobs.find((j) => j.id === id)?.place;
+  const all = together();
+  if (place && place !== bound && bound !== 'street' && !all) travel(place);
+  else if (near && near !== id) travel(bound, place && (all || place === bound) ? id : '');
+}
+
 function open(me) {
   $('door').hidden = true;
   $('app').hidden = false;
@@ -185,6 +198,7 @@ function open(me) {
       picked = id;
       stage?.choose(id);
     },
+    onFollow: follow,
     onPlace: (name, id) => travel(name, together() ? '' : id),
     here: () => (stage && !together() && $('app').dataset.view === 'scene' ? stage.stats().where : 'room'),
     lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines),

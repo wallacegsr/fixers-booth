@@ -439,6 +439,7 @@ button:disabled {
   font-size: 19px;
 }
 #list {
+  container-type: inline-size;
   flex: none;
   max-height: 34%;
   overflow: auto;
@@ -446,7 +447,7 @@ button:disabled {
 }
 .who {
   display: grid;
-  grid-template-columns: 78px 18px minmax(0, 1fr) auto;
+  grid-template-columns: 66px auto minmax(0, 1fr) auto;
   gap: 10px;
   align-items: baseline;
   width: 100%;
@@ -467,7 +468,7 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.who span {
+.who .sub {
   color: var(--dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -478,11 +479,17 @@ button:disabled {
   color: var(--c);
 }
 .who small {
-  align-self: center;
-  height: 18px;
+  width: 64px;
 }
-.who small img {
-  display: block;
+.kind {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 15px;
+}
+.kind img {
+  flex: none;
+  align-self: center;
   width: 18px;
   height: 18px;
 }
@@ -501,6 +508,19 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+@container (max-width: 350px) {
+  .who small {
+    align-self: center;
+    width: 18px;
+  }
+  .who .kind span {
+    display: none;
+  }
+}
+.title .kind {
+  flex: 1;
+  font-size: 16px;
 }
 .title h2 {
   font-size: 26px;
@@ -1087,7 +1107,7 @@ textarea {
 .steps[open] > summary span {
   visibility: hidden;
 }
-.long summary b {
+:is(#log, .log) .long summary b {
   flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;

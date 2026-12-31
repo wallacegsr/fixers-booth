@@ -7,6 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { fits, handOver, readOnly } from '../server/places.ts';
 import { PNG, sleep, startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
+import { titleOf } from '../web/src/places.js';
 
 const all = { action: '*', resource: '*', effect: 'allow' };
 const shell = (resource, effect) => ({ action: 'shell', resource, effect });
@@ -354,4 +355,13 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     assert.deepEqual(booth.state.places, { hermes: null, street: null, room: null, alley: null });
     assert.match(booth.output(), /could not be read/);
   });
+});
+
+test('the kind of work is not said twice', () => {
+  const of = (title, place = 'room') => titleOf({ title, place });
+  assert.equal(of('Build: A new theme'), 'A new theme');
+  assert.equal(of('Build: Build: A new theme'), 'A new theme');
+  assert.equal(of('Fix: A new theme'), 'Fix: A new theme', 'that says something else');
+  for (const t of ['Build:', 'Build: ', 'Build a theme', 'Rebuild: x']) assert.equal(of(t), t);
+  assert.equal(of('Build: A new theme', 'street'), 'Build: A new theme');
 });

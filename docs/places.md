@@ -126,6 +126,9 @@ your compose file writes OpenCode's settings at every start, add the server ther
 - **Nobody waits out of sight.** The list on the side always has every job, and a yellow
   number on a tab means that someone there needs you. Click **waiting for you** at the top
   to go to them.
+- **The list leads you there.** Click an agent in the list to open their work and go to the
+  place they are in. On the street you stay where you are, because it shows everyone: the
+  one you picked lights up there.
 - **Up close.** Click a lit window on the street, or the place in a job's details, to go to
   whoever is working on it. Click the place's tab to see all of it again.
 - **Looking around.** Drag to turn the scene and scroll to zoom, or use the arrow keys and

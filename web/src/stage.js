@@ -116,6 +116,7 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
   let place = null;
   let view = null;
   let where = '';
+  let bound = ''; // where it goes to, while the door is still opening
   let shown = null;
   let mood = 'idle';
   let level = 0;
@@ -525,6 +526,7 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
     /** Goes to a place, through the door when there is one, and up to someone there if you say who. Returns the place's name. */
     go(name, who = '') {
       const next = Object.hasOwn(PLACES, name ?? '') ? name : 'street';
+      bound = next;
       clearTimeout(leaving);
       wake();
       if (who && next === where) {
@@ -583,6 +585,7 @@ export function createStage(canvas, labels, { start, onPick, onVisit, onGo, onLi
       speed,
       lite,
       where,
+      bound,
       zoom: cam.tZoom,
       near:
         place
