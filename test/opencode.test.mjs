@@ -470,8 +470,9 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
     const n = rig.model.calls.length;
     await sleep(1200);
     assert.equal(rig.model.calls.length, n);
+    assert.equal(booth.job('delegate loop 6').status, 'paused', 'also when only the helper is left');
     await booth.act({ type: 'stop', id: j.id });
-    await booth.is('delegate loop 6', 'idle');
+    await until(() => ['idle', 'done'].includes(booth.job('delegate loop 6').status), 'the end'); // done when only the helper was left
     await sleep(500);
     assert.equal(rig.model.calls.length, n);
   });

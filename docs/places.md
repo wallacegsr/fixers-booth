@@ -33,7 +33,7 @@ OpenCode job, and the place you are looking at is already picked.
 
 |                                                                        | For                             | Where                                                   | Rules                                                                                       |
 | ---------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| <img src="../web/plan.svg" width="24" height="24" alt=""> **Plan**     | Plans, research and questions   | **The Steep End**, the café out front                   | Has no editing tools, and every command asks you first. Reading and searching files is free |
+| <img src="../web/plan.svg" width="24" height="24" alt=""> **Plan**     | Plans, research and questions   | **The Steep End**, the café out front                   | Has no editing tools, and asks before a command that [does more than read](#commands-that-only-read) |
 | <img src="../web/build.svg" width="24" height="24" alt=""> **Build**   | Features, fixes, tests and docs | **Chrome & Tonic**, the bar inside                      | Your own OpenCode rules                                                                     |
 | <img src="../web/review.svg" width="24" height="24" alt=""> **Review** | Looking over code and changes   | **Neon & Nori**, the ramen and sushi place in the alley | The same as Plan                                                                            |
 
@@ -46,8 +46,20 @@ say so, and you can change the text first, for example to leave out what doesn't
 fixing. The conversation behind it doesn't go along, so you don't pay for it again, but the
 new job may have to read some files itself.
 
-A review often starts with a command such as `git diff` to see what changed, and asks you
-first. Name the files or the commit in your prompt, and it needs fewer of those.
+### Commands that only read
+
+Under Plan and Review, commands such as `cat`, `sed -n`, `ls`, `find`, `rg` and `git diff` run
+without asking you, also several in one line. You see them in the activity. Fixer's Booth
+checks the whole line against a fixed list, which costs no tokens.
+
+You are still asked when a line could do anything else, or when that isn't certain:
+
+- commands that aren't on the list, such as `npm test`, `python` and `awk`
+- a variable, a `>` or a loop
+- files outside the project, and those OpenCode asks about, such as `.env`
+- `grep -r` without `--include`, because it also looks in `.env` files. `rg` doesn't
+
+Your own OpenCode settings come first. If they ask about a command, you are asked here too.
 
 Jobs that Hermes starts, or you start elsewhere, are under Build, or under Plan if they use
 OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.

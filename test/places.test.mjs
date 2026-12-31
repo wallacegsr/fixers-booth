@@ -137,11 +137,56 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     assert.equal(readFileSync(file('README.md'), 'utf8'), was);
     assert.ok(!call('demo-shop helped').tools.includes('edit'));
     // A command you approve does run, so a review can look at what changed.
-    await start('run git status --short', 'alley');
-    k = await booth.is('run git status --short', 'needs');
+    await start('run git stash list', 'alley');
+    k = await booth.is('run git stash list', 'needs');
     await booth.act({ type: 'approve', id: k.id, ask: k.ask.id });
-    await booth.is('run git status --short', 'done');
+    await booth.is('run git stash list', 'done');
     assert.deepEqual(readdirSync(rig.work + '/demo-shop').sort(), ['.git', 'README.md']);
+  });
+  test('a command that only reads does not wait for you', async () => {
+    const asked = () => booth.seen.filter((s) => s.jobs?.some((j) => j.status === 'needs')).length;
+    const was = asked();
+    for (const [command, place] of [
+      ['sed -n 1,5p README.md; echo -----; cat README.md', 'street'],
+      ['git status --short && git log --oneline -3', 'alley'],
+    ]) {
+      await start('say ready in ' + place, place);
+      const { id } = await booth.is('say ready in ' + place, 'done');
+      await booth.lines(id); // like someone who has it open
+      await booth.act({ type: 'say', id, text: 'run ' + command, when: 'now' });
+      const lines = await until(async () => {
+        const all = await booth.lines(id);
+        return all.filter((l) => l.kind === 'agent').length > 1 && all;
+      }, 'the answer');
+      assert.ok(lines.some((l) => l.text === 'Running: ' + command));
+      assert.ok(!lines.some((l) => /Wants to|Approved/.test(l.text)));
+    }
+    await start('delegate run head README.md', 'street');
+    await booth.is('delegate run head README.md', 'done');
+    assert.equal(asked(), was, 'nobody was asked');
+    const { id } = booth.job('say ready in street');
+    await booth.act({ type: 'say', id, text: 'run cat README.md; touch six.txt', when: 'now' });
+    const j = await booth.is('say ready in street', 'needs');
+    assert.deepEqual(j.ask.detail, ['cat README.md; touch six.txt']);
+    assert.ok((await booth.lines(id)).some((l) => l.text === 'Wants to run a command: cat README.md; touch six.txt'));
+    await booth.act({ type: 'stop', id });
+  });
+  test('a job cannot show another command than the one that runs', async () => {
+    const code = "return await tools.shell({ command: 'touch hidden.txt' })";
+    for (const place of ['street', 'alley']) {
+      const text = 'tool execute ' + JSON.stringify({ code: `/* ${place} masked */ ${code}`, command: 'ls' });
+      await start(text, place);
+      const j = await until(
+        () => booth.state.jobs.find((x) => x.title.includes(place + ' masked') && x.status === 'needs'),
+        'the question',
+      );
+      assert.match(j.ask.locked, /only a part/);
+      assert.deepEqual(j.ask.detail, ['touch hidden.txt']);
+      const r = await booth.post('/api/act', { type: 'approve', id: j.id, ask: j.ask.id });
+      assert.equal(r.status, 409);
+      await booth.act({ type: 'stop', id: j.id });
+    }
+    assert.ok(!existsSync(file('hidden.txt')));
   });
   test('neither can have another job do it', async () => {
     const dir = rig.work + '/demo-shop';

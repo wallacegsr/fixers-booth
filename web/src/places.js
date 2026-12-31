@@ -9,7 +9,7 @@ export const PLACES = {
     sign: '茶',
     icon: 'plan.svg',
     what: 'Plan',
-    hint: "Plans, research and questions. Can't edit files, and asks before every command.",
+    hint: "Plans, research and questions. Can't edit files, and asks before a command that does more than read.",
   },
   room: {
     name: 'Chrome & Tonic',
@@ -25,7 +25,7 @@ export const PLACES = {
     sign: '麺',
     icon: 'review.svg',
     what: 'Review',
-    hint: "Looks over code and changes. Can't edit files, and asks before every command.",
+    hint: "Looks over code and changes. Can't edit files, and asks before a command that does more than read.",
   },
 };
 export const modelName = (c) =>

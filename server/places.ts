@@ -43,7 +43,8 @@ export function fits(pattern: string, text: string): boolean {
  * What a job that plans or reviews may do, on top of what OpenCode says for its agent. Choosing the "plan" agent is not
  * enough: a general "allow" in someone's settings also lets that one edit files. Editing is taken away here, and every
  * command asks. No command is free, not even "ls": OpenCode does not ask about "export" in front of it, and that can make
- * "ls" start any program. The agent has tools of its own to read and search. Nothing gets looser than it was.
+ * "ls" start any program. Fixer's Booth sees the whole line, and answers for you when it can only read: see reads.ts.
+ * Nothing gets looser than it was.
  */
 export function readOnly(own: Rule[]): Rule[] {
   const shell = own.filter((r) => fits(r.action, 'shell'));
@@ -61,6 +62,8 @@ export function readOnly(own: Rule[]): Rule[] {
     // Other jobs have rules of their own, so starting or telling one would be a way around these.
     { action: 'opencode_api', resource: '*', effect: 'deny' },
     { action: 'opencode_session_prompt', resource: '*', effect: 'deny' },
+    // A command starts where this last went, and OpenCode doesn't say where that is.
+    { action: 'cd', resource: '*', effect: 'deny' },
   ];
 }
 

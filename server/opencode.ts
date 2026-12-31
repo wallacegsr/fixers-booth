@@ -5,6 +5,7 @@ import type { Config } from './config.ts';
 import { MOST_OUT } from './git.ts';
 import { answer, sse } from './sse.ts';
 import { readOnly, type Rule } from './places.ts';
+import { free, reads, type Reading } from './reads.ts';
 import {
   LONG,
   MOST_ASKED,
@@ -66,6 +67,15 @@ interface Info {
   time: { created: number; updated: number; idle?: number; viewed?: number; archived?: number };
   location: { directory: string };
 }
+/** Something OpenCode wants to know before an agent goes on. */
+interface Asking {
+  id: string;
+  action: string;
+  resources: string[];
+  message?: string;
+  metadata?: { input?: unknown; files?: Partial<Diff>[] };
+  source?: { messageID?: string; id?: string };
+}
 interface Session {
   id: string;
   parent: string;
@@ -83,10 +93,13 @@ interface Session {
   error: string;
   branch: string;
   asks: Map<string, Ask>;
+  /** Questions that are being answered here. */
+  judging: Set<string>;
   waiting: Map<string, string>;
   tools: Map<string, string>;
   /** The whole command of each shell step that has not ended yet, and the folder it names, if any. By message and step: some providers number their steps anew in every message. */
-  commands: Map<string, string[]>;
+  /** What the shell was given, for each call. */
+  commands: Map<string, { command: string; workdir?: string }>;
   /** When it had last changed at the previous check. */
   checked: number;
   edited: number;
@@ -401,8 +414,14 @@ export class OpenCode implements Backend {
         for (const i of inbox) if (i.type === 'user') s.waiting.set(i.id, said(i.payload));
         if (asks.length)
           for (const m of await list('message?type=assistant&limit=3&order=desc'))
-            for (const c of m.content ?? []) if (c.type === 'tool') this.#command(s, `${m.id}/${c.id}`, c.state?.input);
-        for (const a of asks) this.#permission(s, a);
+            for (const c of m.content ?? [])
+              if (c.type === 'tool') this.#command(s, `${m.id}/${c.id}`, c.name, c.state?.input);
+        await Promise.all(
+          asks.map(async (a) => {
+            const reading = this.#reading(s, a);
+            if (!reading || !(await this.#answer(s, a, reading))) this.#permission(s, a);
+          }),
+        );
         for (const f of forms) this.#form(s, f);
       }),
     );
@@ -748,6 +767,7 @@ export class OpenCode implements Backend {
       error: '',
       branch: '',
       asks: new Map(),
+      judging: new Set(),
       waiting: new Map(),
       tools: new Map(),
       commands: new Map(),
@@ -760,26 +780,44 @@ export class OpenCode implements Backend {
     this.#sessions.set(i.id, s);
     return s;
   }
-  #command(s: Session, id: string, input: any): void {
-    if (typeof input?.command === 'string')
-      s.commands.set(id, [
-        input.command,
-        ...(typeof input.workdir === 'string' ? [`In the folder ${input.workdir}`] : []),
-      ]);
+  /** Only what the shell itself was given counts. With another tool, an agent could write anything here while something else runs. */
+  #command(s: Session, id: string, tool: string | undefined, input: any): void {
+    const { command, workdir = '' } = input ?? {};
+    if ((tool === 'shell' || tool === 'bash') && typeof command === 'string' && typeof workdir === 'string')
+      s.commands.set(id, input);
   }
-  #permission(
-    s: Session,
-    a: {
-      id: string;
-      action: string;
-      resources: string[];
-      message?: string;
-      metadata?: { input?: unknown; files?: Partial<Diff>[] };
-      source?: { messageID?: string; id?: string };
-    },
-  ): void {
+  /**
+   * What a command reads, when that is all it can do and the job asks only because Fixer's Booth told it to. Then nobody has
+   * to be asked, unless the settings of OpenCode say so.
+   */
+  #reading(s: Session, a: Asking): Reading | null {
+    const input = s.commands.get(`${a.source?.messageID}/${a.source?.id}`);
+    const place = this.#root(s.id)?.place;
+    if (a.action !== 'shell' || !input || (place !== 'street' && place !== 'alley')) return null;
+    const usual = ['command', 'workdir', 'timeout', 'background', 'description'];
+    return Object.keys(input).every((k) => usual.includes(k)) && a.resources.every((r) => input.command.includes(r))
+      ? reads(input.command, s.dir, input.workdir)
+      : null;
+  }
+  /** Approves such a command, or returns false when it is for you to decide after all. */
+  async #answer(s: Session, a: Asking, reading: Reading): Promise<boolean> {
+    s.judging.add(a.id);
+    try {
+      const rules = (await this.#workers(s.dir)).find((w) => w.id === s.agent)?.permissions ?? [];
+      if (!s.judging.has(a.id)) return true; // it was stopped, or answered elsewhere
+      if (!free(rules, reading, a.resources)) return false;
+      await this.#api('POST', `/api/session/${s.id}/permission/${a.id}/reply`, { decision: 'once' });
+      return true;
+    } catch {
+      return !s.judging.has(a.id);
+    } finally {
+      s.judging.delete(a.id);
+    }
+  }
+  #permission(s: Session, a: Asking): void {
     // OpenCode asks about each command in a line on its own. What will run is the whole line, so that is what you see.
-    const line = s.commands.get(`${a.source?.messageID}/${a.source?.id}`);
+    const input = s.commands.get(`${a.source?.messageID}/${a.source?.id}`);
+    const line = input && [input.command, ...(input.workdir ? [`In the folder ${input.workdir}`] : [])];
     const shell = a.action === 'shell';
     const known = Object.hasOwn(VERB, a.action);
     const more = a.metadata?.input ?? (known ? null : a.metadata);
@@ -1007,7 +1045,7 @@ export class OpenCode implements Backend {
         s.tools.set(data.id, data.name);
         break;
       case 'session.tool.called': {
-        this.#command(s, `${data.assistantMessageID}/${data.id}`, data.input);
+        this.#command(s, `${data.assistantMessageID}/${data.id}`, s.tools.get(data.id), data.input);
         const text = clean(describe(s.tools.get(data.id) ?? 'a tool', data.input ?? {}, s.dir), 300);
         s.now = text;
         say('tool', text, `${data.assistantMessageID}/${data.id}`);
@@ -1033,13 +1071,26 @@ export class OpenCode implements Backend {
         s.now = 'Summarising the conversation to make room';
         say('note', s.now);
         break;
-      case 'permission.asked':
-        this.#permission(s, data as any);
-        say('note', this.#asked(s, data.id));
+      case 'permission.asked': {
+        const a = data as Asking;
+        const show = (): void => {
+          this.#permission(s, a);
+          say('note', this.#asked(s, a.id));
+        };
+        const reading = this.#reading(s, a);
+        if (!reading) show();
+        else
+          void this.#answer(s, a, reading).then((done) => {
+            if (done || this.#sessions.get(id) !== s) return;
+            show();
+            this.#stale = true;
+            this.#store.changed();
+          });
         break;
+      }
       case 'permission.replied':
-        s.asks.delete(data.requestID);
-        say('note', data.reply === 'reject' ? 'Denied' : 'Approved');
+        s.judging.delete(data.requestID);
+        if (s.asks.delete(data.requestID)) say('note', data.reply === 'reject' ? 'Denied' : 'Approved');
         break;
       case 'form.created':
         this.#form(s, data.form);
@@ -1080,6 +1131,7 @@ export class OpenCode implements Backend {
     s.idle = at;
     s.now = '';
     s.asks.clear();
+    s.judging.clear();
     s.tools.clear();
     s.commands.clear();
     if (this.#held.has(s.id)) {
@@ -1184,7 +1236,7 @@ export class OpenCode implements Backend {
       const busy = family.filter((x) => x.running);
       const asker = family.find((x) => x.asks.size);
       const ask = asker ? [...asker.asks.values()][0]! : null;
-      const held = busy.length > 0 && this.#held.has(s.id);
+      const held = busy.some((x) => this.#held.has(x.id)); // its own part can be over while a helper is on hold
       const seen = s.viewed >= s.idle && s.idle > 0;
       const status = ask
         ? 'needs'

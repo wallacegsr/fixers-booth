@@ -59,9 +59,9 @@ Each job is a person at a desk, and the lights around them show how it's going.
 
 | | For | Where | Rules |
 |---|---|---|---|
-| <img src="web/plan.svg" width="24" height="24" alt=""> **Plan** | Plans, research and questions | **The Steep End**, the café out front | Can't edit files, and asks before every command |
+| <img src="web/plan.svg" width="24" height="24" alt=""> **Plan** | Plans, research and questions | **The Steep End**, the café out front | Can't edit files, and asks before a command that does more than read |
 | <img src="web/build.svg" width="24" height="24" alt=""> **Build** | Features, fixes, tests and docs | **Chrome & Tonic**, the bar inside | Your own OpenCode rules |
-| <img src="web/review.svg" width="24" height="24" alt=""> **Review** | Looking over code and changes | **Neon & Nori**, the ramen and sushi place in the alley | Can't edit files, and asks before every command |
+| <img src="web/review.svg" width="24" height="24" alt=""> **Review** | Looking over code and changes | **Neon & Nori**, the ramen and sushi place in the alley | Can't edit files, and asks before a command that does more than read |
 
 <table>
   <tr>
