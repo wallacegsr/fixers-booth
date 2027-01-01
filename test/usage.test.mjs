@@ -329,13 +329,26 @@ test('says the day and time a limit resets, on your own clock', () => {
   try {
     process.env.TZ = 'America/Los_Angeles';
     const now = Date.parse('2026-12-29T17:30:00Z'); // Tuesday 9:30 there
-    assert.equal(resets(Date.parse('2026-12-29T21:20:00Z'), now), `Tue ${clock(13, 20)}`, '5 hours');
+    assert.equal(resets(Date.parse('2026-12-29T21:20:00Z'), now), `Today ${clock(13, 20)}`, '5 hours');
+    assert.equal(
+      resets(Date.parse('2026-12-30T07:59:00Z'), now),
+      `Today ${clock(23, 59)}`,
+      'the last minute of the day',
+    );
+    assert.equal(resets(Date.parse('2026-12-30T07:59:59.6Z'), now), `Wed ${clock(0, 0)}`, 'midnight is the next day');
     assert.equal(resets(Date.parse('2026-12-30T18:00:00Z'), now), `Wed ${clock(10, 0)}`, 'week');
     assert.equal(resets(Date.parse('2026-12-30T17:59:59.6Z'), now), `Wed ${clock(10, 0)}`, 'a moment too early');
     assert.equal(resets(Date.parse('2027-01-05T17:00:00Z'), now), `Jan 5, ${clock(9, 0)}`, 'the same day next week');
     assert.equal(resets(Date.parse('2027-02-01'), now), `Jan 31, ${clock(16, 0)}`, 'month');
     process.env.TZ = 'Europe/Amsterdam';
+    assert.equal(resets(Date.parse('2026-12-29T22:30:00Z'), now), `Today ${clock(23, 30)}`, 'still the same day there');
     assert.equal(resets(Date.parse('2026-12-29T23:30:00Z'), now), `Wed ${clock(0, 30)}`, 'already the next day there');
+    process.env.TZ = 'Asia/Tokyo';
+    assert.equal(
+      resets(Date.parse('2026-12-29T21:20:00Z'), now),
+      `Today ${clock(6, 20)}`,
+      'where it is Wednesday already',
+    );
   } finally {
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;

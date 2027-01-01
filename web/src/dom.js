@@ -54,13 +54,15 @@ export function soon(t) {
   return `${day} ${time}`;
 }
 /**
- * When a limit resets, on the clock where you are: "Wed 10:00 AM", or with a date when that is a week or more away. Providers
- * can be a fraction of a second off, which would make 10:00 read as 9:59, so it is rounded to the minute.
+ * When a limit resets, on the clock where you are: "Today 8:50 PM", "Wed 10:00 AM", or with a date when that is a week or more
+ * away. Providers can be a fraction of a second off, which would make 10:00 read as 9:59, so it is rounded to the minute.
  */
 export function resets(at, now = Date.now()) {
   const t = Math.round(at / 60_000) * 60_000;
   const time = new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const near = Math.round((midnight(t) - midnight(now)) / 86_400_000) < 7;
+  const days = Math.round((midnight(t) - midnight(now)) / 86_400_000);
+  if (!days) return `Today ${time}`;
+  const near = days < 7;
   const day = new Date(t).toLocaleDateString('en', near ? { weekday: 'short' } : { month: 'short', day: 'numeric' });
   return near ? `${day} ${time}` : `${day}, ${time}`;
 }
