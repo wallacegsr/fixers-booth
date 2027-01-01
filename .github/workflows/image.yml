@@ -23,6 +23,8 @@ jobs:
       - run: npm run format:check
       - run: npm run build
       - run: npm test
+      - name: Test previews in a container like the one OpenCode runs in
+        run: docker run --rm -v "$PWD:/app:ro" -w /app "$(sed -n 's/^FROM \(node:[^ ]*\)$/\1/p' Dockerfile)" node --test test/preview.test.mjs
       - name: Build the image and open the demo in it
         run: |
           docker build -t booth .

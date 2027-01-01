@@ -138,18 +138,21 @@ export function found(out: string): Apps & { here: string } {
 /**
  * Most dev servers only listen inside their own container. This one passes on what comes in to a port there, and only for whoever
  * has the key: a line with the key and the port goes first, and "ok" comes back. It ends by itself after ten minutes without a visitor.
+ * It tries each address of the container. The name "localhost" is not enough: Vite then listens on ::1, while Node, when it connects, only
+ * asks for 127.0.0.1 if the container has no IPv6 to the outside.
  */
 export const RELAY = `const n=require("net"),c=require("crypto"),[,key,bind]=process.argv;process.title="booth-relay";
 const h=x=>c.createHash("sha256").update(x).digest();let open=0,t;
+const where=()=>["127.0.0.1","::1",...Object.values(require("os").networkInterfaces()).flat().filter(x=>!x.internal&&!x.scopeid).map(x=>x.address)];
 const rest=()=>{clearTimeout(t);if(!open)t=setTimeout(()=>process.exit(),6e5)};
 const v=n.createServer(s=>{open++;clearTimeout(t);let b=Buffer.alloc(0),o;
 s.on("error",()=>s.destroy());s.on("close",()=>{open--;rest();o&&o.destroy()});s.setTimeout(1e4,()=>s.destroy());
 s.on("data",function f(d){b=Buffer.concat([b,d]);const i=b.indexOf(10);if(i<0){if(b.length>200)s.destroy();return}
 s.off("data",f);s.pause();const m=/^(\\S+) (\\d{1,5})$/.exec(b.subarray(0,i).toString("latin1"));
 if(!m||!c.timingSafeEqual(h(m[1]),h(key)))return s.destroy();
-s.setTimeout(0);o=n.connect({port:+m[2],host:"localhost",autoSelectFamily:true},()=>{s.write("ok\\n");
-const r=b.subarray(i+1);if(r.length)o.write(r);s.pipe(o);o.pipe(s)});
-o.on("error",()=>s.destroy());o.on("close",()=>s.end())})});
+s.setTimeout(0);const r=b.subarray(i+1),at=where();const go=k=>{let up=0;o=n.connect({port:+m[2],host:at[k]},()=>{up=1;
+s.write("ok\\n");if(r.length)o.write(r);s.pipe(o);o.pipe(s)});
+o.on("error",()=>up&&s.destroy());o.on("close",()=>up?s.end():at[k+1]&&!s.destroyed?go(k+1):s.destroy())};go(0)})});
 v.listen(0,bind||undefined,()=>{console.log("port "+v.address().port);rest()});`;
 
 const MINUTE = 60_000;

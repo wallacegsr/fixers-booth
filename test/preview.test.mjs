@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { Pictures, picture } from '../server/pictures.ts';
@@ -476,6 +476,30 @@ describe('a running app', () => {
       () => `the lines to end (${open()} left)`,
       5000,
     );
+  });
+
+  test('reaches an app on any address of the container', async (t) => {
+    const own = Object.values(networkInterfaces())
+      .flat()
+      .find((x) => !x.internal && x.family === 'IPv4')?.address;
+    const six = networkInterfaces()[process.platform === 'linux' ? 'lo' : 'lo0']?.some((x) => x.address === '::1');
+    const code = (host) =>
+      `const s=require('http').createServer((q,r)=>r.end('here')).listen(0,'${host}',()=>console.log(s.address().address))`;
+    // "localhost" is what Vite uses. In a container without IPv6 to the outside that is ::1, which the name does not lead back to.
+    for (const host of ['localhost', '0.0.0.0', ...(six ? ['::1'] : []), ...(own ? [own] : [])]) {
+      const app = spawn('node', ['-e', code(host)], { cwd: join(root, 'other') });
+      try {
+        const where = await new Promise((r) => app.stdout.once('data', (d) => r(String(d).trim())));
+        if (host === 'localhost') t.diagnostic(`localhost is ${where} here`);
+        const [{ port }] = (await preview.look('other')).apps;
+        const link = await preview.act({ type: 'app-open', repo: 'other', port, path: '/' }, alive);
+        const cookie = (await ask(link.slice(at.length))).headers['set-cookie'][0].split(';')[0];
+        assert.equal((await ask('/', { cookie })).text, 'here', host);
+      } finally {
+        app.kill();
+        await new Promise((r) => app.once('close', r));
+      }
+    }
   });
 
   test('the way in needs its key, and is made anew when it is gone', async () => {
