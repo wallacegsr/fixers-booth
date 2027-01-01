@@ -277,10 +277,9 @@ export class HermesLink implements Backend {
       links.hermes = 'up';
       this.#say('Hermes is connected.');
       for (const id of new Set([...this.#asks.values()].map((w) => w.run))) void this.#look(id);
-      for (const [id, text] of this.#earlier) {
-        this.#earlier.delete(id);
-        void this.#pickUp(id, text);
-      }
+      const earlier = [...this.#earlier];
+      this.#earlier.clear();
+      void this.#pickUp(earlier);
     } catch (e) {
       this.#say((e as { status?: number }).status === 401 ? KEY : `Hermes is not reachable: ${(e as Error).message}`);
       links.hermes = 'down';
@@ -512,17 +511,26 @@ export class HermesLink implements Backend {
   follow(ref: string, text: string): void {
     this.#earlier.set(ref, text);
   }
-  /** A request from before a restart. What it said is already in the conversation, so only how it stands is read. */
-  async #pickUp(id: string, text: string): Promise<void> {
-    try {
-      const run = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(id)}`);
-      if (run.status === 'unknown') return await this.#release(id, run);
-      if (ENDED.has(run.status))
-        return this.#over(id, run.status === 'completed' ? 'done' : run.status === 'cancelled' ? 'stopped' : 'error');
-      this.#sync(id, run);
-      await this.#follow(id, { text, files: [], joined: false, extra: this.#extra() });
-    } catch {
-      this.#over(id, 'stopped');
+  /**
+   * Requests from before a restart, the oldest first. What they said is already in the conversation, so only how they stand
+   * is read, one after another: the first one that still runs is the one Hermes is on.
+   */
+  async #pickUp(earlier: [string, string][]): Promise<void> {
+    for (const [id, text] of earlier) {
+      const lost = (): void => this.#over(id, 'stopped');
+      try {
+        const run = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(id)}`);
+        if (run.status === 'unknown') await this.#release(id, run);
+        else if (ENDED.has(run.status))
+          this.#over(id, run.status === 'completed' ? 'done' : run.status === 'cancelled' ? 'stopped' : 'error');
+        else {
+          this.#sync(id, run);
+          this.#follow(id, { text, files: [], joined: false, extra: this.#extra() }).catch(lost);
+          this.#tell();
+        }
+      } catch {
+        lost();
+      }
     }
   }
   async halt(id: string): Promise<void> {

@@ -13,7 +13,7 @@ export async function fakeHermes(key) {
   const kept = [];
   const said = new Map(); // what was asked and answered, by conversation
   const calls = [];
-  const mood = { slow: null, broken: false, old: false, keeps: 0 };
+  const mood = { slow: null, broken: false, old: false, keeps: 0, late: '' }; // "late": how that request stands takes long to find out
   let n = 0;
   let swap;
   // Newest first, the way Hermes lists them. The one in the middle was shrunk, so it goes on under another ID.
@@ -298,6 +298,7 @@ export async function fakeHermes(key) {
     const [, id, what] = path.match(/^\/v1\/runs\/(\w+)(?:\/([\w-]+))?$/) ?? [];
     const run = runs.get(id);
     if (!run) return json(404, { error: 'not found' });
+    if (!what && mood.late === id) await new Promise((ok) => setTimeout(ok, 300));
     if (!what)
       return json(200, {
         run_id: id,

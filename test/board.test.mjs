@@ -92,13 +92,15 @@ describe('the board with Hermes', () => {
   test('the board and a request in progress survive a restart', async () => {
     await add(booth, 'kept with a key ghp_abcdefghijklmnopqrstuvwxyz0123456789');
     await add(booth, 'wait through it', 'hermes');
-    await booth.lane('wait through it', 'hermes', 'working');
+    const on = await booth.lane('wait through it', 'hermes', 'working');
     await add(booth, 'stay queued behind it', 'hermes');
     await booth.lane('stay queued behind it', 'hermes', 'queued');
     assert.ok(!JSON.stringify(booth.board).includes('ghp_abc'));
     await booth.stop();
     assert.equal(statSync(join(data, 'board.json')).mode & 0o777, 0o600);
+    hermes.mood.late = on.ref; // the other one would be heard of first
     booth = await open(env());
+    await sleep(600);
     await booth.lane('wait through it', 'hermes', 'working');
     await booth.lane('stay queued behind it', 'hermes', 'queued');
     const [next, ...more] = await until(
