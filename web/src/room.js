@@ -84,9 +84,9 @@ export const room = {
       b.box(x, 3.13, -3.2, 0.34, 0.07, 0.34, { tint: '#ffe2ae', emit: 2.2, group: G.WARM });
     }
 
-    // ---- walls: the name in neon, skyline, call sign, order board
+    // ---- walls: the name in neon, skyline, order board
     s.add(
-      -2.85,
+      -1.6,
       4.4,
       -6.39,
       6.3,
@@ -157,23 +157,7 @@ export const room = {
       },
       { ry: Math.PI / 2, group: G.SIGN, power: 2.4 },
     );
-    b.box(1.35, 4.02, -6.38, 1.5, 0.85, 0.1, { tint: '#1a1430' });
-    s.add(
-      1.35,
-      4.44,
-      -6.31,
-      1.4,
-      0.76,
-      28,
-      15,
-      (c, w, h) => {
-        c.fillStyle = YEL;
-        c.fillRect(0, 0, w, h);
-        ink.text(c, '呼出', 10, 8, 11, '#17110a', 800);
-        ink.bits(c, ICON.bang, 19, 4, 1, '#17110a');
-      },
-      { group: G.ALERT, power: 1.9 },
-    );
+    // Idea: a small sign in G.ALERT somewhere in here, lit when someone needs you, like the one in street.js. The big 呼出 by the name went in 0.29.2.
 
     // ---- ways out: through a curtain to the café, and under the shutter to the alley
     const turned = { ry: Math.PI / 2 };
