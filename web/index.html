@@ -70,7 +70,7 @@
         <fieldset class="seg" aria-label="What kind of work is it?"><label><input type="radio" name="place" value="street"><span><img src="plan.svg" alt="" width="20" height="20">Plan</span></label><label><input type="radio" name="place" value="room" checked><span><img src="build.svg" alt="" width="20" height="20">Build</span></label><label><input type="radio" name="place" value="alley"><span><img src="review.svg" alt="" width="20" height="20">Review</span></label></fieldset>
         <p class="hint"><span id="where-hint"></span> <button type="button" id="where-models">Change model</button></p>
       </div>
-      <div class="set" id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>
+      <div class="set" id="repo-row"><label for="repo">Project</label><select id="repo"></select><p class="hint warn" id="repo-hint" role="status"></p></div>
       <div class="set" id="time-row" hidden><label for="every">When</label>
         <div class="row"><select id="every"><option value="">Once</option><option value="day">Every day</option><option value="weekday">Every weekday</option><option value="week">Every week</option></select><input type="datetime-local" id="at" aria-label="Date and time"></div>
       </div>
@@ -85,6 +85,7 @@
       <div id="ask" hidden></div>
       <div id="acts" class="row"></div>
       <div id="facts"></div>
+      <div id="swap" hidden></div>
       <div id="logbar"><div id="tabs" role="group" aria-label="What to show"><button type="button" data-tab="log" aria-pressed="true">Activity</button><button type="button" data-tab="changes" aria-pressed="false" hidden>Changed files <b></b></button></div><span id="sums"></span></div>
       <div id="changes" hidden></div>
       <div id="log" role="region" aria-label="Activity" tabindex="0"></div>

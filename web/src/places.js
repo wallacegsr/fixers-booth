@@ -1,5 +1,5 @@
 // What each place is for, and the window where you pick its model.
-import { el } from './dom.js';
+import { LIVE, el } from './dom.js';
 import { createMove, createSupply } from './supply.js';
 
 export const PLACES = {
@@ -41,6 +41,10 @@ export const titleOf = (j) => {
   const word = { room: 'Build', alley: 'Review' }[j.place];
   return word ? j.title.replace(new RegExp(`^(?:${word}: +)+(?=\\S)`), '') : j.title;
 };
+/** Who is building in a project right now, other than one. Two at once can change the same files. */
+export const building = (jobs, repo, but) =>
+  jobs.filter((j) => repo && j.repo === repo && j.place === 'room' && LIVE.has(j.status) && j.id !== but);
+export const alsoThere = (them) => `${them.map((j) => j.code).join(', ')} ${them.length > 1 ? 'are' : 'is'} building`;
 export const modelName = (c) =>
   c ? c.name + (c.variant ? ` (${c.variant})` : '') : 'the model OpenCode usually takes';
 /**
@@ -105,6 +109,150 @@ const same = (m, c) => m.provider === c.provider && m.id === c.id;
 const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
 
 const effortName = (v) => (v === 'none' ? 'No thinking' : `${v[0].toUpperCase()}${v.slice(1)} effort`);
+
+/** A list of models by who makes them, and one of how hard the picked one can think. "first" is what stands for no pick. */
+function pickers({ id, what, models, now, gone, first, off, choose }) {
+  const m = now && models.find((x) => same(x, now));
+  const variants = m?.variants ?? [];
+  const option = (x) => el('option', { value: String(models.indexOf(x)), selected: x === m }, x.name);
+  return [
+    el(
+      'select',
+      {
+        id: `model-${id}`,
+        disabled: off,
+        'aria-label': `Model for ${what}`,
+        onchange: (e) => {
+          const x = models[e.target.value];
+          choose(x ? { provider: x.provider, id: x.id, variant: '' } : null);
+        },
+      },
+      first && el('option', { value: '', selected: !now }, first),
+      now && !m && el('option', { value: 'gone', selected: true, disabled: true }, gone),
+      [...new Set(models.map((x) => x.maker))].map((k) =>
+        el('optgroup', { label: k }, models.filter((x) => x.maker === k).map(option)),
+      ),
+    ),
+    variants.length > 0 &&
+      el(
+        'select',
+        {
+          id: `effort-${id}`,
+          disabled: off,
+          'aria-label': `Effort for ${what}`,
+          onchange: (e) => choose({ provider: now.provider, id: now.id, variant: e.target.value }),
+        },
+        el('option', { value: '', selected: !now.variant }, 'Usual effort'),
+        variants.map((v) => el('option', { value: v, selected: v === now.variant }, effortName(v))),
+      ),
+  ];
+}
+const priceOf = (m) => `${money(m.price[0])} in and ${money(m.price[1])} out per million tokens`;
+
+/** Gives a job that is already there another model. "run" sends it and says whether that went well. */
+export function createSwap(root, { load, run, onClose }) {
+  let job = null;
+  let models = null;
+  let pick = null;
+  let trouble = '';
+  let shown = '';
+  function draw() {
+    const was = job.uses;
+    const live = LIVE.has(job.status);
+    const key = JSON.stringify([job.id, was, live, pick, !!models, trouble]);
+    if (key === shown) return;
+    shown = key;
+    const m = pick && models?.find((x) => same(x, pick));
+    const other = !!m && !(was && same(m, was));
+    const focus = root.contains(document.activeElement) && document.activeElement.id;
+    const act = (id, text, kind, onclick, off) =>
+      el('button', { type: 'button', id, class: 'act ' + kind, disabled: off, onclick }, text);
+    root.replaceChildren(
+      el(
+        'div',
+        { class: 'row lists' },
+        pickers({
+          id: 'job',
+          what: 'this job',
+          models: models ?? [],
+          now: pick,
+          gone: job.model,
+          first: !was && 'Pick a model',
+          off: !models,
+          choose(x) {
+            pick = x;
+            draw();
+          },
+        }),
+      ),
+      el(
+        'p',
+        { class: 'hint' + (trouble ? ' warn' : '') },
+        trouble ||
+          (!models
+            ? 'Reading the models…'
+            : [
+                `Counts from ${live ? 'its next step' : 'your next request'} on.`,
+                other &&
+                  `The new model first reads the whole conversation at full price${was?.provider === m.provider ? '' : `, and ${m.maker} gets all of it`}.`,
+                other && m.price && `It costs ${priceOf(m)}.`,
+              ]
+                .filter(Boolean)
+                .join(' ')),
+      ),
+      el(
+        'div',
+        { class: 'row' },
+        act(
+          'swap-do',
+          'Change model',
+          'main',
+          async () => {
+            if (await run({ type: 'model', id: job.id, model: pick })) close();
+          },
+          !m || !(other || pick.variant !== was.variant),
+        ),
+        act('swap-no', 'Cancel', '', () => close()),
+      ),
+    );
+    if (focus) (root.querySelector(`#${focus}:enabled`) ?? root.querySelector('select')).focus();
+  }
+  function shut() {
+    job = null;
+    shown = '';
+    root.hidden = true;
+    root.replaceChildren();
+  }
+  const close = () => {
+    shut();
+    onClose();
+  };
+  return {
+    for: () => job?.id,
+    close: () => job && close(),
+    async open(a) {
+      job = a;
+      pick = a.uses;
+      models = null;
+      trouble = '';
+      root.hidden = false;
+      draw();
+      root.querySelector('#swap-no').focus();
+      const got = await load().catch((e) => ({ models: [], trouble: e.message }));
+      if (job?.id !== a.id) return;
+      models = got.models;
+      if (!models.length) trouble = got.trouble || 'OpenCode has no models yet.'; // or it is only about Hermes
+      draw();
+      if (document.activeElement?.id === 'swap-no') root.querySelector('select').focus();
+    },
+    update(a) {
+      if (!job) return;
+      if (a.id !== job.id) return shut();
+      job = a;
+      draw();
+    },
+  };
+}
 
 /** Picks the model for Hermes and for each place. "box" is a part of the settings. */
 export function createModels(box, { load, set, offers }) {
@@ -191,47 +339,7 @@ export function createModels(box, { load, set, offers }) {
           const has = id === 'hermes' ? got?.hermes : got?.models.length ? got : null;
           const models = has?.models ?? [];
           const m = now && models.find((x) => same(x, now));
-          const makers = [...new Set(models.map((x) => x.maker))];
           const usual = has?.usual[id];
-          const variants = m?.variants ?? [];
-          const option = (x) => el('option', { value: String(models.indexOf(x)), selected: x === m }, x.name);
-          const model = el(
-            'select',
-            {
-              id: `model-${id}`,
-              disabled: !has,
-              'aria-label': `Model for ${p.what}`,
-              onchange: (e) => {
-                const x = models[e.target.value];
-                void choose(id, x ? { provider: x.provider, id: x.id, variant: '' } : null);
-              },
-            },
-            el(
-              'option',
-              { value: '', selected: !now },
-              usual ? `Usual: ${usual}` : `${id === 'hermes' ? 'Hermes' : 'OpenCode'}'s usual model`,
-            ),
-            now &&
-              !m &&
-              el(
-                'option',
-                { value: 'gone', selected: true, disabled: true },
-                has ? `${now.name} (not there any more)` : now.name,
-              ),
-            makers.map((k) => el('optgroup', { label: k }, models.filter((x) => x.maker === k).map(option))),
-          );
-          const effort =
-            variants.length > 0 &&
-            el(
-              'select',
-              {
-                id: `effort-${id}`,
-                'aria-label': `Effort for ${p.what}`,
-                onchange: (e) => void choose(id, { provider: now.provider, id: now.id, variant: e.target.value }),
-              },
-              el('option', { value: '', selected: !now.variant }, 'Usual effort'),
-              variants.map((v) => el('option', { value: v, selected: v === now.variant }, effortName(v))),
-            );
           return el(
             'div',
             { 'data-id': id },
@@ -239,9 +347,21 @@ export function createModels(box, { load, set, offers }) {
             el(
               'div',
               {},
-              el('div', { class: 'row' }, model, effort),
-              m?.price &&
-                el('p', { class: 'hint' }, `${money(m.price[0])} in and ${money(m.price[1])} out per million tokens`),
+              el(
+                'div',
+                { class: 'row lists' },
+                pickers({
+                  id,
+                  what: p.what,
+                  models,
+                  now,
+                  gone: has ? `${now?.name} (not there any more)` : now?.name,
+                  first: usual ? `Usual: ${usual}` : `${id === 'hermes' ? 'Hermes' : 'OpenCode'}'s usual model`,
+                  off: !has,
+                  choose: (x) => void choose(id, x),
+                }),
+              ),
+              m?.price && el('p', { class: 'hint' }, priceOf(m)),
               id === 'hermes' &&
                 both &&
                 el('p', { class: 'hint' }, 'The jobs that Hermes proposes for OpenCode get the models below.'),

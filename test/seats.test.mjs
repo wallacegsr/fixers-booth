@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { alsoThere, building } from '../web/src/places.js';
 import { moveIn, seating } from '../web/src/seats.js';
 
 const job = (id, status, place = 'room', n = 0) => ({ id, status, place, started: n, updated: n });
@@ -67,4 +68,21 @@ test('with all jobs everywhere, any window will do, and going back sorts them ag
   assert.deepEqual(moveIn(panes, jobs, false), { room: 0, street: 0, alley: 10 });
   assert.equal(lit(panes, 'room') + lit(panes, 'street'), '');
   assert.equal(panes.filter((w) => w.job).length, 4);
+});
+test('tells who is building in the same project, and nobody else', () => {
+  const at = (id, status, place, repo) => ({ ...job(id, status, place), repo, code: id.toUpperCase() });
+  const jobs = [
+    at('kite', 'needs', 'room', 'shop'),
+    at('moth', 'paused', 'room', 'shop'),
+    at('halo', 'working', 'street', 'shop'),
+    at('lynx', 'working', 'alley', 'shop'),
+    at('nova', 'done', 'room', 'shop'),
+    at('ember', 'working', 'room', 'api'),
+    at('raven', 'working', 'room', ''),
+  ];
+  assert.equal(ids(building(jobs, 'shop')), 'kite moth');
+  assert.equal(ids(building(jobs, 'shop', 'kite')), 'moth');
+  assert.equal(ids(building(jobs, '')), '');
+  assert.equal(alsoThere(building(jobs, 'shop')), 'KITE, MOTH are building');
+  assert.equal(alsoThere(building(jobs, 'api')), 'EMBER is building');
 });

@@ -3,7 +3,7 @@ import { createFiles } from './attach.js';
 import { createChanges, named } from './changes.js';
 import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, put, sendOnEnter, readable, soon } from './dom.js';
 import { LONG, createLog, join } from './log.js';
-import { PLACES, kindOf, modelName, titleOf } from './places.js';
+import { PLACES, alsoThere, building, createSwap, kindOf, modelName, titleOf } from './places.js';
 import { createOffer } from './proposals.js';
 import { createReview, message } from './review.js';
 import { ORDER } from './seats.js';
@@ -69,6 +69,7 @@ export function createPanel(
     onPick,
     changes: listOf,
     patch,
+    models,
   },
 ) {
   let state = null;
@@ -178,6 +179,14 @@ export function createPanel(
     changes.open(name === 'changes');
   }
   for (const b of tabs) b.addEventListener('click', () => show(b.dataset.tab));
+  const swap = createSwap($('swap'), {
+    load: models,
+    run: (a) => run(a),
+    onClose() {
+      render();
+      $('more')?.focus({ preventScroll: true });
+    },
+  });
   const changes = createChanges($('changes'), {
     tab(of) {
       tabs[1].hidden = !of;
@@ -712,6 +721,7 @@ export function createPanel(
         page,
         up,
         state.preview,
+        swap.for() === a.id,
         more && [a.tokens, a.cached, a.helpers, Math.floor((Date.now() - a.started) / 60_000)],
       ],
       () => {
@@ -761,6 +771,24 @@ export function createPanel(
                     PLACES[a.place].name,
                   ),
                 ],
+                a.uses && [
+                  'Model',
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      disabled: !up,
+                      'aria-expanded': String(swap.for() === a.id),
+                      title: 'Goes on with another model, or with another effort',
+                      onclick: () => {
+                        if (swap.for() === a.id) return swap.close();
+                        void swap.open(a);
+                        return render();
+                      },
+                    },
+                    'Change model',
+                  ),
+                ],
                 a.started && live && ['Running for', span(Date.now() - a.started)],
                 ['Tokens', `${count(a.tokens)}${a.cached ? ` + ${count(a.cached)} reused` : ''} tokens`],
                 a.helpers && ['Helpers', `${a.helpers} helper${a.helpers > 1 ? 's' : ''}`],
@@ -784,6 +812,7 @@ export function createPanel(
         ];
       },
     );
+    swap.update(a);
     section('ask', [a.id, a.ask], () => askBox(a));
     $('ask').hidden = !a.ask;
     changes.show(a.id === 'hermes' ? '' : a.id, `${a.edited}/${live}`);
@@ -955,6 +984,12 @@ export function createPanel(
       ];
     });
     const wait = later();
+    const others =
+      to === 'opencode' && !wait && !same && where() === 'room' ? building(state.jobs, $('repo').value) : [];
+    put(
+      $('repo-hint'),
+      others.length ? `${alsoThere(others)} here too. Two builds at once can change the same files.` : '',
+    );
     $('time-row').hidden = !wait;
     $('later').hidden = to === 'todo' || !!live;
     $('later').setAttribute('aria-pressed', String(wait));

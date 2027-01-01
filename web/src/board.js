@@ -1,6 +1,6 @@
 // The board: prompts as cards in four lists. Drag one to an agent to give it that prompt.
 import { EVERY, LIVE, STATUS, ago, el, sendOnEnter, soon } from './dom.js';
-import { PLACES } from './places.js';
+import { PLACES, alsoThere, building } from './places.js';
 
 const LANES = [
   ['todo', 'To do', '待機', 'Prompts you put here wait until you give them to someone.'],
@@ -200,6 +200,14 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
       !(await sure('End this schedule?', 'The card moves to Done and no longer starts by itself.', 'End it'))
     )
       return undefined;
+    // The card's own page says this already.
+    const others =
+      to === 'opencode' && !('place' in more) && (c.place || 'room') === 'room'
+        ? building(state.jobs, c.repo, c.ref)
+        : [];
+    const twice = others.length
+      ? ` ${alsoThere(others)} in this project, and two builds can change the same files.`
+      : '';
     if (LIVE.has(c.status)) {
       const kept =
         c.by === 'hermes'
@@ -210,13 +218,15 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
           `Stop ${nameOf(c)} first?`,
           (agent
             ? `${to === 'hermes' ? 'Hermes' : 'OpenCode'} gets the same prompt and starts from the beginning. `
-            : '') + kept,
+            : '') +
+            kept +
+            twice,
           agent ? 'Stop and hand over' : 'Stop and move',
         ))
       )
         return undefined;
       more.stop = true;
-    }
+    } else if (twice && !(await sure('Start a second build here?', twice.trim(), 'Start anyway'))) return undefined;
     return send({ type: 'card-move', card: c.id, to, before, ...more });
   }
 

@@ -77,6 +77,11 @@ const word = (v: unknown, max: number): string => {
     throw new Bad(400, 'Not understood.');
   return v;
 };
+const model = (v: any): { provider: string; id: string; variant: string } => ({
+  provider: word(v?.provider, 200),
+  id: word(v?.id, 300),
+  variant: v.variant ? word(v.variant, 100) : '',
+});
 const askID = (v: unknown): string => {
   if (typeof v !== 'string' || !/^[\w:.-]{1,120}$/.test(v)) throw new Bad(400, 'Unknown question.');
   return v;
@@ -190,6 +195,9 @@ function parseAction(b: any): Asked {
     case 'unarchive':
       if (b.id === 'hermes') throw new Bad(400, 'Hermes cannot be archived.');
       return { type: b.type, id: target(b.id) };
+    case 'model':
+      if (b.id === 'hermes') throw new Bad(400, 'The model of Hermes is under Settings.');
+      return { type: 'model', id: target(b.id), model: model(b.model) };
     case 'stop-command':
       return { type: 'stop-command', id: target(b.id), command: askID(b.command) };
     case 'new':
@@ -312,13 +320,7 @@ function parseAction(b: any): Asked {
       return {
         type: 'place',
         place: b.place === 'hermes' ? b.place : place(b.place),
-        model: b.model
-          ? {
-              provider: word(b.model.provider, 200),
-              id: word(b.model.id, 300),
-              variant: b.model.variant ? word(b.model.variant, 100) : '',
-            }
-          : null,
+        model: b.model ? model(b.model) : null,
       };
     case 'move':
       return {

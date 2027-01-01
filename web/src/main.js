@@ -229,6 +229,7 @@ function open(me) {
     save,
     last: (what) => load(what) ?? '',
     onPick: keep,
+    models: () => call('/api/models'),
     changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)),
     patch: (id, file) =>
       call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch),

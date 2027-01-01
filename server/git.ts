@@ -95,7 +95,7 @@ const NEXT = '\0\0\u001e\0';
 const MARK = "printf '\\0\\0\\036\\0'";
 const STATUS = `${SETUP}${OFF}${CALM}plain() { tr -d '\\036\\037'; }
 for d do printf '\\036%s' "$d"; [ -e "$d/.git" ] || continue; printf '\\037'; (cd -- "$d" || exit; calm
-git status --porcelain=v2 --branch --ignore-submodules=dirty 2>&1 | plain; printf '\\037'; git log -1 --no-show-signature --format='%ct %s' 2>/dev/null | plain; printf '\\037'; git remote get-url origin 2>/dev/null | plain; printf '\\037'; git remote get-url --push --all origin 2>/dev/null | plain); done; true`;
+git status --porcelain=v2 --branch --ignore-submodules=dirty 2>&1 | plain; printf '\\037'; git log -1 --no-show-signature --format='%ct %s' 2>/dev/null | plain; printf '\\037'; git remote get-url origin 2>/dev/null | plain; printf '\\037'; git remote get-url --push --all origin 2>/dev/null | plain; printf '\\037'; m=refs/remotes/origin/HEAD; git symbolic-ref -q "$m" | plain; git rev-list --count --max-count=1 "$m..HEAD" 2>/dev/null); done; true`;
 const LOOK = `${IN}${CALM}calm\n${BASE}git diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=dirty --numstat -z "$base" -- || exit 1
 ${MARK}; git diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=dirty --name-status -z "$base" --; ${MARK}; git ls-files --others --exclude-standard -z; ${MARK}
 git for-each-ref --sort=-committerdate --count=300 --format='%(refname)' refs/heads refs/remotes`;
@@ -252,6 +252,12 @@ const place = (url: string): string =>
       .replace(/\.git\/?$/, ''),
     200,
   );
+/** Where GitHub starts a pull request for a branch. It is the address GitHub itself answers a push with. */
+const pull = (to: string, branch: string): string => {
+  const [, repo] =
+    to.match(/^(?:(?:https?|ssh):\/\/)?(?:[^/@\s]+@)?github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i) ?? [];
+  return repo ? `https://github.com/${repo}/pull/new/${branch.split('/').map(encodeURIComponent).join('/')}` : '';
+};
 /** Exactly where a push goes: the addresses, the branch and the commit. */
 interface Goal {
   aim: string;
@@ -264,7 +270,7 @@ export function readStatus(out: string, goals = new Map<string, Goal>()): Projec
     .split('\u001e')
     .slice(1)
     .map((block) => {
-      const [name = '', status, last = '', remote = '', push = ''] = block.split('\u001f');
+      const [name = '', status, last = '', remote = '', push = '', main = ''] = block.split('\u001f');
       const goal: Goal = { aim: '', to: push.trimEnd(), branch: '', commit: '' };
       goals.set(name, goal);
       const p: Project = {
@@ -275,6 +281,7 @@ export function readStatus(out: string, goals = new Map<string, Goal>()): Projec
         aim: '',
         to: push.trim().split('\n').map(place).join(' and '),
         upstream: false,
+        pull: '',
         ahead: 0,
         behind: 0,
         changed: 0,
@@ -284,19 +291,29 @@ export function readStatus(out: string, goals = new Map<string, Goal>()): Projec
       };
       if (status === undefined) return p;
       if (/^fatal: /m.test(status)) p.trouble = hint(status) || clean(status, 300);
+      let follows = '';
+      let there = false; // or the branch was deleted on the server
       for (const l of status.split('\n')) {
         const [, key, value = ''] = l.match(/^# branch\.(\w+) (.*)$/) ?? [];
         if (key === 'oid') goal.commit = value;
         else if (key === 'head') {
           goal.branch = value;
           p.branch = clean(value === '(detached)' ? 'no branch' : value, 200);
-        } else if (key === 'upstream') p.upstream = true;
-        else if (key === 'ab') {
+        } else if (key === 'upstream') {
+          p.upstream = true;
+          follows = value;
+        } else if (key === 'ab') {
           const [, a, b] = value.match(/^\+(\d+) -(\d+)$/) ?? [];
+          there = follows === `origin/${goal.branch}`;
           p.ahead = Number(a ?? 0);
           p.behind = Number(b ?? 0);
         } else if (/^[12u?] /.test(l)) p.changed++;
       }
+      // Only when all of the branch is there under its own name, and it has something that the main one doesn't. A project that was
+      // not cloned may not know which one that is.
+      const [first = '', own = ''] = main.trim().split('\n');
+      const usual = first ? `refs/remotes/origin/${goal.branch}` === first : /^(?:main|master)$/.test(goal.branch);
+      if (there && !p.ahead && !usual && own !== '0') p.pull = pull(goal.to, goal.branch);
       const [, at, text = ''] = last.match(/^(\d+) (.*)/) ?? [];
       p.at = Number(at ?? 0) * 1000;
       p.last = clean(text, 200);

@@ -40,7 +40,8 @@ complete prompt. Nothing has started yet.
 2. **Put them on the board**, one by one or all at once. They wait under To do, the first
    one on top. One that is there already isn't added twice.
 3. **Drag one to OpenCode** to start it. A plan starts as a plan, a build as a build. Run one
-   build at a time in a project, because two would change the same files.
+   build at a time in a project, because two can change the same files. If one is at work
+   there already, you hear that first.
 4. **Carry on with the buttons**: [**Build this**, **Review this** and **Back to
    Build**](places.md#from-a-plan-to-a-build-to-a-review).
 5. **Commit** under [Projects](projects.md) when you are happy with it.
@@ -82,6 +83,8 @@ for "jobs for OpenCode, as job blocks".
 - **See what it left running.** An agent can leave a command running in the background, such
   as a server. It's shown below the name of the job, also when the job is finished.
   **Stop it** ends only that command. Stopping or archiving the job ends all of them.
+- **Change its model**, under **More**, for example when a limit is reached. See
+  [what that costs](places.md#another-model-for-a-job-that-is-already-there).
 - **Press Agents** at the top of the panel to fold the list away, which leaves more room for
   the activity. What matters most stays next to it, such as **1 needs you**, and a click on
   that takes you there. Agents that are finished or idle share one line in the list. Press
@@ -199,6 +202,8 @@ and alerts are the same.
   one is still running, or waits for you, that time is skipped and the card says so.
 - Dragging a card that repeats to an agent starts it once more and leaves the schedule as it
   is. To end the schedule, pick **Nobody yet**, move the card to Done or delete it.
+- It also starts when another build is at work in the same project by then, because nobody may
+  be there to ask.
 - Fixer's Booth has to be running at that time, and so does the agent. If one of them is
   away, the card starts when both are back, up to an hour late. After that it is skipped:
   the card says why, and [your phone](#alerts) gets an alert if you set that up.

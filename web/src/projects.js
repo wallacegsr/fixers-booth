@@ -361,6 +361,7 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
       p.remote,
       p.to,
       p.upstream,
+      p.pull,
       p.ahead,
       p.behind,
       p.branch,
@@ -387,6 +388,19 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
         ...(net && p.last && (p.ahead || !p.upstream)
           ? [button(p.upstream ? `Push ${many(p.ahead, 'commit')}` : 'Push this branch', 'main', () => push(r.p))]
           : []),
+        p.pull
+          ? el(
+              'a',
+              {
+                class: 'act',
+                href: p.pull,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                title: `On GitHub, for the branch ${p.branch}`,
+              },
+              'Open a pull request',
+            )
+          : '',
       );
     }
     if (p.git && !p.trouble) r.changes.show(p.name, `${tick}/${p.changed}/${p.branch}/${p.at}`);

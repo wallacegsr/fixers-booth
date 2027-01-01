@@ -180,6 +180,7 @@ const PROJECT: Project = {
   aim: '',
   to: '',
   upstream: true,
+  pull: '',
   ahead: 0,
   behind: 0,
   changed: 0,
@@ -187,6 +188,8 @@ const PROJECT: Project = {
   at: 0,
   trouble: '',
 };
+const pull = (name: string, branch: string): string =>
+  branch === 'main' ? '' : `https://github.com/example/${name}/pull/new/${branch}`;
 /** Jobs that Hermes proposes, in the form that places.ts asks for. */
 const JOBS = `The shop needs the API first, so start with the plan. The page at the till can wait until that is built.
 
@@ -357,6 +360,7 @@ export class Demo implements Backend {
       name,
       branch,
       remote: `github.com/example/${name}`,
+      pull: ahead ? '' : pull(name, branch),
       ahead,
       behind,
       changed,
@@ -585,9 +589,10 @@ export class Demo implements Backend {
             last: old.last || 'First version',
             at: Date.now(),
           });
-        else if (a.type === 'git-push') Object.assign(old, { ahead: 0, upstream: true });
+        else if (a.type === 'git-push')
+          Object.assign(old, { ahead: 0, upstream: true, pull: pull(old.name, old.branch) });
         else if (a.type === 'git-pull') old.behind = 0;
-        else if (a.type === 'git-switch') old.branch = a.branch;
+        else if (a.type === 'git-switch') Object.assign(old, { branch: a.branch, pull: '' });
         this.#store.changed();
       }, 1500);
     },
@@ -617,6 +622,7 @@ export class Demo implements Backend {
       from: '',
       ended: 0,
       model: m ? m.id + (m.variant && ` (${m.variant})`) : 'gpt-6.1-sol',
+      uses: m ?? { provider: 'openai', id: 'gpt-6.1-sol', variant: '' },
     };
   }
   #step(j: Job, n: number): string {
@@ -757,6 +763,11 @@ export class Demo implements Backend {
     } else if (a.type === 'archive') {
       s.jobs = s.jobs.filter((x) => x !== j);
       this.#archive.push({ ...j, left: [], updated: Date.now() });
+    } else if (a.type === 'model') {
+      const name = MODELS.find((m) => m.provider === a.model.provider && m.id === a.model.id)?.name ?? a.model.id;
+      const effort = a.model.variant && ` (${a.model.variant})`;
+      Object.assign(j, { uses: a.model, model: a.model.id + effort });
+      this.#store.line(j.id, 'note', `You changed the model to ${name}${effort}`);
     } else if (a.type === 'stop-command') {
       this.#store.line(j.id, 'note', `Stopped by you: ${j.left.find((l) => l.id === a.command)?.text}`);
       j.left = j.left.filter((l) => l.id !== a.command);

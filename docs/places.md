@@ -98,7 +98,8 @@ OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.
 **Settings**, below the picture, has the model and effort for Hermes and for each place. A
 review by another model than the one that built it is more likely to see what that one
 missed. Until you pick one, Hermes and OpenCode use their usual model. A change is for what
-you start or ask from then on.
+you start or ask from then on. A job that is already there can
+[get another one](#another-model-for-a-job-that-is-already-there) too.
 
 ![Settings, with a model for Hermes and for each place](images/settings.jpg)
 
@@ -114,6 +115,20 @@ you start or ask from then on.
   you tell Hermes to start itself, it's told which models you picked. That is a request, not
   a rule: a small model may forget it. The details of each job show the model it really
   uses.
+
+### Another model for a job that is already there
+
+Open the job, press **More** and then **Change model**. That helps when your subscription has
+reached its limit halfway, when a job turns out harder than you thought, or when a cheaper
+model can finish it. Only this job changes, and it remembers all it did so far.
+
+- A working job uses the new model from its next step on, and you don't have to stop it. One
+  that has ended uses it for your next request, such as "Go on".
+- The new model first reads the whole conversation at full price, because what the old one had
+  read before is no use to it. With a long job, that can cost more than it saves.
+- If another company makes the new model, that company gets the whole conversation, with the
+  code the agent has read.
+- Helpers that are already at work keep the model they have.
 
 ## Adding models to OpenCode
 

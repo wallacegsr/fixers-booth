@@ -512,6 +512,55 @@ test('a push only goes to the branch you were shown', async () => {
   );
   rmSync(dir, { recursive: true });
 });
+test('offers a pull request for a branch that is on GitHub, and only then', async () => {
+  const dir = join(work, 'Asks');
+  const served = join(root, 'served/shop.git'); // by its folder, because the server is in this process and would wait for itself
+  const seen = async () => {
+    await desk.refresh();
+    return project('Asks').pull;
+  };
+  await go({ type: 'git-clone', url: `${url}/shop.git`, repo: 'Asks' });
+  const there = (address) => git(dir, 'config', 'remote.origin.pushurl', address);
+  const push = (...what) => {
+    git(dir, 'push', '-q', served, ...what);
+    git(dir, 'fetch', '-q', '--prune', served, '+refs/heads/*:refs/remotes/origin/*');
+  };
+  there('git@github.com:me/shop.git');
+  assert.equal(await seen(), '', 'the main branch');
+  git(dir, 'switch', '-q', '-c', 'asks/a#1');
+  push('asks/a#1');
+  assert.equal(await seen(), '', 'it follows nothing yet');
+  git(dir, 'branch', '-q', '-u', 'origin/asks/a#1');
+  assert.equal(await seen(), '', 'it has nothing that the main one does not have');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'Mine');
+  assert.equal(await seen(), '', 'not pushed yet');
+  push('asks/a#1');
+  const link = 'https://github.com/me/shop/pull/new/asks/a%231';
+  assert.equal(await seen(), link);
+  for (const [address, pull] of [
+    ['https://github.com/me/shop', link],
+    ['ssh://git@github.com/me/shop.git', link],
+    ['https://token@github.com/me/shop.git', link],
+    ['https://gitlab.com/me/shop.git', ''],
+    ['https://github.com.example.com/me/shop.git', ''],
+    ['https://example.com/github.com/me/shop.git', ''],
+    ['https://github.com/me/shop/../../x', ''],
+  ]) {
+    there(address);
+    assert.equal(await seen(), pull, address);
+  }
+  there('https://github.com/me/shop');
+  git(dir, 'switch', '-q', '-c', 'copy', '--track', 'origin/asks/a#1');
+  assert.equal(await seen(), '', 'this name is not there');
+  git(dir, 'remote', 'set-head', 'origin', '--delete');
+  git(dir, 'switch', '-q', 'main');
+  assert.equal(await seen(), '', 'the main branch, when nothing says that it is');
+  git(dir, 'switch', '-q', 'asks/a#1');
+  assert.equal(await seen(), link);
+  push('--delete', 'asks/a#1');
+  assert.equal(await seen(), '', 'deleted there, usually after it was merged');
+  rmSync(dir, { recursive: true });
+});
 test('a branch named like a tag can be pushed, and one without commits says why not', async () => {
   const dir = join(work, 'Twin');
   await go({ type: 'git-clone', url: `${url}/shop.git`, repo: 'Twin' });

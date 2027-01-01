@@ -1536,6 +1536,7 @@ export class OpenCode implements Backend {
         }),
         { n: 0, c: 0 },
       );
+      const effort = s.model?.variant && s.model.variant !== 'default' ? s.model.variant : '';
       jobs.push({
         id: s.id,
         code: this.#name(s.id, used),
@@ -1558,9 +1559,8 @@ export class OpenCode implements Backend {
         place: this.#where(s),
         from: s.from,
         ended: s.idle,
-        model: s.model
-          ? clean(s.model.id + (s.model.variant && s.model.variant !== 'default' ? ` (${s.model.variant})` : ''), 120)
-          : '',
+        model: s.model ? clean(s.model.id + (effort && ` (${effort})`), 120) : '',
+        uses: s.model ? { provider: s.model.providerID, id: s.model.id, variant: effort } : null,
       });
     }
     // Who is at work or needs you goes first, and then whoever did something last.
@@ -1808,6 +1808,16 @@ export class OpenCode implements Backend {
         if (!left) throw new Refused('That is no longer running.');
         await this.#cancel(left);
         this.#store.line(s.id, 'note', `Stopped by you: ${clean(left.command ?? left.title, 300)}`);
+        break;
+      }
+      case 'model': {
+        const m = (await this.models()).models.find((x) => x.provider === a.model.provider && x.id === a.model.id);
+        if (!m) throw new Refused('OpenCode does not have that model any more. Pick another one.');
+        const variant = m.variants.includes(a.model.variant) ? a.model.variant : '';
+        const model: Ref = { providerID: m.provider, id: m.id, ...(variant ? { variant } : {}) };
+        await this.#api('POST', `${path}/model`, { model });
+        s.model = model;
+        this.#store.line(s.id, 'note', `You changed the model to ${m.name}${variant && ` (${variant})`}`);
         break;
       }
       case 'archive':

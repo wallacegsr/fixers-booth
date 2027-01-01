@@ -69,6 +69,7 @@ export interface Job {
   ended: number;
   /** The model it last used, or will use. Empty when OpenCode has not said yet. */
   model: string;
+  uses: Pick<Choice, 'provider' | 'id' | 'variant'> | null;
 }
 /** The model picked for a place, and one that can be picked. Prices are in dollars per million tokens, when known. */
 export interface Choice {
@@ -109,6 +110,8 @@ export interface Project {
   /** Where a push goes. Usually the same address, but a project can name another one. */
   to: string;
   upstream: boolean;
+  /** Where GitHub starts a pull request for this branch, once all of it was pushed there. */
+  pull: string;
   ahead: number;
   behind: number;
   changed: number;
@@ -427,6 +430,8 @@ export type Action =
   | { type: 'pause' | 'resume' | 'stop' | 'seen'; id: string }
   /** OpenCode only: stops one command that runs in the background. */
   | { type: 'stop-command'; id: string; command: string }
+  /** OpenCode only: goes on with another model. */
+  | { type: 'model'; id: string; model: Pick<Choice, 'provider' | 'id' | 'variant'> }
   /** OpenCode only: takes a job off the list, or puts it back. OpenCode keeps it in its own archive. */
   | { type: 'archive' | 'unarchive'; id: string }
   /** Hermes only: goes on in a new conversation. */
@@ -461,7 +466,7 @@ export interface Command {
 export type PlaceAction = {
   type: 'place';
   place: Slot;
-  model: { provider: string; id: string; variant: string } | null;
+  model: Pick<Choice, 'provider' | 'id' | 'variant'> | null;
 };
 
 /** Adds models to OpenCode. "reads" is how much a server lets a model read at once, in tokens. */

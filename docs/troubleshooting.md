@@ -26,6 +26,8 @@
 | A plan or a review doesn't start, because OpenCode always allows a command | That would count there too. [Copy the newer plugin](install.md#add-the-plugin-to-opencode) to OpenCode, and it no longer does |
 | A large file stops halfway | It may take up to 5 minutes. On a slow connection, send less at once or put it in the project folder |
 | "Open in too many tabs or on too many devices" | Up to 12 pages can be open at once, on all devices together. Close one |
+| A job stopped because a limit was reached | Give it [another model](places.md#another-model-for-a-job-that-is-already-there), then tell it to go on |
+| No **Open a pull request** after a push | It's there for a branch on GitHub that has commits the main one doesn't have. If GitHub deleted the branch after merging, it goes away with **Check all for updates** |
 | A review keeps asking for the same kind of command | It [does more than read](places.md#commands-that-only-read), or there is a `.env` in the folder it searches |
 | An agent says it can't see a picture or read a PDF | The model it uses can't do that. Pick another one under **Settings**, or send the PDF as a Word document or text |
 | A large file says "That did not go through" | A proxy in front of Fixer's Booth can limit how much is sent at once, such as nginx with `client_max_body_size`. Allow 15 MB |

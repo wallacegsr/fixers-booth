@@ -454,6 +454,40 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     booth = await open();
     assert.equal(await asked(mine, test), 'for the review');
   });
+  test('a job goes on with another model, and only that job', async () => {
+    const before = booth.state.places.room;
+    await start('loop 9');
+    const { id, model } = await booth.is('loop 9', 'working');
+    await booth.lines(id);
+    await until(() => booth.job('loop 9').now.includes('step 2'), 'the second step');
+    const uses = { provider: 'fake', id: 'quick', variant: 'high' };
+    await booth.act({ type: 'model', id, model: uses });
+    await until(() => booth.job('loop 9').model === 'quick (high)', 'the new model');
+    await booth.is('loop 9', 'done', 30_000);
+    const used = rig.model.calls.filter((c) => c.rest === '9' && c.tools.length);
+    assert.notEqual(used[0].model, 'quick');
+    assert.equal(used.at(-1).model, 'quick');
+    assert.equal(used.length, 10, 'nothing was asked twice');
+    assert.ok(used.at(-1).messages.some((m) => m.role === 'tool' && /step 1/.test(JSON.stringify(m))));
+    assert.deepEqual(booth.job('loop 9').uses, uses);
+    assert.ok((await booth.lines(id)).some((l) => l.text === 'You changed the model to Quick (high)'));
+    await booth.act({ type: 'say', id, text: 'say still quick', when: 'now' });
+    await until(() => call('still quick'), 'the next request');
+    assert.equal(call('still quick').model, 'quick');
+    assert.deepEqual(booth.state.places.room, before);
+    await start('say one more');
+    assert.equal((await booth.is('say one more', 'done')).model, model);
+    for (const [who, what, why] of [
+      [id, { ...uses, id: 'gone' }, /409 OpenCode does not have that model any more/],
+      [id, { provider: 'fake' }, /400/],
+      [id, null, /400/],
+      ['hermes', uses, /400 The model of Hermes is under Settings/],
+    ])
+      await assert.rejects(booth.act({ type: 'model', id: who, model: what }), why);
+    await booth.is('loop 9', 'done');
+    assert.deepEqual(booth.job('loop 9').uses, uses);
+  });
+
   test('what you always allow in OpenCode does not count for plans and reviews', async () => {
     await start('run mkdir kept-1');
     const { id } = await booth.is('run mkdir kept-1', 'done');

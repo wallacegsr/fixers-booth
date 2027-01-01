@@ -875,6 +875,7 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
   });
 
   test('what an agent left running can be seen and stopped, and does not wake it', async () => {
+    const [A, B, C, D] = [1, 2, 3, 4].map((n) => process.pid * 10 + n); // seconds, and not those of another run of these tests
     const back = (n) => `tool shell ${JSON.stringify({ command: `sleep ${n}`, background: true })}`;
     const runs = (n) => spawnSync('pgrep', ['-f', `^sleep ${n}$`]).status === 0;
     const job = (n) => booth.state.jobs.find((j) => j.title === back(n));
@@ -894,45 +895,45 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
       assert.equal(rig.model.calls.length, was, 'the model is not called again');
     };
 
-    const one = await open(3001);
+    const one = await open(A);
     const b = await startBridge(env()); // also found by one that starts later
     try {
       await b.login();
       await b.watch();
-      await until(() => b.job(back(3001))?.left.length, 'the command');
+      await until(() => b.job(back(A))?.left.length, 'the command');
     } finally {
       await b.stop();
     }
     await booth.lines(one);
-    await booth.act({ type: 'stop-command', id: one, command: job(3001).left[0].id });
-    await until(() => !job(3001).left.length && !runs(3001), 'the end of it');
-    await until(async () => (await booth.lines(one)).some((l) => l.text === 'Stopped by you: sleep 3001'), 'the note');
-    assert.equal((await booth.is(back(3001), 'done')).end, 'succeeded');
+    await booth.act({ type: 'stop-command', id: one, command: job(A).left[0].id });
+    await until(() => !job(A).left.length && !runs(A), 'the end of it');
+    await until(async () => (await booth.lines(one)).some((l) => l.text === `Stopped by you: sleep ${A}`), 'the note');
+    assert.equal((await booth.is(back(A), 'done')).end, 'succeeded');
     await assert.rejects(
       booth.act({ type: 'stop-command', id: one, command: 'sh_x' }),
       /409 That is no longer running/,
     );
 
-    const two = await open(3002);
+    const two = await open(B);
     let was = rig.model.calls.length;
     await booth.act({ type: 'archive', id: two });
-    await quiet(3002, was);
-    assert.equal(booth.job(back(3002)), undefined);
+    await quiet(B, was);
+    assert.equal(booth.job(back(B)), undefined);
 
     const both = [
-      ['shell', { command: 'sleep 3003', background: true }],
-      ['shell', { command: 'sleep 3004' }],
+      ['shell', { command: `sleep ${C}`, background: true }],
+      ['shell', { command: `sleep ${D}` }],
     ];
     const text = `both ${JSON.stringify(both)}`;
     await start(text);
     const { id } = await until(
-      () => booth.state.jobs.find((j) => j.left.length && runs(3003) && runs(3004)),
+      () => booth.state.jobs.find((j) => j.left.length && runs(C) && runs(D)),
       'both commands',
     );
     was = rig.model.calls.length;
     await booth.act({ type: 'stop', id });
-    await quiet(3003, was);
-    assert.equal(runs(3004), false);
+    await quiet(C, was);
+    assert.equal(runs(D), false);
     const { status, left } = booth.state.jobs.find((j) => j.id === id);
     assert.deepEqual([status, left], ['idle', []]);
   });

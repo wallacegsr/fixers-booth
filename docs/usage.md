@@ -51,6 +51,8 @@ tokens. Good to know:
   Comments on changed lines go along in one message, so they are one request together.
 - A card with a schedule costs nothing while it waits. Each time it starts, it costs the
   same as when you start it by hand, also when you are not there.
+- Giving a job [another model](places.md#another-model-for-a-job-that-is-already-there) means
+  that the new one reads the whole conversation once at full price.
 - A file you send along counts as part of the prompt, and is read again with every step like
   the rest of the conversation. For text, the page says about how many tokens it takes. For a
   picture or a PDF that depends on the model. A large file costs less in the project folder:

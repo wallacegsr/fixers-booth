@@ -762,8 +762,15 @@ dd {
   font-weight: 600;
   clip-path: var(--cut);
 }
-.act:hover:enabled {
+.act:is(:hover:enabled, a:hover) {
   background: #3a2a70;
+}
+a.act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  text-decoration: none;
 }
 .act.main {
   background: var(--cyan);
@@ -1182,7 +1189,7 @@ textarea {
     display: none;
   }
   /* The box for the reason comes right below what it is a reason for. */
-  #detail:has(#ask:not([hidden])) :is(#acts, #facts, #logbar, #changes, #log) {
+  #detail:has(#ask:not([hidden])) :is(#acts, #facts, #swap, #logbar, #changes, #log) {
     order: 1;
   }
   #app[data-shut] #offline {
@@ -2822,12 +2829,20 @@ dd :is(button, a):hover {
   display: grid;
   gap: 4px;
 }
-#models .rows select {
+/* ---- picking a model */
+#swap:not([hidden]) {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  background: var(--raise);
+  border-left: 3px solid var(--cyan);
+}
+.lists select {
   flex: 1 1 60%;
   width: auto;
   min-width: 0;
 }
-#models .rows select + select {
+.lists select + select {
   flex-basis: 34%;
 }
 #tip {
