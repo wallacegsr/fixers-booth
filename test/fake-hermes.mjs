@@ -165,7 +165,8 @@ export async function fakeHermes(key) {
         data: [
           {
             role: 'user',
-            content: 'Earlier request\n\n[Image attached at: /opt/data/cache/a.png]\n[Image attached at: /b.png]',
+            content:
+              'Earlier request\n\n[Image attached at: /opt/data/cache/a.png]\n[Image attached at: /b.png]\n[screenshot]\n[screenshot]',
             timestamp: 1790000000,
           },
           { role: 'assistant', content: 'Earlier answer', timestamp: 1790000005 },

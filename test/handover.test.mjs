@@ -11,6 +11,11 @@ const picture = (data = PNG) => ({ data, mime: 'image/png', source: { type: 'inl
 const read = (h) => Buffer.from(h[0].uri.split(',')[1], 'base64').toString();
 const hand = (messages, request, gap) => handover(messages.flatMap(turns), request, gap);
 
+test('a file keeps its name when it is handed on, also the second time', () => {
+  const file = (name) => ({ data: 'aGk=', mime: 'text/plain', source: { type: 'inline' }, name });
+  const names = hand([user('a', file('notes.md'), file('earlier-2-plan.docx'), picture())], 'go').map((f) => f.name);
+  assert.deepEqual(names, [EARLIER, 'earlier-1-notes.md', 'earlier-2-plan.docx', 'earlier-picture-3']);
+});
 test('everything that was said goes along, and nothing of what steps printed', () => {
   const h = hand(
     [
@@ -150,7 +155,7 @@ test('only what was sent with a message is attached, and keys stay out', () => {
   );
   assert.ok(!read(h).includes('ghp_'));
   assert.match(read(h), /\[file: a\.ts\]/);
-  assert.deepEqual(h.slice(1), [{ uri: 'data:application/pdf;base64,eA==', name: 'earlier-file-1' }]);
+  assert.deepEqual(h.slice(1), [{ uri: 'data:application/pdf;base64,eA==', name: 'earlier-1-x.pdf' }]);
   assert.deepEqual(hand([], 'go'), []);
   assert.deepEqual(hand([agent(text('Only this'))], 'Only this'), []);
 });

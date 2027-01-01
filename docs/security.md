@@ -129,16 +129,20 @@ Please report security problems [privately](../SECURITY.md).
   logged here, and never comes back to the page. Jobs send their prompts and files to the
   server or provider you add, so add only ones you trust.
 - **Build this**, **Review this** and **Back to Build** send
-  [what was said before](places.md#from-a-plan-to-a-build-to-a-review), with its pictures,
+  [what was said before](places.md#from-a-plan-to-a-build-to-a-review), with its files,
   to the model of the new job. If that is from another provider, it gets to see it too. The
   form has a tick box to leave it out.
 - With both agents connected, the names of your projects and of the models you picked go
   along with what you ask Hermes, so the provider of its model sees them too.
 - Things that look like keys or passwords are masked, but don't rely on that to catch
   everything.
-- Pictures you send go to the agent and are not kept here. The page draws each one again
-  first, so what a camera adds, such as the place, stays behind. OpenCode and Hermes keep
-  them with the conversation.
+- Files you send go to the agent and are not kept here. The page draws each picture again
+  first, so what a camera adds, such as the place, stays behind. From Word, Excel and
+  PowerPoint files only the text goes along, without notes, comments or who wrote it, but
+  with hidden sheets and slides. A PDF goes as it is. OpenCode and Hermes keep files with
+  the conversation.
+- What is in a file can try to give the agent orders, just like a web page it reads. Be
+  careful with files from people you don't know.
 - A scheduled card starts without you, with the same rules and questions as one you start
   yourself. In a place where the agent may do much without asking, it may do that at night
   too.

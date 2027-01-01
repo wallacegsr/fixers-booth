@@ -32,7 +32,7 @@ export async function* sse(response: Response): AsyncGenerator<{ event: string; 
     if (half) text = text.slice(0, -1);
     const from = Math.max(0, buffer.length - 1);
     buffer += text.replaceAll('\r\n', '\n');
-    if (buffer.length > 8_000_000) throw new Error('event too large');
+    if (buffer.length > 32_000_000) throw new Error('event too large');
     for (let end = buffer.indexOf('\n\n', from); end >= 0; end = buffer.indexOf('\n\n')) {
       const frame = buffer.slice(0, end);
       buffer = buffer.slice(end + 2);

@@ -37,8 +37,8 @@ Each job is a person at a desk, and the lights around them show how it's going.
 - **Shows who needs you.** Cyan is working, yellow needs you, blue is paused, red
   stopped with an error and green is finished. Click a lit window to go to that agent.
 - **Lets you steer.** Approve a command once or deny it with a reason, add
-  instructions or a screenshot, comment on the lines a job changed, and pause, resume or
-  stop one job or all of them.
+  instructions, a screenshot or a document, comment on the lines a job changed, and pause,
+  resume or stop one job or all of them.
 - **Shows what they made.** Open the screenshots an agent names, and the app it works on,
   next to its answer.
 - **Tells you when you're needed**, in your browser, or on your phone through ntfy or Home

@@ -1,4 +1,5 @@
 // What is being shown right now. Backends write to it and browsers get copies.
+import type { Sent } from './attach.ts';
 import type { Every } from './clock.ts';
 
 export type Status = 'idle' | 'working' | 'needs' | 'paused' | 'error' | 'done';
@@ -284,13 +285,6 @@ export const hunks = (patch: string): string => {
 };
 const MOST_PATCH = 60_000;
 
-/** Pictures go to the agent and are not kept here. What was said only tells how many there were, and if an earlier conversation went along. */
-export const pictured = (text: string, n: number, earlier = false): string => {
-  const along = [earlier && 'the conversation before it', n && (n === 1 ? 'a picture' : `${n} pictures`)].filter(
-    Boolean,
-  );
-  return along.length ? `${text}\n[${along.join(' and ')}]`.trim() : text;
-};
 /** What is shown of messages that wait. */
 export const waits = (all: Iterable<[string, string]>): Wait[] =>
   [...all].slice(0, 20).map(([id, text]) => ({ id, text: clean(text, 300) }));
@@ -425,11 +419,10 @@ export type Action =
   | { type: 'approve'; id: string; ask: string }
   | { type: 'deny'; id: string; ask: string; why: string }
   | { type: 'reply'; id: string; ask: string; answer: Record<string, string | number | boolean | string[]> }
-  /** Pictures are data: addresses of images, and nothing else. */
-  | { type: 'say'; id: string; text: string; when: 'now' | 'next'; pictures?: string[] }
+  | { type: 'say'; id: string; text: string; when: 'now' | 'next'; files?: Sent[] }
   /** Takes back a message that has not been read yet. */
   | { type: 'unsay'; id: string; message: string }
-  | { type: 'start'; repo: string; text: string; place: Place; pictures?: string[]; from?: string; along?: boolean };
+  | { type: 'start'; repo: string; text: string; place: Place; files?: Sent[]; from?: string; along?: boolean };
 export type PlaceAction = {
   type: 'place';
   place: Slot;
@@ -462,7 +455,7 @@ export type BoardAction =
       to: Lane;
       place: Place | '';
       timing?: Timing | null;
-      pictures?: string[];
+      files?: Sent[];
       /** The plan or review this carries out, and whether what was said there goes along. */
       from?: string;
       along?: boolean;
@@ -488,7 +481,7 @@ export type BoardAction =
       place: Place | '';
       stop: boolean;
       again: boolean;
-      pictures?: string[];
+      files?: Sent[];
     }
   | { type: 'card-remove'; card: string }
   | { type: 'cards-clear' };

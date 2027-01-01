@@ -18,6 +18,12 @@ export const PASSWORD = 'a made-up test password';
 /** One see-through pixel. */
 export const PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+export const PIC = { name: '', uri: PNG };
+/** A file to send along. */
+export const asFile = (name, body, type = 'text/plain') => ({
+  name,
+  uri: `data:${type};base64,${Buffer.from(body).toString('base64')}`,
+});
 
 export async function startBridge(env) {
   const port = await new Promise((r) => {

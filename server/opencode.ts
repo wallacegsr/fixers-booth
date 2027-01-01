@@ -3,10 +3,11 @@
 import { basename, relative } from 'node:path';
 import type { Config } from './config.ts';
 import { MOST_OUT } from './git.ts';
+import { isPicture, pictured, type Sent } from './attach.ts';
 import { picture } from './pictures.ts';
 import type { Task, Tasks } from './preview.ts';
 import { answer, sse } from './sse.ts';
-import { EARLIER, enough, handover, isEarlier, turns, type Carried, type Turn } from './handover.ts';
+import { EARLIER, before, enough, handover, isEarlier, turns, type Carried, type Turn } from './handover.ts';
 import { readOnly, type Rule } from './places.ts';
 import { free, reads, type Reading } from './reads.ts';
 import {
@@ -18,7 +19,6 @@ import {
   clean,
   exact,
   hunks,
-  pictured,
   printed,
   waits,
   type Action,
@@ -202,15 +202,25 @@ const placeIn = (metadata: any): Place | '' => {
   return PLACES.includes(p) ? p : '';
 };
 /** What a person sent, as it is shown. */
-const said = (m: { text?: string; files?: { name?: string; description?: string }[] }): string => {
+const said = (m: { text?: string; files?: { name?: string; mime?: string; description?: string }[] }): string => {
   const files = m.files ?? [];
   const earlier = files.find((f) => f.name === EARLIER);
-  const text = pictured(String(m.text ?? ''), files.filter((f) => !isEarlier(f.name)).length, !!earlier);
+  const [pictures, others] = [true, false].map((is) =>
+    files.filter((f) => !isEarlier(f.name) && String(f.mime).startsWith('image/') === is),
+  ) as [typeof files, typeof files];
+  const names = others.map((f) => before(f.name ?? 'a file'));
+  const text = pictured(String(m.text ?? ''), pictures.length, names, !!earlier);
   return earlier?.description ? `${text}\n[${earlier.description}]` : text;
 };
-/** Only pictures sent along with a prompt end up here, never an address OpenCode would have to open. */
-const attached = (pictures: string[] = []): { files?: object[] } =>
-  pictures.length ? { files: pictures.map((uri, i) => ({ uri, name: `picture-${i + 1}` })) } : {};
+/** Only what you sent along ends up here, never an address OpenCode would have to open. */
+const attached = (files: Sent[] = []): { files?: object[] } => {
+  let n = 0;
+  const all = files.map((f) => ({
+    uri: f.uri,
+    name: isPicture(f) ? `picture-${++n}` : isEarlier(f.name) ? `your-${f.name}` : f.name,
+  }));
+  return all.length ? { files: all } : {};
+};
 const HOLD = 'booth-hold';
 
 /** One line about a tool call, in plain words. */
@@ -1369,7 +1379,15 @@ export class OpenCode implements Backend {
     if (!s || this.#loaded.has(id)) return;
     this.#loaded.add(id);
     try {
-      const { data } = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/message?limit=40&order=desc`);
+      // Files that were sent along come with the messages, so many at once can be too much.
+      const get = (n: number): Promise<{ data: any[] }> =>
+        this.#api<{ data: any[] }>('GET', `/api/session/${id}/message?limit=${n}&order=desc`, undefined, 30_000).catch(
+          (e) => {
+            if (e instanceof Refused && n > 1) return get(Math.floor(n / 6) || 1);
+            throw e;
+          },
+        );
+      const { data } = await get(40);
       if (!s.running) {
         // A job that was stopped can still have messages that wait for its next start.
         const inbox = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/inbox`);
@@ -1488,7 +1506,7 @@ export class OpenCode implements Backend {
   async prompt(ref: string): Promise<string> {
     const { data } = await this.#api<{ data: any[] }>(
       'GET',
-      `/api/session/${encodeURIComponent(ref)}/message?limit=10&order=asc`,
+      `/api/session/${encodeURIComponent(ref)}/message?type=user&limit=1&order=asc`,
     );
     return String(data.find((m) => m.type === 'user')?.text ?? '');
   }
@@ -1550,7 +1568,7 @@ export class OpenCode implements Backend {
         await this.#api(
           'POST',
           `${path}/prompt`,
-          { text: a.text, delivery: a.when === 'next' ? 'queue' : 'steer', ...attached(a.pictures) },
+          { text: a.text, delivery: a.when === 'next' ? 'queue' : 'steer', ...attached(a.files) },
           30_000,
         );
         break;
@@ -1633,7 +1651,7 @@ export class OpenCode implements Backend {
     const built = (placeIn(data.metadata) || (data.agent === 'plan' ? 'street' : 'room')) === 'room';
     return handover([...first.flatMap(turns), ...all], request, first.length > 0, built);
   }
-  async #begin({ repo, text, place, pictures, from = '', along }: Action & { type: 'start' }): Promise<string> {
+  async #begin({ repo, text, place, files: sent, from = '', along }: Action & { type: 'start' }): Promise<string> {
     if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');
     const directory = `${this.#config.workspace}/${repo}`;
     const pick = this.#store.state.places[place];
@@ -1650,7 +1668,7 @@ export class OpenCode implements Backend {
       ...(place === 'room' ? {} : await this.#reader(directory, place)),
     });
     if (!this.#sessions.has(data.id)) this.#add(data);
-    const files = [...(attached(pictures).files ?? []), ...earlier];
+    const files = [...(attached(sent).files ?? []), ...earlier];
     await this.#api('POST', `/api/session/${data.id}/prompt`, { text, ...(files.length ? { files } : {}) }, 60_000);
     return data.id;
   }

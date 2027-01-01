@@ -51,8 +51,10 @@ tokens. Eight things to know:
   Comments on changed lines go along in one message, so they are one request together.
 - A card with a schedule costs nothing while it waits. Each time it starts, it costs the
   same as when you start it by hand, also when you are not there.
-- A picture counts as part of the prompt, and is read again with every step like the rest
-  of the conversation. How many tokens it takes depends on the model.
+- A file you send along counts as part of the prompt, and is read again with every step like
+  the rest of the conversation. For text, the page says about how many tokens it takes. For a
+  picture or a PDF that depends on the model. A large file costs less in the project folder:
+  name it in your request, and the agent reads only the parts it needs.
 - Extra instructions are part of the conversation, so they cost what they would cost
   anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt

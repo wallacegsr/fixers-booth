@@ -5,6 +5,8 @@ import { LONG, clean } from './store.ts';
 
 /** What the conversation is called where it goes along. A message with a file of this name says so on the page. */
 export const EARLIER = 'earlier-conversation.md';
+/** The name of a file without what was put in front of it when it was handed on. */
+export const before = (name: string): string => name.replace(/^earlier-\d+-/, '');
 /** That one, or one that had gone along with it. */
 export const isEarlier = (name = ''): boolean => /^earlier-conversation(?:-\d+)?\.md$/.test(name);
 /** The most text that goes along, about 15,000 tokens, and the same again for what had gone along before. And the most pictures. */
@@ -113,15 +115,17 @@ export function handover(all: Turn[], request: string, gap = false, built = fals
         const n = files.length + 1;
         const name = isEarlier(f.name)
           ? `earlier-conversation-${n}.md`
-          : `${f.mime.startsWith('image/') ? 'earlier-picture' : 'earlier-file'}-${n}`;
+          : f.mime.startsWith('image/')
+            ? `earlier-picture-${n}`
+            : `earlier-${n}-${before(clean(f.name ?? 'file', 200).replace(/\s+/g, ' '))}`;
         takes.set(f, name);
         files.push({ uri: `data:${f.mime};base64,${f.data}`, name });
       }
 
   const mark = `[${randomBytes(3).toString('hex')}]`; // so nothing that was quoted passes for something the user said
-  const part = (t: Turn, before?: Turn): string =>
+  const part = (t: Turn, last?: Turn): string =>
     [
-      t.who === before?.who ? '' : `${mark} ${t.who}:`,
+      t.who === last?.who ? '' : `${mark} ${t.who}:`,
       t.text,
       ...t.files.map((f) => (takes.get(f) ? `[attached as ${takes.get(f)}]` : '[a file that is not attached here]')),
     ]

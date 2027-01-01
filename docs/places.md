@@ -55,7 +55,7 @@ and you can change the text first, for example to leave out what doesn't need fi
 review works best before you commit, and with [another model](#choosing-a-model-for-each)
 than the one that built it.
 
-What you both said before that answer goes along too: your request, its pictures, your
+What you both said before that answer goes along too: your request, its files, your
 answers to questions and why you denied something. That way a review also knows the plan.
 What the agent read and what its commands printed does not go along. That is most of what a
 job costs, so the new one reads the files it needs itself. When it gets too long, the middle

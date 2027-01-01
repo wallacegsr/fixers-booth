@@ -1,8 +1,8 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
+import { createFiles } from './attach.js';
 import { createChanges, named } from './changes.js';
 import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable, soon } from './dom.js';
 import { LONG, createLog, join } from './log.js';
-import { createPictures } from './pictures.js';
 import { PLACES, kindOf, modelName, titleOf } from './places.js';
 import { createOffer } from './proposals.js';
 import { createReview, message } from './review.js';
@@ -166,11 +166,11 @@ export function createPanel(
       });
     },
   });
-  const shots = createPictures({ box: input, button: $('say-add'), strip: $('say-pictures'), warn: (t) => warn(t) });
-  const jobShots = createPictures({
+  const files = createFiles({ box: input, button: $('say-add'), strip: $('say-files'), warn: (t) => warn(t) });
+  const jobFiles = createFiles({
     box: $('job'),
     button: $('job-add'),
-    strip: $('job-pictures'),
+    strip: $('job-files'),
     warn: (t) => warn(t),
   });
   let told = 0;
@@ -241,7 +241,7 @@ export function createPanel(
     card = plan = null;
     back = -1;
     input.value = drafts.get(id) ?? '';
-    shots.use(id);
+    files.use(id);
     delete keys.ask;
     note.hidden = true;
     onChoose(id);
@@ -608,22 +608,22 @@ export function createPanel(
   /** What was taken back is ready to be changed, after what you were writing already. */
   const takeBack = (id, w) =>
     run({ type: 'unsay', id, message: w.id }, ({ text }) => {
-      const words = text.replace(/\n?\[(?:a picture|\d+ pictures)\]$/, '');
+      const words = text.replace(/(?:^|\n)\[\+ [^\n]*\]$/, '');
       const both = (old) => (old.trim() ? `${old.trimEnd()}\n\n${words}` : words);
       if (chosen === id) {
         input.value = both(input.value);
         input.focus({ preventScroll: true });
       } else drafts.set(id, both(drafts.get(id) ?? ''));
-      if (words !== text) warn('Pictures are not kept here. Add them again if they are still needed.');
+      if (words !== text) warn('Files are not kept here. Add them again if they are still needed.');
     });
-  /** Waits until the pictures are small enough to send. Gives nothing when you went elsewhere meanwhile, or pressed twice. */
+  /** Waits until the files are ready to send. Gives nothing when you went elsewhere meanwhile, or pressed twice. */
   let sending = false;
-  async function readyToSend(pictures, place) {
+  async function readyToSend(of, place) {
     if (sending) return null;
     sending = true;
     const from = place();
     try {
-      const all = await pictures.ready();
+      const all = await of.ready();
       return place() === from ? all : null;
     } finally {
       sending = false;
@@ -674,11 +674,11 @@ export function createPanel(
     const job = $('job');
     job.readOnly = !!live;
     $('fresh-title').textContent = card ? 'Card' : plan ? HAND_ON[plan.place].title : 'New job';
-    jobShots.use(slot());
+    jobFiles.use(slot());
     $('job-add').hidden = !!live;
     $('job-hint').textContent =
-      card?.pictures && !live && !jobShots.any()
-        ? `${card.pictures === 1 ? 'The picture' : 'The pictures'} that went along last time ${card.pictures === 1 ? 'is' : 'are'} not kept. Add ${card.pictures === 1 ? 'it' : 'them'} again if needed.`
+      card?.files && !live && !jobFiles.any()
+        ? 'The files that went along last time are not kept. Add them again if needed.'
         : '';
     $('along-row').hidden = to === 'hermes' || !(plan || card?.from);
     $('along').disabled = !!live;
@@ -686,7 +686,7 @@ export function createPanel(
     $('along-hint').textContent =
       before?.place === 'room'
         ? 'Says what was asked for, such as the plan, and what you both said. Not what commands printed.'
-        : 'What you both said before this, with your pictures. Not what commands printed.';
+        : 'What you both said before this, with your files. Not what commands printed.';
     $('repo-row').hidden = to === 'hermes' && !card && every() === 'now';
     $('via-hint').textContent = live
       ? same
@@ -875,8 +875,8 @@ export function createPanel(
   });
   fresh.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const pictures = await readyToSend(jobShots, () => view + slot());
-    if (!pictures) return undefined;
+    const sent = await readyToSend(jobFiles, () => view + slot());
+    if (!sent) return undefined;
     const text = $('job').value.trim();
     const to = via();
     const repo = $('repo').value;
@@ -886,8 +886,8 @@ export function createPanel(
     if ($('begin').disabled) return;
     if (!text || (to === 'opencode' && !repo))
       return warn(text ? 'Pick a project first.' : 'Write what you want done.');
-    if (pictures.length && (to === 'todo' || later()))
-      return warn('Pictures cannot wait on the board. Start it now, or leave them out.');
+    if (sent.length && (to === 'todo' || later()))
+      return warn('Files cannot wait on the board. Start it now, or leave them out.');
     if (later()) {
       const at = timing();
       if (!(at.at > Date.now())) return warn('Pick a time that is still to come.');
@@ -905,11 +905,11 @@ export function createPanel(
     if (!card)
       return void run(
         to === 'hermes'
-          ? { type: 'say', id: 'hermes', text, when: 'next', pictures }
-          : { type: 'card-add', text, repo, to, place, pictures, ...origin },
+          ? { type: 'say', id: 'hermes', text, when: 'next', files: sent }
+          : { type: 'card-add', text, repo, to, place, files: sent, ...origin },
         () => {
           drafts.delete(slot());
-          jobShots.clear(slot());
+          jobFiles.clear(slot());
           const from = plan && state.jobs.find((j) => j.id === plan.id);
           close();
           if (to === 'hermes') choose('hermes');
@@ -929,8 +929,8 @@ export function createPanel(
         'timing' in over);
     if (changed && !(await run({ type: 'card-edit', card: c.id, text, repo, place, along, ...over }))) return;
     if (to === 'todo' && c.lane === 'todo') return close();
-    if (await moveCard(c, to, '', { repo, place, again: to === c.lane, pictures })) {
-      jobShots.clear('card ' + c.id);
+    if (await moveCard(c, to, '', { repo, place, again: to === c.lane, files: sent })) {
+      jobFiles.clear('card ' + c.id);
       close();
       if (to === 'hermes') choose('hermes');
     }
@@ -939,16 +939,16 @@ export function createPanel(
   $('talk').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = chosen;
-    const pictures = await readyToSend(shots, () => chosen);
+    const along = await readyToSend(files, () => chosen);
     const text = input.value.trim();
-    if (!pictures) return;
+    if (!along) return;
     if (!text) {
-      if (pictures.length) warn('Write what to do with the picture first.');
+      if (along.length) warn('Write what to do with the files first.');
       return;
     }
-    void run({ type: 'say', id, text, when: how(), pictures }, () => {
+    void run({ type: 'say', id, text, when: how(), files: along }, () => {
       drafts.delete(id);
-      shots.clear(id);
+      files.clear(id);
       back = -1;
       if (chosen === id) input.value = '';
     });
@@ -999,8 +999,8 @@ export function createPanel(
       hidden = on;
       log.hide(on);
       changes.hide(on);
-      shots.hide(on);
-      jobShots.hide(on);
+      files.hide(on);
+      jobFiles.hide(on);
       $('job').value = card ? (on ? 'Hidden' : whole) : $('job').value;
       render();
     },

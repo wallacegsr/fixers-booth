@@ -56,12 +56,11 @@ for "jobs for OpenCode, as job blocks".
   model call or tool call. A command that is already running finishes first.
 - **Add instructions** for a job's next step, or for when it is done.
 - **Take a message back** as long as the agent has not read it. Those wait above the box
-  where you type, and one you take back returns to it, so you can change it. Its pictures
+  where you type, and one you take back returns to it, so you can change it. Its files
   don't come back with it.
-- **Send pictures along**, such as a screenshot of what went wrong. Paste them, drop them on
-  the panel or press **Add picture**, up to four at once. The page makes large ones smaller,
-  which costs fewer tokens and leaves out where a photo was taken. The model has to be able
-  to see pictures.
+- **Send files along**, such as a screenshot of what went wrong, a log or a Word document.
+  Press **+ Add files** or Ctrl+U, paste them, or drop them on the page. See
+  [which files](#files-you-can-send-along).
 - **Approve something once, deny it, or deny it with a reason** so the job carries on
   another way. You see the whole command, or the lines that would change in a file. There
   is no "always allow".
@@ -76,6 +75,23 @@ for "jobs for OpenCode, as job blocks".
 - **Open in OpenCode** and **Open in Hermes**, a link on each job, take you to their own
   web pages for anything else. Set
   [`OPENCODE_PAGE` and `HERMES_PAGE`](install.md#settings) to get them.
+
+## Files you can send along
+
+| File | What the agent gets |
+| --- | --- |
+| Pictures | The picture, made smaller if it's large. That costs fewer tokens and leaves out where a photo was taken. The model has to be able to see pictures |
+| Text, such as notes, logs, JSON, CSV and code | The whole text |
+| Word, Excel and PowerPoint (`.docx`, `.xlsx`, `.pptx`) | The text in it, with headings and tables, and hidden sheets and slides too. Layout, pictures and formulas are left out |
+| PDF | The file as it is. Only OpenCode takes these, and the model has to be able to read them |
+
+Up to eight files go along at once, about 10 MB together, with at most 400,000 characters of
+text. That is about 100,000 tokens, which is more than many models can take. Put a large file
+in the project folder instead and name it in your request. The agent then reads only what it
+needs.
+
+OpenCode and Hermes can't read other files this way, such as `.doc` and `.zip`. The page says
+so when you add one. Save a document as `.docx` or PDF, or put the file in the project folder.
 
 ## The activity window
 
@@ -147,7 +163,7 @@ and alerts are the same.
   starts at night can be waiting for you in the morning.
 - Every time is a new request and costs tokens like one. With Hermes it joins the
   conversation that is open then, so that gets longer.
-- Pictures can't wait on the board. They only go along with something you start now.
+- Files can't wait on the board. They only go along with something you start now.
 
 Schedules you make in Hermes or OpenCode themselves are not shown here.
 

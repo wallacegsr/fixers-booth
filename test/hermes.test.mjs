@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fakeHermes } from './fake-hermes.mjs';
-import { PNG, sleep, startBridge, until } from './bridge.mjs';
+import { PIC, PNG, asFile, sleep, startBridge, until } from './bridge.mjs';
 
 const LONG_TEXT = 'One file, and a key: sk-abcdefghijklmnopqrstuvwx';
 let hermes;
@@ -43,7 +43,7 @@ test('a key Hermes does not accept is explained', async () => {
 test('picks up its earlier conversation', async () => {
   assert.deepEqual(
     (await booth.lines('hermes')).map((l) => l.text),
-    ['Earlier request\n[2 pictures]', 'Earlier answer'],
+    ['Earlier request\n[+ 2 pictures]', 'Earlier answer'],
   );
 });
 test('a request runs and finishes', async () => {
@@ -137,7 +137,7 @@ test('a request that waits its turn is shown and can be taken back', async () =>
   assert.deepEqual(booth.state.hermes.waiting, []);
 });
 test('pictures go along the way Hermes takes them', async () => {
-  await booth.act({ type: 'say', id: 'hermes', text: 'look at this', when: 'next', pictures: [PNG] });
+  await booth.act({ type: 'say', id: 'hermes', text: 'look at this', when: 'next', files: [PIC] });
   const sent = await until(
     () => hermes.calls.findLast((c) => c.path === '/v1/runs' && Array.isArray(c.body.input))?.body.input,
     'the request',
@@ -151,8 +151,37 @@ test('pictures go along the way Hermes takes them', async () => {
       ],
     },
   ]);
-  assert.ok((await booth.lines('hermes')).some((l) => l.text === 'look at this\n[a picture]'));
+  assert.ok((await booth.lines('hermes')).some((l) => l.text === 'look at this\n[+ a picture]'));
   await me('idle');
+});
+test('a file goes along as part of the text, and is only named here', async () => {
+  const send = (text, files) => booth.act({ type: 'say', id: 'hermes', text, when: 'next', files });
+  const notes = asFile('notes.md', '# Notes\nsecret plans');
+  await send('read this', [notes, PIC]);
+  const asked = await until(
+    () =>
+      hermes.calls.findLast((c) => c.path === '/v1/runs' && c.body.input[0]?.content?.[0].text.startsWith('read this')),
+    'the request',
+  );
+  const [text, image] = asked.body.input[0].content;
+  assert.match(
+    text.text,
+    /^read this\n\n\[Attached file (\w{8}): notes\.md\]\n# Notes\nsecret plans\n\[End of file \1\]$/,
+  );
+  assert.equal(image.image_url.url, PNG);
+  const line = (await booth.lines('hermes')).findLast((l) => l.kind === 'you');
+  assert.equal(line.text, 'read this\n[+ a picture, notes.md]');
+  await me('idle');
+  const before = hermes.calls.length;
+  await assert.rejects(
+    send('and this', [asFile('a.pdf', '%PDF-1.4', 'application/pdf')]),
+    /does not take PDFs.*OpenCode/,
+  );
+  await assert.rejects(
+    send('and this', Array(8).fill({ name: '', uri: PNG.replace(/=+$/, 'A'.repeat(1_300_000)) })),
+    /too large/,
+  );
+  assert.equal(hermes.calls.slice(before).filter((c) => c.path === '/v1/runs').length, 0);
 });
 test('a failure is shown until it is seen', async () => {
   await say('break');

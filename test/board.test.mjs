@@ -7,7 +7,7 @@ import { after, before, describe, mock, test } from 'node:test';
 import { Board } from '../server/board.ts';
 import { Store } from '../server/store.ts';
 import { fakeHermes } from './fake-hermes.mjs';
-import { PNG, sleep, startBridge, until } from './bridge.mjs';
+import { PIC, sleep, startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
 const folder = () => mkdtempSync(join(tmpdir(), 'booth-data-'));
@@ -253,10 +253,10 @@ describe('the board with Hermes', () => {
     for (const bad of [{ every: 'minute' }, { zone: 'Nowhere/Else' }, { zone: 5 }, { at: 'soon' }, { to: 'done' }])
       assert.equal((await plan(bad)).status, 400, JSON.stringify(bad));
     assert.match((await said(await plan({ to: 'opencode' })))[1], /OpenCode is not set up/);
-    assert.match((await said(await plan({}, { pictures: [PNG] })))[1], /cannot wait/);
+    assert.match((await said(await plan({}, { files: [PIC] })))[1], /cannot wait/);
     assert.match(
       (
-        await said(await booth.post('/api/act', { type: 'card-add', text: 'x', repo: '', to: 'todo', pictures: [PNG] }))
+        await said(await booth.post('/api/act', { type: 'card-add', text: 'x', repo: '', to: 'todo', files: [PIC] }))
       )[1],
       /cannot wait/,
     );

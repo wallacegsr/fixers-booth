@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fits, handOver, readOnly } from '../server/places.ts';
-import { PNG, sleep, startBridge, until } from './bridge.mjs';
+import { PIC, asFile, sleep, startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 import { named } from '../web/src/changes.js';
 import { titleOf } from '../web/src/places.js';
@@ -276,7 +276,7 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
       repo: 'demo-shop',
       place: 'street',
       text: 'say ten rooms like in the picture',
-      pictures: [PNG],
+      files: [PIC, asFile('notes.md', 'No bar')],
     });
     const plan = await booth.is('say ten rooms like in the picture', 'done');
     assert.equal(plan.from, '');
@@ -294,14 +294,18 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     assert.equal(booth.card('say it is built').along, true);
     assert.equal(
       (await booth.lines(build.id))[0].text,
-      text + '\n[the conversation before it and a picture]',
+      text + '\n[+ the conversation before it, a picture, notes.md]',
       'the page says what went along',
     );
     const sent = rig.model.calls.findLast((c) => c.rest === 'it is built').messages.findLast((m) => m.role === 'user');
     const got = sent.content.map((p) => p.text ?? p.type).join('\n');
-    assert.match(got, /User:\nsay ten rooms like in the picture\n\[attached as earlier-picture-1\]/);
+    assert.match(
+      got,
+      /User:\nsay ten rooms like in the picture\n\[attached as earlier-picture-1\]\n\[attached as earlier-2-notes\.md\]/,
+    );
     assert.match(got, /Assistant:\nWhich side\n+\[\w+\] User:\nRight/);
     assert.match(got, /image_url/);
+    assert.match(got, /Attached file: earlier-2-notes\.md\s+No bar/);
     assert.ok(!got.includes('# demo-shop'), 'not what a command printed');
     assert.equal(got.split('\nGo with my table').length, 2, 'the answer only once');
 
@@ -322,7 +326,7 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     assert.equal(card.from, plan.id);
     await booth.act({ type: 'card-move', card: card.id, to: 'opencode', place: 'room' });
     const late = await booth.is('say much later', 'done');
-    assert.match((await booth.lines(late.id))[0].text, /the conversation before it and a picture/);
+    assert.match((await booth.lines(late.id))[0].text, /the conversation before it, a picture/);
 
     await booth.act({ type: 'say', id: build.id, text: 'swap demo-shop ten-rooms', when: 'now' });
     await until(
@@ -335,7 +339,7 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     assert.deepEqual([review.from, review.place], [build.id, 'alley']);
     assert.equal(
       (await booth.lines(review.id))[0].text,
-      look + '\n[the conversation before it and a picture]',
+      look + '\n[+ the conversation before it, a picture, notes.md]',
       'the plan is not taken for a picture',
     );
     const seen = rig.model.calls.findLast((c) => c.rest === 'it is fine').messages.findLast((m) => m.role === 'user');

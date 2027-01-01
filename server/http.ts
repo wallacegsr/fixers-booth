@@ -9,6 +9,7 @@ import { EVERY, knownZone, type Every } from './clock.ts';
 import type { Config } from './config.ts';
 import { LEAST } from './move.ts';
 import { BRANCH, FOLDER, RISKY, type GitAction, type GitDesk } from './git.ts';
+import { MOST_SENT, wrong, type Sent } from './attach.ts';
 import type { Shots } from './pictures.ts';
 import type { AppAction, Apps } from './preview.ts';
 import { TALK } from './hermes.ts';
@@ -120,18 +121,14 @@ const timing = (v: any): Timing | null | undefined => {
   if (at > Date.now() + YEAR) throw new Bad(400, 'Pick a time within a year.');
   return { to: v.to, at, every: v.every, zone: v.zone };
 };
-/** The page makes every picture a PNG or a JPEG. An address of a file or a web page must never get through: the agent would open it. */
-const PICTURE = /^data:image\/(?:png;base64,iVBORw0KGgo|jpeg;base64,\/9j\/)[A-Za-z0-9+/]*={0,2}$/;
-const MOST_PICTURES = 4;
-const MOST_PICTURED = 6_000_000;
-const pictures = (v: unknown): string[] => {
+const files = (v: unknown): Sent[] => {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) throw new Bad(400, 'Not understood.');
-  if (v.length > MOST_PICTURES) throw new Bad(400, `Send at most ${MOST_PICTURES} pictures at once.`);
-  if (v.reduce((n: number, x: string) => n + x.length, 0) > MOST_PICTURED)
-    throw new Bad(413, 'Those pictures are too large together.');
-  if (!v.every((x: string) => PICTURE.test(x))) throw new Bad(400, 'Only PNG and JPEG pictures can be sent.');
-  return v;
+  if (!Array.isArray(v) || !v.every((f) => typeof f?.uri === 'string' && typeof f.name === 'string'))
+    throw new Bad(400, 'Not understood.');
+  const all = v.map(({ name, uri }): Sent => ({ name, uri }));
+  const why = wrong(all);
+  if (why) throw new Bad(400, why);
+  return all;
 };
 
 const folder = (v: unknown): string => {
@@ -196,7 +193,7 @@ export function parseAction(b: any): Asked {
         id: target(b.id),
         text: text(b.text, PROMPT, 'The message'),
         when: b.when === 'next' ? 'next' : 'now',
-        pictures: pictures(b.pictures),
+        files: files(b.files),
       };
     case 'unsay':
       return { type: 'unsay', id: target(b.id), message: askID(b.message) };
@@ -208,7 +205,7 @@ export function parseAction(b: any): Asked {
         to: lane(b.to),
         place: maybe(b.place),
         timing: timing(b.timing),
-        pictures: pictures(b.pictures),
+        files: files(b.files),
         from: origin(b.from),
         along: b.along === true,
         mark: mark(b.mark),
@@ -233,7 +230,7 @@ export function parseAction(b: any): Asked {
         place: maybe(b.place),
         stop: b.stop === true,
         again: b.again === true,
-        pictures: pictures(b.pictures),
+        files: files(b.files),
       };
     case 'card-remove':
       return { type: 'card-remove', card: cardID(b.card) };
@@ -289,7 +286,7 @@ export function parseAction(b: any): Asked {
         repo: text(b.repo, 100, 'The project'),
         text: text(b.text, PROMPT, 'The job'),
         place: maybe(b.place) || 'room',
-        pictures: pictures(b.pictures),
+        files: files(b.files),
         from: origin(b.from),
         along: b.along === true,
       };
@@ -622,7 +619,7 @@ export function serve(
       }
       if (path === '/api/act' && req.method === 'POST') {
         store.here = Date.now();
-        const text = await desk.act(parseAction(await body(req, MOST_PICTURED + 200_000)), standing(req));
+        const text = await desk.act(parseAction(await body(req, MOST_SENT + 200_000)), standing(req));
         return json(res, 200, { ok: true, text });
       }
       if (path === '/api/lines' && req.method === 'GET') {

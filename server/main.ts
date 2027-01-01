@@ -91,14 +91,14 @@ async function act(a: Asked, alive: () => boolean): Promise<string | void> {
       repo: a.repo,
       to: 'opencode',
       place: a.place,
-      pictures: a.pictures,
+      files: a.files,
       from: a.from,
       along: a.along,
     });
   if (a.type === 'say' && a.id === HERMES && /^\s*\/(new|reset)\s*$/i.test(a.text)) a = { type: 'new', id: HERMES };
   const got = await pick(a.id).act(a);
   if (a.type === 'unsay') return got;
-  if (got && a.type === 'say') board.attach(a.text, got, a.pictures?.length);
+  if (got && a.type === 'say') board.attach(a.text, got, a.files?.length);
 }
 
 const server = serve(config, store, {

@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isPicture, opening, pictured, shown, within, without, type Sent } from './attach.ts';
 import type { Config } from './config.ts';
 import { keep } from './files.ts';
 import { handOver } from './places.ts';
@@ -14,7 +15,6 @@ import {
   Refused,
   clean,
   exact,
-  pictured,
   printed,
   waits,
   type Action,
@@ -67,9 +67,9 @@ interface Run {
   execution_generation?: number;
 }
 /** A request, for as long as it runs. "joined" is set when it only adds to the one before it. */
-interface Sent {
+interface Asked {
   text: string;
-  pictures: string[];
+  files: Sent[];
   joined: boolean;
   /** The model that was picked for it, if any, and what Hermes should know about the ones for OpenCode. */
   extra: Extra;
@@ -89,18 +89,29 @@ const near = (v: unknown): string => {
 };
 /** How hard a model thinks. Hermes passes this on to those that know it. */
 const EFFORTS = ['none', 'low', 'medium', 'high'];
-const input = ({ text, pictures }: Sent): string | object[] =>
-  pictures.length
+/** Hermes only takes text and pictures here, so a file is part of the text. */
+const input = ({ text: asked, files }: Asked): string | object[] => {
+  const text = asked + within(files);
+  const pictures = files.filter(isPicture);
+  return pictures.length
     ? [
         {
           role: 'user',
-          content: [{ type: 'text', text }, ...pictures.map((url) => ({ type: 'image_url', image_url: { url } }))],
+          content: [{ type: 'text', text }, ...pictures.map((f) => ({ type: 'image_url', image_url: { url: f.uri } }))],
         },
       ]
     : text;
+};
+const MOST_BODY = 9_500_000;
 /** Hermes writes under a message where it keeps the pictures. That is a path in its own container. */
 const ATTACHED = /\n+\[Image attached at: [^\n]*\]/g;
-const said = (text: string): string => pictured(text.replace(ATTACHED, ''), text.match(ATTACHED)?.length ?? 0);
+const said = (all: string): string => {
+  const { text, names } = without(all);
+  const pictures = text.match(ATTACHED)?.length ?? 0;
+  // Where a picture itself was, it writes one word.
+  const rest = pictures ? text.replace(ATTACHED, '').replace(/(?:\n\[screenshot\])+$/, '') : text;
+  return pictured(rest, pictures, names);
+};
 // Hermes makes its own key on its first start and prefers it to the one in its environment.
 const KEY =
   'Hermes did not accept HERMES_KEY. If API_SERVER_KEY has the same value in the Hermes service, Hermes is using an older key of its own: remove the API_SERVER_KEY line from /opt/data/.env in the Hermes container, then restart Hermes.';
@@ -197,7 +208,7 @@ export class HermesLink implements Backend {
   #said = '';
   #session = '';
   #file: string;
-  #runs = new Map<string, Sent>();
+  #runs = new Map<string, Asked>();
   /** Requests that were taken back before Hermes read them. */
   #unsaid = new Set<string>();
   #asks = new Map<string, Waiting>();
@@ -341,19 +352,20 @@ export class HermesLink implements Backend {
     for await (const list of this.#pages()) {
       for (const s of list) {
         const id = nameOf(s);
-        if (id && !found.has(id))
-          found.set(id, {
-            id,
-            title: clean(
-              String(s.title || s.preview || '')
-                .trim()
-                .split('\n')[0],
-              120,
-            ),
-            first: clean(String(s.preview || ''), 120),
-            last: moment(s.last_active ?? s.started_at),
-            current: id === this.#session,
-          });
+        if (!id || found.has(id)) continue;
+        const first = opening(String(s.preview || ''));
+        found.set(id, {
+          id,
+          title: clean(
+            String(s.title || first)
+              .trim()
+              .split('\n')[0],
+            120,
+          ),
+          first: clean(first, 120),
+          last: moment(s.last_active ?? s.started_at),
+          current: id === this.#session,
+        });
       }
       if (found.size >= most) break;
     }
@@ -486,7 +498,7 @@ export class HermesLink implements Backend {
         [...this.#asks.values()].some((w) => w.run === id) ? 'needs' : first ? 'working' : 'queued',
         '',
       );
-      if (!first && !sent.joined) waiting.push([id, pictured(sent.text, sent.pictures.length)]);
+      if (!first && !sent.joined) waiting.push([id, shown(sent.text, sent.files)]);
       first = false;
     }
     this.#store.state.hermes.waiting = waits(waiting);
@@ -508,7 +520,7 @@ export class HermesLink implements Backend {
       if (ENDED.has(run.status))
         return this.#over(id, run.status === 'completed' ? 'done' : run.status === 'cancelled' ? 'stopped' : 'error');
       this.#sync(id, run);
-      await this.#follow(id, { text, pictures: [], joined: false, extra: this.#extra() });
+      await this.#follow(id, { text, files: [], joined: false, extra: this.#extra() });
     } catch {
       this.#over(id, 'stopped');
     }
@@ -545,7 +557,7 @@ export class HermesLink implements Backend {
   }
 
   /** Follows one request to its end, also when Hermes restarts in the middle of it. */
-  async #follow(id: string, sent: Sent, again = true): Promise<void> {
+  async #follow(id: string, sent: Asked, again = true): Promise<void> {
     this.#runs.set(id, sent);
     const session = this.#session;
     let end = '';
@@ -625,7 +637,7 @@ export class HermesLink implements Backend {
     this.#finish('idle', 'Ready for a request', id);
   }
   /** The conversation is locked by a reply lost before this app started, so its run is not known here. Goes on in a new conversation. */
-  async #move(id: string, sent: Sent, session: string, again: boolean): Promise<void> {
+  async #move(id: string, sent: Asked, session: string, again: boolean): Promise<void> {
     if (this.#session === session) {
       this.#choose(`booth-${randomUUID()}`);
       this.#store.line(
@@ -910,16 +922,21 @@ export class HermesLink implements Backend {
   }
 
   /** Returns the ID of the request, or nothing when it only adds to the one Hermes is on. */
-  async send(text: string, when: 'now' | 'next', pictures: string[] = []): Promise<string> {
+  async send(text: string, when: 'now' | 'next', files: Sent[] = []): Promise<string> {
     this.#up();
+    const pdf = files.find((f) => f.uri.startsWith('data:application/pdf'));
+    if (pdf)
+      throw new Refused(`Hermes does not take PDFs from here. Give "${clean(pdf.name, 80)}" to OpenCode instead.`);
+    if (files.reduce((n, f) => n + f.uri.length, 0) > MOST_BODY)
+      throw new Refused('Those files are too large together for Hermes.');
     const busy = this.#runs.size > 0;
     // What is added to a running request has to say the same about models, or Hermes lets it wait its turn.
     const now = when === 'now' ? this.#runs.get(this.#first() ?? '') : undefined;
-    const sent: Sent = { text, pictures, joined: false, extra: now?.extra ?? this.#extra() };
+    const sent: Asked = { text, files, joined: false, extra: now?.extra ?? this.#extra() };
     const run = await this.#submit(sent, when === 'now' ? 'steer' : 'queue');
     // Hermes says where it ended up: a request with pictures waits its turn, also when it was meant for now.
     sent.joined = when === 'now' && busy && (run.delivery ?? 'steered') === 'steered';
-    this.#store.line(HERMES, 'you', pictured(text, pictures.length));
+    this.#store.line(HERMES, 'you', shown(text, files));
     void this.#follow(run.run_id, sent);
     this.#show('working', 'Thinking');
     return sent.joined ? '' : run.run_id;
@@ -934,7 +951,7 @@ export class HermesLink implements Backend {
       ...(instructions && { instructions }),
     };
   }
-  #submit(sent: Sent, how: 'steer' | 'queue'): Promise<Run> {
+  #submit(sent: Asked, how: 'steer' | 'queue'): Promise<Run> {
     return this.#api<Run>(
       'POST',
       '/v1/runs',
@@ -948,7 +965,7 @@ export class HermesLink implements Backend {
         throw new Refused(
           'Hermes does not take its own commands from here. To start over, send /new or press New conversation.',
         );
-      return this.send(a.text, a.when, a.pictures);
+      return this.send(a.text, a.when, a.files);
     }
     this.#up();
     if (a.type === 'continue') return this.#back(a.talk);
@@ -967,7 +984,7 @@ export class HermesLink implements Backend {
       const sent = this.#runs.get(a.message);
       if (!sent || sent.joined || this.#first() === a.message || !(await this.#withdraw(a.message)))
         throw new Refused('Hermes has already started on that message.');
-      return pictured(sent.text, sent.pictures.length);
+      return shown(sent.text, sent.files);
     }
     if (a.type === 'stop') {
       for (const id of this.#runs.keys())

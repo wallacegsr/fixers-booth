@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Sent } from './attach.ts';
 import { EVERY, knownZone, minutes, nextTime, type Every } from './clock.ts';
 import { keep } from './files.ts';
 import {
@@ -36,8 +37,8 @@ interface Card {
   note: string;
   /** When it starts by itself: also the time of day, which stays the same, and the card of the last time. */
   timing: (Timing & { time: number; last: string }) | null;
-  /** How many pictures went along the last time. They are not kept. */
-  pictures: number;
+  /** How many files went along the last time. They are not kept. */
+  files: number;
   /** The plan or review it carries out, and whether what was said there goes along. */
   from: string;
   along: boolean;
@@ -58,7 +59,7 @@ function saved(v: any): Card['timing'] {
 const LANES = new Set<string>(['todo', 'hermes', 'opencode', 'done']);
 const LIVE = new Set<CardStatus>(['queued', 'working', 'needs', 'paused']);
 const NAME = { hermes: 'Hermes', opencode: 'OpenCode' };
-const WAITING = 'Pictures cannot wait on the board. Start it now, or leave them out.';
+const WAITING = 'Files cannot wait on the board. Start it now, or leave them out.';
 const MOST = 300;
 const MOST_DONE = 80;
 const LANES_ENDED: Lane[] = ['hermes', 'opencode', 'done'];
@@ -149,7 +150,7 @@ export class Board {
             moved: Number(c.moved) || 0,
             note: s(c.note),
             timing: c.lane === 'todo' ? saved(c.timing) : null,
-            pictures: Number(c.pictures) || 0,
+            files: Number(c.files) || 0,
             from: s(c.from),
             along: c.along === true,
             mark: s(c.mark),
@@ -212,7 +213,7 @@ export class Board {
         moved: c.moved,
         note: clean(c.note, 200),
         timing: c.timing && { to: c.timing.to, at: c.timing.at, every: c.timing.every },
-        pictures: c.pictures,
+        files: c.files,
         from: c.from,
         along: c.along,
         mark: c.mark,
@@ -302,7 +303,7 @@ export class Board {
           moved: j.updated,
           note: '',
           timing: null,
-          pictures: 0,
+          files: 0,
           from: j.from,
           along: !!j.from,
           mark: '',
@@ -361,7 +362,7 @@ export class Board {
       moved: Date.now(),
       note: '',
       timing: null,
-      pictures: 0,
+      files: 0,
       from,
       along,
       mark: '',
@@ -370,10 +371,10 @@ export class Board {
     return c;
   }
   /** A request made in the chat with Hermes gets a card as well, so it can be used again. */
-  attach(text: string, ref: string, pictures = 0): void {
+  attach(text: string, ref: string, files = 0): void {
     if (this.#cards.length >= MOST) return;
     const c = this.#add(text, '');
-    c.pictures = pictures;
+    c.files = files;
     c.by = 'hermes';
     c.ref = ref;
     c.status = 'queued';
@@ -383,7 +384,7 @@ export class Board {
     this.#show();
   }
 
-  async #launch(c: Card, to: Agent, before = '', pictures: string[] = []): Promise<void> {
+  async #launch(c: Card, to: Agent, before = '', files: Sent[] = []): Promise<void> {
     const agent = this.#ready(to, c.repo);
     this.#leave(c);
     if (to === 'opencode') c.place ||= 'room';
@@ -391,7 +392,7 @@ export class Board {
     c.by = to;
     c.status = 'queued';
     c.timing = null;
-    c.pictures = pictures.length;
+    c.files = files.length;
     this.#place(c, to, before);
     this.#starting++;
     this.#show();
@@ -403,7 +404,7 @@ export class Board {
               repo: c.repo,
               text: c.text,
               place: c.place || 'room',
-              pictures,
+              files,
               from: c.from,
               along: c.along,
             }
@@ -411,7 +412,7 @@ export class Board {
               type: 'say',
               id: 'hermes',
               when: 'next',
-              pictures,
+              files,
               text: c.repo && !c.text.includes(c.repo) ? `${c.text}\n\nProject: ${c.repo}` : c.text,
             },
       );
@@ -493,12 +494,12 @@ export class Board {
     return this.#cards.some((x) => x.id === c.timing?.last && LIVE.has(x.status));
   }
   /** Starts a card that repeats: it stays where it is, and each time gets a card of its own. */
-  async #copy(c: Card, to: Agent, before = '', pictures: string[] = []): Promise<void> {
+  async #copy(c: Card, to: Agent, before = '', files: Sent[] = []): Promise<void> {
     if (this.#running(c)) throw new Refused('The last one is still running.');
     const run = this.#add(c.text, c.repo, c.place, c.from, c.along);
     if (c.timing) c.timing.last = run.id;
     try {
-      await this.#launch(run, to, before, pictures);
+      await this.#launch(run, to, before, files);
     } catch (e) {
       this.#cards = this.#cards.filter((x) => x !== run);
       throw e;
@@ -530,9 +531,9 @@ export class Board {
       case 'card-add': {
         if ((a.to === 'hermes' || a.to === 'opencode') && !a.timing) {
           this.#ready(a.to, a.repo);
-          await this.#launch(this.#add(a.text, a.repo, a.place, a.from, a.along), a.to, '', a.pictures);
+          await this.#launch(this.#add(a.text, a.repo, a.place, a.from, a.along), a.to, '', a.files);
         } else {
-          if (a.pictures?.length) throw new Refused(WAITING);
+          if (a.files?.length) throw new Refused(WAITING);
           if (a.mark && this.#cards.some((c) => c.mark === a.mark)) break; // pressed twice, or in two windows
           const timing = a.timing ? this.#timed(a.timing, a.repo) : null;
           Object.assign(this.#add(a.text, a.repo, a.place, a.from, a.along), { timing, mark: a.mark ?? '' });
@@ -581,7 +582,7 @@ export class Board {
         }
         const live = LIVE.has(c.status);
         if (live && !a.stop) throw new Refused('It is still running. Stop it first.');
-        if (a.pictures?.length && a.to !== 'hermes' && a.to !== 'opencode') throw new Refused(WAITING);
+        if (a.files?.length && a.to !== 'hermes' && a.to !== 'opencode') throw new Refused(WAITING);
         this.#busy.add(c.id);
         this.#show();
         try {
@@ -596,8 +597,8 @@ export class Board {
             await this.#halt(c);
             if ((c.status as CardStatus) === 'done') throw new Refused('It finished just before it could be stopped.');
           } else await this.#seen(c);
-          if (agent && c.timing?.every) await this.#copy(c, agent, a.before, a.pictures);
-          else if (agent) await this.#launch(c, agent, a.before, a.pictures);
+          if (agent && c.timing?.every) await this.#copy(c, agent, a.before, a.files);
+          else if (agent) await this.#launch(c, agent, a.before, a.files);
           else if (a.to === 'todo') {
             this.#leave(c);
             await this.text(c.id).catch(() => '');

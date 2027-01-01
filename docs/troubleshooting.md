@@ -21,7 +21,8 @@
 | No alerts on your phone | Press **Settings**, then **Send a test**: it says what is wrong. Home Assistant [never says so](install.md#alerts-on-your-phone), so look in its logs |
 | The board is empty after a restart | It needs [a volume on `/data`](install.md#settings) |
 | A scheduled card did not start | The card says why. Fixer's Booth and the agent both have to be running [at that time](your-agents.md#start-it-later-or-again-and-again) |
-| An agent says it can't see a picture | The model it uses can't read pictures. Pick another one under **Settings** |
+| An agent says it can't see a picture or read a PDF | The model it uses can't do that. Pick another one under **Settings**, or send the PDF as a Word document or text |
+| A large file says "That did not go through" | A proxy in front of Fixer's Booth can limit how much is sent at once, such as nginx with `client_max_body_size`. Allow 15 MB |
 | A preview stays empty, or says **Open this from Fixer's Booth** again and again | The browser holds back its sign-in, because the two addresses [don't have the same domain](previews.md#show-the-running-app). **New tab** works then |
 | Fixer's Booth stops loading in one browser after a preview, with error 431 | The app set too many large cookies for the whole domain. Clear the cookies of that domain in the browser |
 | A preview doesn't change by itself | The proxy in front of it has to pass on [WebSocket](previews.md#show-the-running-app) |

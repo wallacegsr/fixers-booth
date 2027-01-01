@@ -1,10 +1,10 @@
 // Made-up agents for looking around and for screenshots. Connects to nothing.
 import { source, type GitAction, type GitDesk } from './git.ts';
+import { shown } from './attach.ts';
 import { BACK, NEW } from './hermes.ts';
 import type { Shots } from './pictures.ts';
 import {
   Refused,
-  pictured,
   type Action,
   type Ask,
   type Backend,
@@ -587,7 +587,7 @@ export class Demo implements Backend {
       j.started = Date.now();
       j.from = a.from ?? '';
       s.jobs.push(j);
-      this.#store.line(j.id, 'you', pictured(a.text, a.pictures?.length ?? 0, !!a.from && a.along));
+      this.#store.line(j.id, 'you', shown(a.text, a.files, !!a.from && a.along));
       this.#set(j, 'working');
       this.#store.changed();
       return j.id;
@@ -619,7 +619,7 @@ export class Demo implements Backend {
         return;
       }
       if (a.type !== 'say') return;
-      this.#store.line('hermes', 'you', pictured(a.text, a.pictures?.length ?? 0));
+      this.#store.line('hermes', 'you', shown(a.text, a.files));
       if (this.#run && a.when === 'now') {
         this.#store.changed();
         return;
@@ -638,7 +638,7 @@ export class Demo implements Backend {
     if (!j || a.type === 'new' || a.type === 'continue' || a.type === 'forget')
       throw new Refused('That job is no longer there.');
     if (a.type === 'say') {
-      const text = pictured(a.text, a.pictures?.length ?? 0);
+      const text = shown(a.text, a.files);
       if (a.when === 'next' && j.status === 'working') j.waiting = [...j.waiting, { id: `demo-${++this.#n}`, text }];
       else this.#store.line(j.id, 'you', text);
       if (j.status !== 'working' && j.status !== 'paused') this.#set(j, 'working');

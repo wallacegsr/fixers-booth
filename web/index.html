@@ -57,9 +57,9 @@
     <div id="list"></div>
 
     <form id="fresh" hidden>
-      <div class="over-box"><h2 id="fresh-title">New job</h2><button type="button" class="mini" id="job-add">Add picture</button></div>
+      <div class="over-box"><h2 id="fresh-title">New job</h2><button type="button" class="mini" id="job-add" title="Pictures, text, code, PDF, Word, Excel and PowerPoint (Ctrl+U)">+ Add files</button></div>
       <textarea id="job" rows="5" maxlength="20000" aria-label="What should be done?"></textarea>
-      <div class="pictures" id="job-pictures" hidden></div>
+      <div class="attached" id="job-files" hidden></div>
       <p class="hint" id="job-hint"></p>
       <label class="pick" id="along-row" hidden><input type="checkbox" id="along"><span>Send the conversation along<small id="along-hint"></small></span></label>
       <div class="set"><span>Who</span>
@@ -90,10 +90,10 @@
       <form id="talk">
         <div id="waiting" hidden></div>
         <textarea id="say" rows="2" maxlength="20000"></textarea>
-        <div class="pictures" id="say-pictures" hidden></div>
+        <div class="attached" id="say-files" hidden></div>
         <div class="row">
           <fieldset id="when" class="seg" aria-label="When it reads this"><label title="It reads this before its next step"><input type="radio" name="when" value="now" checked><span>Next step</span></label><label title="It reads this when it has finished what it is doing"><input type="radio" name="when" value="next"><span>When done</span></label></fieldset>
-          <button type="button" class="mini" id="say-add">Add picture</button>
+          <button type="button" class="mini" id="say-add" title="Pictures, text, code, PDF, Word, Excel and PowerPoint (Ctrl+U)">+ Add files</button>
           <button class="act main" id="send">Send</button>
         </div>
       </form>
