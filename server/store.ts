@@ -22,6 +22,8 @@ export interface Ask {
   fields: Field[];
   /** Why this cannot be approved from here, for example because not all of it can be shown. Denying always works. */
   locked: string;
+  /** Approving it also covers the same command in the rest of that review. */
+  again?: boolean;
   /** When the agent stops waiting for an answer, if it said so. */
   until: number;
 }

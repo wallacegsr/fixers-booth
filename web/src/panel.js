@@ -370,7 +370,13 @@ export function createPanel(
       ];
     // The next request can turn up in the same spot while you are still clicking, so approving starts to work a moment later.
     const yes =
-      q.kind === 'permission' && button('Approve once', 'main', { type: 'approve', id: a.id, ask: q.id }, true);
+      q.kind === 'permission' &&
+      button(
+        q.again ? 'Approve for this review' : 'Approve once',
+        'main',
+        { type: 'approve', id: a.id, ask: q.id },
+        true,
+      );
     if (yes && !hidden && !q.locked)
       setTimeout(() => {
         yes.disabled = false;
@@ -396,7 +402,8 @@ export function createPanel(
             ? 'Show details to approve this.'
             : a.id === 'hermes'
               ? ''
-              : 'Deny stops the job. To let it carry on another way, write why below, then press Deny.',
+              : (q.again ? 'Approving covers only this exact command. ' : '') +
+                'Deny stops the job. To let it carry on another way, write why below, then press Deny.',
         ),
       ];
     const form = el(

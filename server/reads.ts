@@ -837,13 +837,17 @@ export const hunt = ({ at, not, only, skip, hidden, deep }: Tree): string[] => [
   ...['-print', '-quit'],
 ];
 
+const allows = (rules: Rule[], action: string, what: string): boolean =>
+  rules.findLast((r) => fits(r.action, action) && fits(r.resource, what))?.effect === 'allow';
+/** Whether someone's own rules let an agent run these commands without asking. */
+export const runs = (rules: Rule[], commands: string[]): boolean =>
+  commands.length > 0 && commands.every((c) => allows(rules, 'shell', c));
 /**
  * Whether someone's own rules let an agent run these commands and read these files without asking. A rule about reading
  * is meant for the agent's own tool, but "cat" shows the same.
  */
 export function free(rules: Rule[], { files, wide }: Reading, commands: string[]): boolean {
-  const lets = (action: string, what: string): boolean =>
-    rules.findLast((r) => fits(r.action, action) && fits(r.resource, what))?.effect === 'allow';
+  const lets = (action: string, what: string): boolean => allows(rules, action, what);
   const own = rules.filter((r) => fits(r.action, 'read'));
   const last = own.slice(
     Math.max(
@@ -852,8 +856,7 @@ export function free(rules: Rule[], { files, wide }: Reading, commands: string[]
     ),
   );
   return (
-    commands.length > 0 &&
-    commands.every((c) => lets('shell', c)) &&
+    runs(rules, commands) &&
     lets('read', 'any') &&
     // What is not named can't be compared with a rule. The usual one, for .env, is taken care of above.
     (!wide || last.every((r) => r.effect === 'allow' || /^\*\.env(\.\*)?$/.test(r.resource))) &&

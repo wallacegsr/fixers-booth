@@ -9,7 +9,7 @@ import type { Task, Tasks } from './preview.ts';
 import { answer, sse } from './sse.ts';
 import { EARLIER, before, enough, handover, isEarlier, turns, type Carried, type Turn } from './handover.ts';
 import { readOnly, type Rule } from './places.ts';
-import { free, HUNT, hunt, reads, type Reading, type Tree } from './reads.ts';
+import { free, HUNT, hunt, reads, runs, type Reading, type Tree } from './reads.ts';
 import {
   LONG,
   MOST_ASKED,
@@ -111,6 +111,10 @@ interface Session {
   asks: Map<string, Ask>;
   /** Questions that are being answered here. */
   judging: Set<string>;
+  /** The commands in "asks" whose approval counts for the whole review, by question. */
+  same: Map<string, string>;
+  /** The ones you approved so, in the review and its helpers. Only kept for the review itself. */
+  agreed: Set<string>;
   waiting: Map<string, string>;
   /** A command as it was typed, until OpenCode has a message for it. */
   typed: { text: string } | null;
@@ -447,8 +451,8 @@ export class OpenCode implements Backend {
       const s = this.#add(i);
       const old = known.get(i.id);
       if (!old) return s;
-      const { branch, now, edited, typed, giving, broke, given } = old;
-      return Object.assign(s, { branch, now, edited, typed, giving, broke, given });
+      const { branch, now, edited, typed, giving, broke, given, agreed } = old;
+      return Object.assign(s, { branch, now, edited, typed, giving, broke, given, agreed });
     };
     for (const i of page.data) {
       const s = add(i);
@@ -468,12 +472,7 @@ export class OpenCode implements Backend {
           for (const m of await list('message?type=assistant&limit=3&order=desc'))
             for (const c of m.content ?? [])
               if (c.type === 'tool') this.#command(s, `${m.id}/${c.id}`, c.name, c.state?.input);
-        await Promise.all(
-          asks.map(async (a) => {
-            const reading = this.#reading(s, a);
-            if (!reading || !(await this.#answer(s, a, reading))) this.#permission(s, a);
-          }),
-        );
+        await Promise.all(asks.map((a) => this.#judge(s, a)));
         for (const f of forms) this.#form(s, f);
       }),
     );
@@ -862,6 +861,8 @@ export class OpenCode implements Backend {
       branch: '',
       asks: new Map(),
       judging: new Set(),
+      same: new Map(),
+      agreed: new Set(),
       waiting: new Map(),
       typed: null,
       giving: null,
@@ -885,18 +886,32 @@ export class OpenCode implements Backend {
     if ((tool === 'shell' || tool === 'bash') && typeof command === 'string' && typeof workdir === 'string')
       s.commands.set(id, input);
   }
+  /** What the shell was given, when that is all there is to a request to run something. */
+  #input(s: Session, a: Asking): { command: string; workdir?: string; background?: unknown } | null {
+    const input = s.commands.get(`${a.source?.messageID}/${a.source?.id}`);
+    const usual = ['command', 'workdir', 'timeout', 'background', 'description'];
+    return a.action === 'shell' &&
+      input &&
+      Object.keys(input).every((k) => usual.includes(k)) &&
+      a.resources.every((r) => input.command.includes(r))
+      ? input
+      : null;
+  }
   /**
    * What a command reads, when that is all it can do and the job asks only because Fixer's Booth told it to. Then nobody has
    * to be asked, unless the settings of OpenCode say so.
    */
   #reading(s: Session, a: Asking): Reading | null {
-    const input = s.commands.get(`${a.source?.messageID}/${a.source?.id}`);
+    const input = this.#input(s, a);
     const place = this.#root(s.id)?.place;
-    if (a.action !== 'shell' || !input || (place !== 'street' && place !== 'alley')) return null;
-    const usual = ['command', 'workdir', 'timeout', 'background', 'description'];
-    return Object.keys(input).every((k) => usual.includes(k)) && a.resources.every((r) => input.command.includes(r))
-      ? reads(input.command, s.dir, input.workdir)
-      : null;
+    return input && (place === 'street' || place === 'alley') ? reads(input.command, s.dir, input.workdir) : null;
+  }
+  /** What has to be the same for an approval to count again in the same review. Every command starts in a new shell, so this is all of it. */
+  #same(s: Session, a: Asking): string {
+    const input = this.#input(s, a);
+    return input && this.#root(s.id)?.place === 'alley'
+      ? JSON.stringify([s.dir, input.workdir ?? '', input.command, input.background ?? false])
+      : '';
   }
   /** Whether there are files such as .env in the folders a command shows everything from. Also when that is not certain. */
   async #secrets(dir: string, { trees }: Reading): Promise<boolean> {
@@ -906,24 +921,33 @@ export class OpenCode implements Backend {
     };
     return (await Promise.all(trees.map(look))).includes(true);
   }
-  /** Approves such a command, or returns false when it is for you to decide after all. */
-  async #answer(s: Session, a: Asking, reading: Reading): Promise<boolean> {
+  /** Shows you what a job asks. A command that can only read, or that you approved before in this review, is approved instead. */
+  async #judge(s: Session, a: Asking): Promise<void> {
+    const reading = this.#reading(s, a);
+    let same = this.#same(s, a);
+    if (!reading && !same) return this.#permission(s, a);
     s.judging.add(a.id);
+    const over = (): boolean => !s.judging.has(a.id); // it was stopped, or answered elsewhere
     try {
       const rules = (await this.#workers(s.dir)).find((w) => w.id === s.agent)?.permissions ?? [];
-      if (!s.judging.has(a.id)) return true; // it was stopped, or answered elsewhere
-      if (!free(rules, reading, a.resources)) return false;
-      if (reading.trees.length && (await this.#secrets(s.dir, reading))) return false;
-      if (!s.judging.has(a.id)) return true;
-      await this.#api('POST', `/api/session/${s.id}/permission/${a.id}/reply`, { decision: 'once' });
-      return true;
+      if (!runs(rules, a.resources)) same = '';
+      const fine =
+        (same !== '' && this.#root(s.id)?.agreed.has(same)) ||
+        (reading &&
+          free(rules, reading, a.resources) &&
+          !(reading.trees.length && (await this.#secrets(s.dir, reading))));
+      if (fine && !over()) {
+        await this.#api('POST', `/api/session/${s.id}/permission/${a.id}/reply`, { decision: 'once' });
+        s.judging.delete(a.id);
+      }
     } catch {
-      return !s.judging.has(a.id);
-    } finally {
-      s.judging.delete(a.id);
+      same = '';
     }
+    if (over() || this.#sessions.get(s.id) !== s) return;
+    s.judging.delete(a.id);
+    this.#permission(s, a, same);
   }
-  #permission(s: Session, a: Asking): void {
+  #permission(s: Session, a: Asking, same = ''): void {
     // OpenCode asks about each command in a line on its own. What will run is the whole line, so that is what you see.
     const input = s.commands.get(`${a.source?.messageID}/${a.source?.id}`);
     const line = input && [input.command, ...(input.workdir ? [`In the folder ${input.workdir}`] : [])];
@@ -977,8 +1001,10 @@ export class OpenCode implements Backend {
       changes,
       fields: [],
       locked,
+      again: same !== '',
       until: 0,
     });
+    if (same) s.same.set(a.id, same);
   }
   #form(s: Session, f: { id: string; title: string; fields: any[] }): void {
     const fields: Field[] = [];
@@ -1191,24 +1217,26 @@ export class OpenCode implements Backend {
         break;
       case 'permission.asked': {
         const a = data as Asking;
-        const show = (): void => {
-          this.#permission(s, a);
+        void this.#judge(s, a).then(() => {
+          if (!s.asks.has(a.id)) return;
           say('note', this.#asked(s, a.id));
-        };
-        const reading = this.#reading(s, a);
-        if (!reading) show();
-        else
-          void this.#answer(s, a, reading).then((done) => {
-            if (done || this.#sessions.get(id) !== s) return;
-            show();
-            this.#stale = true;
-            this.#store.changed();
-          });
+          this.#stale = true;
+          this.#store.changed();
+        });
         break;
       }
       case 'permission.replied':
         s.judging.delete(data.requestID);
-        if (s.asks.delete(data.requestID)) say('note', data.reply === 'reject' ? 'Denied' : 'Approved');
+        if (s.asks.delete(data.requestID))
+          say(
+            'note',
+            data.reply === 'reject'
+              ? 'Denied'
+              : root.agreed.has(s.same.get(data.requestID) ?? '')
+                ? 'Approved for this review'
+                : 'Approved',
+          );
+        s.same.delete(data.requestID);
         break;
       case 'form.created':
         this.#form(s, data.form);
@@ -1250,6 +1278,7 @@ export class OpenCode implements Backend {
     s.now = '';
     s.asks.clear();
     s.judging.clear();
+    s.same.clear();
     s.tools.clear();
     s.commands.clear();
     if (this.#held.has(s.id)) {
@@ -1608,10 +1637,19 @@ export class OpenCode implements Backend {
           s.viewed = s.idle;
         }
         break;
-      case 'approve':
+      case 'approve': {
         if (asker!.asks.get(a.ask)!.locked) throw new Refused(asker!.asks.get(a.ask)!.locked);
-        await this.#api('POST', `/api/session/${asker!.id}/permission/${a.ask}/reply`, { decision: 'once' });
+        const same = asker!.same.get(a.ask);
+        const fresh = same !== undefined && !s.agreed.has(same);
+        if (fresh) s.agreed.add(same);
+        try {
+          await this.#api('POST', `/api/session/${asker!.id}/permission/${a.ask}/reply`, { decision: 'once' });
+        } catch (e) {
+          if (fresh) s.agreed.delete(same);
+          throw e;
+        }
         break;
+      }
       case 'deny': {
         const ask = asker!.asks.get(a.ask)!;
         if (ask.kind !== 'permission') await this.#api('DELETE', `/api/session/${asker!.id}/form/${a.ask}`);

@@ -81,7 +81,13 @@ You are still asked when a line could do anything else, or when that isn't certa
 - a search that would also show a `.env` file, such as `grep -r` in a folder that has one.
   `rg` skips names that start with a dot, so it only stops for names such as `prod.env`
 
-Your own OpenCode settings come first. If they ask about a command, you are asked here too.
+In a review, approving a command also covers exactly the same command for the rest of that
+review and its helpers, so running `npm test` again doesn't ask you again. A change to the
+line or its folder does, and so does a new review or a restart of Fixer's Booth. Under Plan,
+you approve each command once.
+
+Your own OpenCode settings come first. If they ask about a command, you are asked here too,
+every time.
 
 Jobs that Hermes starts, or you start elsewhere, are under Build, or under Plan if they use
 OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.

@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fits, handOver, readOnly } from '../server/places.ts';
-import { PIC, asFile, sleep, startBridge, until } from './bridge.mjs';
+import { PIC, asFile, door, sleep, startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 import { named } from '../web/src/changes.js';
 import { titleOf } from '../web/src/places.js';
@@ -68,10 +68,11 @@ test('Hermes is asked to propose jobs, and hears which models were picked', () =
 const missing = spawnSync('opencode', ['--version']).status !== 0 && 'OpenCode is not installed here';
 describe('places with a real OpenCode that allows everything', { skip: missing }, () => {
   let rig;
+  let way;
   let booth;
   const data = mkdtempSync(join(tmpdir(), 'booth-places-'));
   const env = () => ({
-    OPENCODE_URL: rig.url,
+    OPENCODE_URL: way.url,
     OPENCODE_PASSWORD: rig.password,
     BOOTH_WORKSPACE: rig.work,
     BOOTH_DATA: data,
@@ -88,11 +89,13 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
   const call = (rest) => rig.model.calls.find((c) => c.rest === rest);
   const set = (place, model) => booth.act({ type: 'place', place, model });
   before(async () => {
-    rig = await openCodeRig({ permissions: [all] });
+    rig = await openCodeRig({ permissions: [all, shell('node -p *', 'ask')] });
+    way = await door(rig.url);
     booth = await open();
   });
   after(async () => {
     await booth?.stop();
+    way?.close();
     await rig?.stop();
     rmSync(data, { recursive: true, force: true });
   });
@@ -406,6 +409,50 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     booth = await open();
     assert.deepEqual(booth.state.places, { hermes: null, street: null, room: null, alley: null });
     assert.match(booth.output(), /could not be read/);
+  });
+  test('what you approve in a review counts again there, and nowhere else', async () => {
+    const begin = async (text, place) => {
+      await start(text, place);
+      await booth.lines((await booth.is(text, 'done')).id); // like someone who has it open
+      return text;
+    };
+    /** Has a job do more, approves what it asks, and says how long that counts. */
+    const asked = async (title, text) => {
+      const was = booth.seen.length;
+      const { id, ended } = booth.job(title);
+      const over = () => booth.job(title).status === 'done' && booth.job(title).ended > ended;
+      await booth.act({ type: 'say', id, text, when: 'now' });
+      const ask = await until(() => booth.job(title).ask || over(), text);
+      if (ask === true) {
+        assert.ok(!booth.seen.slice(was).some((x) => x.jobs?.some((j) => j.title === title && j.ask)));
+        return 'no';
+      }
+      await booth.act({ type: 'approve', id, ask: ask.id });
+      await until(over, 'the end of ' + text);
+      return ask.again ? 'for the review' : 'once';
+    };
+    const test = 'run node -e 11';
+    const inGit = 'tool shell ' + JSON.stringify({ command: 'node -e 11', workdir: '.git' });
+    const mine = await begin('say my review', 'alley');
+    assert.equal(await asked(mine, test), 'for the review');
+    assert.ok((await booth.lines(booth.job(mine).id)).some((l) => l.text === 'Approved for this review'));
+    assert.equal(await asked(mine, test), 'no');
+    assert.equal(await asked(mine, 'delegate ' + test), 'no', 'a helper of it');
+    way.cut();
+    await until(() => booth.state.links.opencode !== 'up', 'the break');
+    await until(() => booth.state.links.opencode === 'up', 'OpenCode again');
+    assert.equal(await asked(mine, test), 'no', 'after the connection was gone for a moment');
+    assert.equal(await asked(mine, 'run node  -e 11'), 'for the review', 'anything else in the line');
+    assert.equal(await asked(mine, inGit), 'for the review', 'another folder');
+    assert.equal(await asked(mine, inGit), 'no');
+    for (let i = 0; i < 2; i++)
+      assert.equal(await asked(mine, 'run node -p 11'), 'once', 'your own settings ask about this one');
+    assert.equal(await asked(await begin('say other review', 'alley'), test), 'for the review', 'another review');
+    const plan = await begin('say some plan', 'street');
+    for (let i = 0; i < 2; i++) assert.equal(await asked(plan, test), 'once', 'a plan');
+    await booth.stop(); // what was approved is not kept
+    booth = await open();
+    assert.equal(await asked(mine, test), 'for the review');
   });
   test('a review searches and loops unasked, unless there are secrets in that folder', async () => {
     const lines = [

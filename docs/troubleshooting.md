@@ -15,7 +15,7 @@
 | Hermes describes jobs, but there is no **Put on the board** | Its model didn't use the right form. Ask for "jobs for OpenCode, as job blocks", or [pick a stronger model](places.md#choosing-a-model-for-each) for Hermes |
 | A job that Hermes started itself uses another model than you picked | Hermes is [asked to use yours](places.md#choosing-a-model-for-each), but decides itself. Put the job on [the board](your-agents.md#from-a-big-idea-to-jobs) and start it from there |
 | No 3D picture, and no **Plan**, **Build** and **Review** at the top | The browser can't use WebGL 2. Turn on hardware acceleration in its settings, or use another one. The board, the projects and the list of agents work without it |
-| **Approve once** stays grey | The page can't show everything that would run, and says why above the button. Deny it, or approve it in OpenCode or Hermes. If the details are hidden, press **Show details** first |
+| The approve button stays grey | The page can't show everything that would run, and says why above the button. Deny it, or approve it in OpenCode or Hermes. If the details are hidden, press **Show details** first |
 | Projects says that a folder belongs to another user | Hermes and OpenCode run as different users in their containers. Give the folder to the user OpenCode runs as, with `chown -R` |
 | A repository can't be cloned or pushed | If it's private, or for a push, [let Git sign in](install.md#let-git-sign-in) |
 | No alerts on your phone | Press **Settings**, then **Send a test**: it says what is wrong. Home Assistant [never says so](install.md#alerts-on-your-phone), so look in its logs |

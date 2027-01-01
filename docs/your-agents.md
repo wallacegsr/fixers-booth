@@ -69,7 +69,8 @@ for "jobs for OpenCode, as job blocks".
   [how that works](#files-and-commands-of-a-project).
 - **Approve something once, deny it, or deny it with a reason** so the job carries on
   another way. You see the whole command, or the lines that would change in a file. There
-  is no "always allow".
+  is no "always allow", but in a review, approving a command covers exactly that command
+  for the rest of it.
 - **Answer questions** from both agents. Hermes doesn't wait for long, so its questions say
   until when.
 - **Comment on what it changed.** On the **Changed files** tab, open a file and press the +

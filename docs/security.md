@@ -29,7 +29,10 @@ Please report security problems [privately](../SECURITY.md).
 
 ## What agents may do
 
-- There is no "always allow". Every approval counts once.
+- There is no "always allow". An approval counts once, except in a review: there it also
+  covers [exactly the same command](places.md#commands-that-only-read) for the rest of that
+  review. A command such as `npm test` runs what is in the project at that moment, also
+  when another job has changed it since you approved.
 - You see all of what you approve: the whole command, the lines that change in a file, or
   what a tool is given. Characters you could not see are spelled out. Nothing is masked
   here, because a mask could hide what a command does, though Hermes masks keys itself

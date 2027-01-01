@@ -115,7 +115,8 @@ it from another machine.
 
 - **The browser never gets your OpenCode password or Hermes key.** It can only ask for a
   fixed list of actions.
-- **There is no "always allow".** Every approval counts once.
+- **There is no "always allow".** An approval counts once. In a review, it also covers
+  exactly the same command later on.
 - **The page loads nothing from other sites**, and there is no tracking. Alerts to your
   phone are off until you give them an address.
 - **What agents write is neither saved nor logged.** Only the board and your choice of
