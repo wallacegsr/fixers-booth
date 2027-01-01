@@ -76,10 +76,10 @@ Each job is a person at a desk, and the lights around them show how it's going.
   </tr>
 </table>
 
-A plan goes to Build with one click, and so does what a review found. Each place can have
-a model of its own, and so can Hermes: pick them on the page, and add your own Ollama there
-too. [The three places](docs/places.md) has the rest, down to what the koi
-mean.
+A plan goes to Build with one click, a build to Review, and what the review found back to
+Build. Each place can have a model of its own, and so can Hermes: pick them on the page, and
+add your own Ollama there too. [The three places](docs/places.md) has the rest, down to
+what the koi mean.
 
 ## Getting started
 

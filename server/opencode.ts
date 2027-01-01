@@ -6,7 +6,7 @@ import { MOST_OUT } from './git.ts';
 import { picture } from './pictures.ts';
 import type { Task, Tasks } from './preview.ts';
 import { answer, sse } from './sse.ts';
-import { EARLIER, enough, handover, turns, type Carried, type Turn } from './handover.ts';
+import { EARLIER, enough, handover, isEarlier, turns, type Carried, type Turn } from './handover.ts';
 import { readOnly, type Rule } from './places.ts';
 import { free, reads, type Reading } from './reads.ts';
 import {
@@ -205,7 +205,7 @@ const placeIn = (metadata: any): Place | '' => {
 const said = (m: { text?: string; files?: { name?: string; description?: string }[] }): string => {
   const files = m.files ?? [];
   const earlier = files.find((f) => f.name === EARLIER);
-  const text = pictured(String(m.text ?? ''), files.length - (earlier ? 1 : 0), !!earlier);
+  const text = pictured(String(m.text ?? ''), files.filter((f) => !isEarlier(f.name)).length, !!earlier);
   return earlier?.description ? `${text}\n[${earlier.description}]` : text;
 };
 /** Only pictures sent along with a prompt end up here, never an address OpenCode would have to open. */
@@ -1630,7 +1630,8 @@ export class OpenCode implements Backend {
       next = page.data.length && page.cursor?.next ? `cursor=${encodeURIComponent(page.cursor.next)}` : undefined;
     }
     const first = next ? (await get('type=user&limit=1&order=asc')).data.filter((m) => !read.has(m.id)) : [];
-    return handover([...first.flatMap(turns), ...all], request, first.length > 0);
+    const built = (placeIn(data.metadata) || (data.agent === 'plan' ? 'street' : 'room')) === 'room';
+    return handover([...first.flatMap(turns), ...all], request, first.length > 0, built);
   }
   async #begin({ repo, text, place, pictures, from = '', along }: Action & { type: 'start' }): Promise<string> {
     if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');

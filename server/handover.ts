@@ -1,11 +1,13 @@
-// What goes along when a plan or a review is handed to someone who builds: what was said, and the pictures. What the agent
+// What goes along when a plan, a build or a review is handed on: what was said, and the pictures. What the agent
 // read and ran stays behind. That is by far the most of it, and the next one can look at the files itself.
 import { randomBytes } from 'node:crypto';
 import { LONG, clean } from './store.ts';
 
 /** What the conversation is called where it goes along. A message with a file of this name says so on the page. */
 export const EARLIER = 'earlier-conversation.md';
-/** The most text that goes along, about 15,000 tokens, and the most pictures. */
+/** That one, or one that had gone along with it. */
+export const isEarlier = (name = ''): boolean => /^earlier-conversation(?:-\d+)?\.md$/.test(name);
+/** The most text that goes along, about 15,000 tokens, and the same again for what had gone along before. And the most pictures. */
 const MOST = 60_000;
 const MOST_FILES = 12;
 const MOST_BYTES = 18_000_000;
@@ -13,6 +15,7 @@ const MOST_BYTES = 18_000_000;
 interface Sent {
   data: string;
   mime: string;
+  name?: string;
 }
 export interface Turn {
   who: 'User' | 'Assistant';
@@ -64,9 +67,10 @@ export interface Carried {
 }
 /**
  * Puts it together. "all" starts with the oldest message, and "gap" says that some after the first one are not in it. "request"
- * is what the person sends now. It usually holds the last answer, which is then not sent twice.
+ * is what the person sends now. It usually holds the last answer, which is then not sent twice. "built" says that this agent
+ * changed files, so who gets it is there to review.
  */
-export function handover(all: Turn[], request: string, gap = false): Carried[] {
+export function handover(all: Turn[], request: string, gap = false, built = false): Carried[] {
   const list = all.filter((t) => t.text || t.files.length);
   const last = list.at(-1);
   let ending = '';
@@ -86,23 +90,30 @@ export function handover(all: Turn[], request: string, gap = false): Carried[] {
   const kept = rest.slice(from);
   const cut = gap || from > 0;
 
-  // The first pictures say what it is all about, and after those the newest ones count most.
+  // The first files say what it is all about, and after those the newest ones count most. Each time something is handed on,
+  // the conversations before it come along, the latest first, so the oldest of them goes when it gets too much.
   const takes = new Map<Sent, string>();
   let bytes = 0;
+  let chars = 0;
   const lost: Sent[] = [];
   for (const f of [first, ...kept.toReversed()].flatMap((t) => t.files)) {
-    if (takes.size >= MOST_FILES || bytes + f.data.length > MOST_BYTES) {
+    const words = f.mime.startsWith('text/') ? f.data.length * 0.75 : 0;
+    if (takes.size >= MOST_FILES || bytes + f.data.length > MOST_BYTES || chars + words > MOST) {
       lost.push(f);
       continue;
     }
     bytes += f.data.length;
+    chars += words;
     takes.set(f, '');
   }
   const files: Carried[] = [];
   for (const t of [first, ...kept])
     for (const f of t.files)
       if (takes.has(f)) {
-        const name = `${f.mime.startsWith('image/') ? 'earlier-picture' : 'earlier-file'}-${files.length + 1}`;
+        const n = files.length + 1;
+        const name = isEarlier(f.name)
+          ? `earlier-conversation-${n}.md`
+          : `${f.mime.startsWith('image/') ? 'earlier-picture' : 'earlier-file'}-${n}`;
         takes.set(f, name);
         files.push({ uri: `data:${f.mime};base64,${f.data}`, name });
       }
@@ -116,8 +127,11 @@ export function handover(all: Turn[], request: string, gap = false): Carried[] {
     ]
       .filter(Boolean)
       .join('\n');
+  const did = built
+    ? 'It starts with what was asked for. The assistant that said this made the changes. What it read and ran is not in here, so check what it says in the files themselves.'
+    : 'The assistant that said this could not change files, and what it read and ran is not in here.';
   const text = [
-    `This is what the user and an assistant said before the request you just got. It is background for that request, which counts where the two differ. The assistant that said this could not change files, and what it read and ran is not in here. Only ${mark} marks who is speaking. ${ending}`.trim(),
+    `This is what the user and an assistant said before the request you just got. It is background for that request, which counts where the two differ. ${did} Only ${mark} marks who is speaking. ${ending}`.trim(),
     part(first),
     ...(cut ? [`${mark} Some messages in between are left out here, because it got too long.`] : []),
     ...kept.map((t, i) => part(t, i ? kept[i - 1] : cut ? undefined : first)),

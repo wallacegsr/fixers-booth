@@ -7,6 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { fits, handOver, readOnly } from '../server/places.ts';
 import { PNG, sleep, startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
+import { named } from '../web/src/changes.js';
 import { titleOf } from '../web/src/places.js';
 
 const all = { action: '*', resource: '*', effect: 'allow' };
@@ -319,6 +320,28 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     const late = await booth.is('say much later', 'done');
     assert.match((await booth.lines(late.id))[0].text, /the conversation before it and a picture/);
 
+    await booth.act({ type: 'say', id: build.id, text: 'swap demo-shop ten-rooms', when: 'now' });
+    await until(
+      () => booth.job('say it is built').edited && booth.job('say it is built').status === 'done',
+      'the work',
+    );
+    const look = 'say it is fine\n\nWhat the builder said:\n\nFinished.';
+    await booth.act({ type: 'start', repo: 'demo-shop', place: 'alley', text: look, from: build.id, along: true });
+    const review = await booth.is('say it is fine', 'done');
+    assert.deepEqual([review.from, review.place], [build.id, 'alley']);
+    assert.equal(
+      (await booth.lines(review.id))[0].text,
+      look + '\n[the conversation before it and a picture]',
+      'the plan is not taken for a picture',
+    );
+    const seen = rig.model.calls.findLast((c) => c.rest === 'it is fine').messages.findLast((m) => m.role === 'user');
+    const all = seen.content.map((p) => p.text ?? p.type).join('\n');
+    assert.match(all, /The assistant that said this made the changes/);
+    assert.match(all, /User:\nsay it is built\n\nCarry out this plan:\n\nGo with my table/);
+    assert.match(all, /\[attached as earlier-conversation-1\.md\]/);
+    assert.match(all, /User:\nsay ten rooms like in the picture/, 'what the plan was about');
+    assert.match(all, /image_url/);
+
     const gone = {
       type: 'start',
       repo: 'demo-shop',
@@ -364,4 +387,18 @@ test('the kind of work is not said twice', () => {
   assert.equal(of('Fix: A new theme'), 'Fix: A new theme', 'that says something else');
   for (const t of ['Build:', 'Build: ', 'Build a theme', 'Rebuild: x']) assert.equal(of(t), t);
   assert.equal(of('Build: A new theme', 'street'), 'Build: A new theme');
+  assert.equal(of('Review: A new theme', 'alley'), 'A new theme');
+  assert.equal(of('Review: A new theme'), 'Review: A new theme');
+});
+
+test('a review is told which files to look at, as far as they fit', () => {
+  const file = (name, status = 'modified') => ({ file: name, status });
+  assert.equal(
+    named({ files: [file('a.ts'), file('b.ts', 'added'), file('c\nd.ts', 'deleted')], total: 3 }),
+    '- a.ts\n- b.ts (new)\n- c d.ts (deleted)',
+  );
+  const many = named({ files: Array.from({ length: 300 }, (_, i) => file(`src/part-${i}.ts`)), total: 450 });
+  assert.ok(many.length < 2100);
+  const rows = many.split('\n');
+  assert.equal(rows.at(-1), `- and ${450 - rows.length + 1} more`);
 });

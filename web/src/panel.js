@@ -1,5 +1,5 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
-import { createChanges } from './changes.js';
+import { createChanges, named } from './changes.js';
 import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable, soon } from './dom.js';
 import { createLog, join } from './log.js';
 import { createPictures } from './pictures.js';
@@ -14,11 +14,30 @@ const span = (ms) => {
   return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
-/** What plans or reviews can't change files itself, so what it says can go to someone who builds. */
+const bare = (title) => title.replace(/^(?:(?:Build|Fix|Review): +)+(?=\S)/, ''); // or every round would add a word
+/** Where the last answer of a job can go next: from a plan to a build, from there to a review, and back. */
 const HAND_ON = {
-  street: { button: 'Build this', title: 'Build this plan', start: (t) => `Build: ${t}\n\nCarry out this plan:` },
-  alley: { button: 'Back to Build', title: 'Back to Build', start: (t) => `Fix: ${t}\n\nFix what this review found:` },
+  street: {
+    to: 'room',
+    button: 'Build this',
+    title: 'Build this plan',
+    start: (t) => `Build: ${t}\n\nCarry out this plan:`,
+  },
+  room: {
+    to: 'alley',
+    button: 'Review this',
+    title: 'Review this build',
+    start: (t, files) =>
+      `Review: ${bare(t)}\n\nReview the work below. Check the code itself, not only what is said about it. Compare it with what was asked for, and look for missing parts, bugs, security problems and missing tests. List what you find, the most serious first, with the file and line. If it is fine, say so.\n\nFiles it changed, which may already be committed:\n${named(files)}\n\nWhat the builder said:`,
+  },
+  alley: {
+    to: 'room',
+    button: 'Back to Build',
+    title: 'Back to Build',
+    start: (t) => `Fix: ${bare(t)}\n\nFix what this review found:`,
+  },
 };
+const OPEN = { street: 'Open the new job', room: 'Open the build', alley: 'Open the review' };
 
 export function createPanel(
   root,
@@ -116,6 +135,7 @@ export function createPanel(
     list: listOf,
     patch,
     review,
+    onList: () => render(),
     send(id) {
       const all = [...review.of(id)];
       const text = message(all);
@@ -484,8 +504,9 @@ export function createPanel(
     const app = a.id === 'hermes' ? 'Hermes' : 'OpenCode';
     const page =
       a.id === 'hermes' ? state.pages.hermes : state.pages.opencode && state.pages.opencode + encodeURIComponent(a.id);
-    changes.show(a.id === 'hermes' ? '' : a.id, `${a.edited}/${a.status}`);
-    const made = !!HAND_ON[a.place] && !live && !!answer(a.id);
+    changes.show(a.id === 'hermes' ? '' : a.id, `${a.edited}/${live}`);
+    // A build without changes has nothing to review.
+    const made = !!HAND_ON[a.place] && !live && !!answer(a.id) && (a.place !== 'room' || !!changes.now()?.total);
     // Once its last answer has been handed on, this leads to where it went. A newer answer can be handed on again.
     const next = made && state.jobs.findLast((j) => j.from === a.id && j.started >= a.ended);
     const waits = made && !next && state.cards.find((c) => c.from === a.id && c.lane === 'todo' && c.moved >= a.ended);
@@ -493,7 +514,7 @@ export function createPanel(
       'acts',
       [a.id, a.status, up, state.canPause, page, made, next?.id, waits?.id, a.repo, state.preview],
       () => [
-        next && button(next.place === 'room' ? 'Open the build' : 'Open the new job', 'main', () => go(next.id)),
+        next && button(OPEN[next.place], 'main', () => go(next.id)),
         waits && button('Open the card', 'main', () => void edit(waits)),
         made && !next && !waits && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
         a.id !== 'hermes' &&
@@ -609,8 +630,8 @@ export function createPanel(
   const aim = (place) => {
     fresh.querySelector(`[name=place][value=${place}]`).checked = true;
   };
-  const slot = () => (card ? 'card ' + card.id : plan ? 'plan ' + plan.id : 'new');
-  /** The last thing an agent said: a plan, or what a review found. */
+  const slot = () => (card ? 'card ' + card.id : plan ? `plan ${plan.id} ${plan.ended}` : 'new');
+  /** The last thing an agent said: a plan, what was built, or what a review found. */
   const answer = (id) => (logs.get(id) ?? []).findLast((l) => l.kind === 'agent')?.text ?? '';
   const via = () => fresh.querySelector('[name=via]:checked').value;
   function renderNew() {
@@ -642,6 +663,11 @@ export function createPanel(
         : '';
     $('along-row').hidden = to === 'hermes' || !(plan || card?.from);
     $('along').disabled = !!live;
+    const before = plan ?? state.jobs.find((j) => j.id === card?.from);
+    $('along-hint').textContent =
+      before?.place === 'room'
+        ? 'Says what was asked for, such as the plan, and what you both said. Not what commands printed.'
+        : 'What you both said before this, with your pictures. Not what commands printed.';
     $('repo-row').hidden = to === 'hermes' && !card && every() === 'now';
     $('via-hint').textContent = live
       ? same
@@ -745,7 +771,7 @@ export function createPanel(
     $('job').focus();
     fresh.scrollIntoView({ block: 'nearest' });
   }
-  /** Hands a plan, or what a review found, to someone who builds: a new job with that in it, and what was said before it unless you leave that out. You see it first and can still change it. */
+  /** Hands on what a job ended with: a new job with that in it, and what was said before it unless you leave that out. You see it first and can still change it. */
   function build(a) {
     const text = answer(a.id);
     card = null;
@@ -753,10 +779,10 @@ export function createPanel(
     view = 'new';
     setTime(null);
     note.hidden = true;
-    $('job').value = drafts.get(slot()) ?? `${HAND_ON[a.place].start(titleOf(a))}\n\n${text}`;
+    $('job').value = drafts.get(slot()) ?? `${HAND_ON[a.place].start(titleOf(a), changes.now())}\n\n${text}`;
     fresh.querySelector('[value=opencode]').checked = true;
     $('along').checked = true;
-    aim('room');
+    aim(HAND_ON[a.place].to);
     render();
     $('repo').value = state.repos.includes(a.repo) ? a.repo : '';
     renderNew();

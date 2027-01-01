@@ -1,4 +1,4 @@
-// What goes along from a plan or a review to who builds it.
+// What goes along from a plan, a build or a review to who gets it next.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EARLIER, enough, handover, turns } from '../server/handover.ts';
@@ -102,6 +102,38 @@ test('a long conversation keeps its start and its end', () => {
   assert.equal(many.length, 13);
   assert.equal(many[0].description, 'Too long to send whole. Left out: 13 pictures.');
   assert.match(read(many), /a file that is not attached here/);
+});
+
+test('who reviews a build knows what was asked for, and that the builder can be wrong', () => {
+  const talk = [user('Build: a theme\n\nTen rooms.'), agent(text('I start.')), agent(text('All ten are there.'))];
+  const all = (built) =>
+    Buffer.from(
+      handover(talk.flatMap(turns), 'Review: a theme\n\nAll ten are there.', false, built)[0].uri.split(',')[1],
+      'base64',
+    ).toString();
+  assert.match(all(true), /starts with what was asked for.*made the changes.*check what it says/);
+  assert.match(all(true), /User:\nBuild: a theme\n\nTen rooms\./);
+  assert.ok(!all(true).includes('All ten are there.'), 'that is in the request');
+  assert.match(all(false), /could not change files/);
+});
+
+test('each round takes the earlier conversations along, until it gets too much', () => {
+  const earlier = (name, n) => ({
+    data: Buffer.from('x'.repeat(n)).toString('base64'),
+    mime: 'text/plain',
+    source: { type: 'inline' },
+    name,
+  });
+  const files = [earlier(EARLIER, 30_000), earlier('earlier-conversation-2.md', 20_000), picture()];
+  const round = (...more) => hand([user('Fix it', ...files, ...more), agent(text('Done'))], 'Done');
+  assert.deepEqual(
+    round().map((f) => f.name),
+    [EARLIER, 'earlier-conversation-1.md', 'earlier-conversation-2.md', 'earlier-picture-3'],
+  );
+  assert.match(read(round()), /\[attached as earlier-conversation-1\.md\]/);
+  const full = round(earlier('earlier-conversation-3.md', 20_000));
+  assert.equal(full.length, 4, 'the oldest one stays behind');
+  assert.equal(full[0].description, 'Too long to send whole. Left out: 1 file.');
 });
 
 test('only what was sent with a message is attached, and keys stay out', () => {

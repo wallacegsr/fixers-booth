@@ -36,8 +36,11 @@ export const kindOf = (place) =>
     el('img', { src: PLACES[place].icon, alt: '' }),
     el('span', {}, PLACES[place].what),
   );
-/** A plan that was handed on starts with "Build:" in OpenCode, where nothing else tells the two apart. Here the kind stands next to it. */
-export const titleOf = (j) => (j.place === 'room' ? j.title.replace(/^(?:Build: +)+(?=\S)/, '') : j.title);
+/** What was handed on starts with "Build:" or "Review:" in OpenCode, where nothing else tells the jobs apart. Here the kind stands next to it. */
+export const titleOf = (j) => {
+  const word = { room: 'Build', alley: 'Review' }[j.place];
+  return word ? j.title.replace(new RegExp(`^(?:${word}: +)+(?=\\S)`), '') : j.title;
+};
 export const modelName = (c) =>
   c ? c.name + (c.variant ? ` (${c.variant})` : '') : 'the model OpenCode usually takes';
 /**

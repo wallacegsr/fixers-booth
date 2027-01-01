@@ -53,6 +53,7 @@ const STEPS: Record<string, string[]> = {
     'Reading package.json',
   ],
   LYNX: ['Running: git diff main --stat', 'Searching the code for icons/', 'Reading src/icons/index.ts'],
+  FLINT: ['Editing src/settings.ts', 'Running: npm test'],
   HALO: ['Reading src/checkout/index.ts', 'Searching the code for coupon', 'Running: git log --oneline -5'],
   NOVA: [
     'Reading src/icons/build.ts',
@@ -291,6 +292,8 @@ export class Demo implements Backend {
       this.#tool(j.id, this.#step(j, 0));
       if (code === 'HALO') this.#store.line(j.id, 'agent', PLAN);
       if (code === 'LYNX') this.#store.line(j.id, 'agent', REVIEW);
+      if (code === 'FLINT')
+        this.#store.line(j.id, 'agent', 'The settings are in `src/settings.ts` now. Nothing else needed to change.');
       if (code === 'MOTH')
         this.#store.line(j.id, 'agent', `The limit holds at 60 requests a minute. Screenshots are in \`${SHOTS}/\`.`);
     });

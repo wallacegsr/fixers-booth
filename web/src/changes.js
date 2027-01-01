@@ -3,15 +3,28 @@ import { copyButton, diff, el } from './dom.js';
 
 const sums = (f) => [f.added && `+${f.added}`, f.removed && `−${f.removed}`].filter(Boolean).join(' ');
 const WORD = { added: 'new', deleted: 'deleted' };
+/** The files as a list for an agent, as far as they fit. */
+export function named({ files, total }) {
+  const rows = [];
+  for (let room = 2000; rows.length < files.length;) {
+    const f = files[rows.length];
+    const row = `- ${f.file.replace(/\s+/g, ' ')}${WORD[f.status] ? ` (${WORD[f.status]})` : ''}`;
+    if ((room -= row.length + 1) < 0) break;
+    rows.push(row);
+  }
+  if (total > rows.length) rows.push(`- and ${total - rows.length} more`);
+  return rows.join('\n');
+}
 
 /**
  * "review" adds comments on lines, with "send" to pass them on. "picked" adds a box to each file, and is told which are ticked, or
- * null for all of them.
+ * null for all of them. "onList" is told when there is a new list.
  */
-export function createChanges(root, { list, patch, review, send, picked }) {
+export function createChanges(root, { list, patch, review, send, picked, onList }) {
   let id = '';
   let stamp = '';
   let got = null;
+  let read = null; // the stamp the list belongs to
   let timer = 0;
   let turn = 0;
   let hidden = false;
@@ -46,11 +59,14 @@ export function createChanges(root, { list, patch, review, send, picked }) {
 
   async function load() {
     const mine = ++turn;
+    const at = stamp;
     try {
       const r = await list(id);
       if (mine === turn) {
         got = r;
+        read = at;
         draw();
+        onList?.();
       }
     } catch {
       /* tried again at the next change */
@@ -212,13 +228,15 @@ export function createChanges(root, { list, patch, review, send, picked }) {
       root.hidden = empty();
     },
     again,
+    /** The files, once the list is up to date. */
+    now: () => (read === stamp ? got : null),
     /** Shows this job. The stamp changes when the job may have changed more files. */
     show(next, mark) {
       if (next !== id) {
         leave();
         id = next;
         stamp = mark;
-        got = null;
+        got = read = null;
         turn++;
         clearTimeout(timer);
         timer = 0;

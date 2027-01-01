@@ -40,19 +40,30 @@ OpenCode job, and the place you are looking at is already picked.
 The buttons at the top have these names and icons, and the list of agents shows the icon of
 the place each one is in.
 
-A finished plan has a **Build this** button, and a finished review has **Back to Build**.
-Both put the last answer in a new Build job for the same project. Nothing starts until you
-say so, and you can change the text first, for example to leave out what doesn't need
-fixing.
+### From a plan to a build to a review
+
+Work can go round with one click each time:
+
+- A finished plan has **Build this**.
+- A finished build that changed files has **Review this**. The review gets the list of those
+  files, and is asked to check the code against what you wanted. OpenCode only knows which
+  files changed in a project with Git, so the button isn't there in others.
+- A finished review has **Back to Build**, to have fixed what it found.
+
+Each puts the last answer in a new job for the same project. Nothing starts until you say so,
+and you can change the text first, for example to leave out what doesn't need fixing. A
+review works best before you commit, and with [another model](#choosing-a-model-for-each)
+than the one that built it.
 
 What you both said before that answer goes along too: your request, its pictures, your
-answers to questions and why you denied something. What the agent read and what its commands
-printed does not. That is most of what a plan costs, so the new job reads the files it needs
-itself. Of a very long conversation, the middle is left out, and the new job says so. Untick
-**Send the conversation along** to send only the text you see.
+answers to questions and why you denied something. That way a review also knows the plan.
+What the agent read and what its commands printed does not go along. That is most of what a
+job costs, so the new one reads the files it needs itself. When it gets too long, the middle
+of the conversation or the oldest round is left out, and the new job says so. Untick **Send
+the conversation along** to send only the text you see.
 
-Once it has started, the button changes to **Open the build**. When the plan gets a new
-answer, you can build that one as well.
+Once it has started, the button leads to the new job, such as **Open the build**. When the
+first one gets a new answer, you can hand that on as well.
 
 ### Commands that only read
 
