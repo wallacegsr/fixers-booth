@@ -76,12 +76,18 @@ export function createChanges(root, { list, patch, review, send, picked, onList,
   const writing = (node) => !!node.querySelector('form');
   function fresh(f, node) {
     node.dataset.key = stamp;
-    void fill(f, node);
+    return fill(f, node);
+  }
+  /** Brings a file you just opened or closed into view. Only the list moves, and not the page around it. */
+  function reveal(node) {
+    if (!node.isConnected) return; // you went to another job meanwhile
+    const [it, list] = [node.getBoundingClientRect(), files.getBoundingClientRect()];
+    files.scrollTop += Math.min(it.top - list.top, Math.max(0, it.bottom - list.bottom));
   }
   /** What had to wait while someone was writing. */
   function finished(f, node) {
     if (!got?.files.some((x) => x.file === f.file)) draw();
-    else if (!node.dataset.key && node.open) fresh(f, node);
+    else if (!node.dataset.key && node.open) void fresh(f, node);
   }
   /** Before another job or project takes this place. */
   const leave = () => {
@@ -154,8 +160,9 @@ export function createChanges(root, { list, patch, review, send, picked, onList,
           'details',
           {
             class: 'file',
-            ontoggle: () => {
-              if (node.open && !node.dataset.key && !writing(node)) fresh(f, node);
+            ontoggle: async () => {
+              if (node.open && !node.dataset.key && !writing(node)) await fresh(f, node);
+              reveal(node);
             },
           },
           el('summary', {}, el('b', {}, f.file), el('span')),
@@ -181,7 +188,7 @@ export function createChanges(root, { list, patch, review, send, picked, onList,
       node.querySelector('span').textContent = [WORD[f.status], sums(f)].filter(Boolean).join(' ');
       if (node.dataset.key && node.dataset.key !== stamp) {
         node.dataset.key = '';
-        if (node.open && !writing(node)) fresh(f, node); // whoever is writing a comment is not disturbed
+        if (node.open && !writing(node)) void fresh(f, node); // whoever is writing a comment is not disturbed
       }
       const row = picked ? node.parentNode : node;
       if (row === at) at = at.nextSibling;

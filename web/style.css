@@ -2150,11 +2150,13 @@ pre.review > .on {
   margin-left: -38px;
 }
 @media (max-width: 860px) {
+  /* Scrolls by itself, just as the activity does. */
   #changes:has(> .files:not([hidden])) {
     flex: none;
   }
-  .files {
-    max-height: none;
+  #changes > .files {
+    flex: none;
+    max-height: 340px;
   }
   #detail {
     scroll-padding-bottom: 0;
