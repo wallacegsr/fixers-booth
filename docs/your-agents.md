@@ -5,6 +5,7 @@
 - [Steering it](#steering-it)
 - [The activity window](#the-activity-window)
 - [The board](#the-board)
+- [Archived jobs](#archived-jobs)
 - [History](#history)
 - [Alerts](#alerts)
 
@@ -82,9 +83,8 @@ for "jobs for OpenCode, as job blocks".
   that takes you there. Agents that are finished or idle share one line in the list. Press
   that line to see them.
 - **Archive** takes an agent off the list once it's finished, failed or idle. **Archive all**
-  does that for everyone on the shared line. Press **Undo** if it was too soon. OpenCode keeps
-  the conversation in its own archive, where you can restore it later, and the card stays on
-  the board.
+  does that for everyone on the shared line. Press **Undo** if it was too soon, or get one
+  back later under [Archived](#archived-jobs). The card stays on the board.
 - **Mark as seen** keeps a finished or failed agent in the list, but quietly. It leaves by
   itself after [12 hours](install.md#settings) without activity. Until you have marked it, it
   stays.
@@ -207,6 +207,18 @@ and alerts are the same.
 - Files can't wait on the board. They only go along with something you start now.
 
 Schedules you make in Hermes or OpenCode themselves are not shown here.
+
+## Archived jobs
+
+**Archived**, at the top of the panel, lists the OpenCode jobs that were archived here or in
+OpenCode, the last one first. Open one to read what was said, with its steps and what they
+printed. A long one starts at its latest part. Reading changes nothing and costs no tokens.
+
+**Restore** puts a job back in the list of agents, where you can give it more to do.
+
+The search box looks at titles only, and you can pick one project. The list has what was
+started in the folder of that project itself. OpenCode keeps all of this, and deleting a job
+for good is something you do there.
 
 ## History
 

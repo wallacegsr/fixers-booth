@@ -24,6 +24,7 @@ import {
   printed,
   waits,
   type Action,
+  type Archived,
   type Ask,
   type Backend,
   type Command,
@@ -38,6 +39,7 @@ import {
   type Plan,
   type Spent,
   type Spot,
+  type TalkText,
   type Store,
   type SupplyAction,
 } from './store.ts';
@@ -306,6 +308,11 @@ const VERB: Record<string, string> = {
 };
 
 const SILENT = 'It failed without saying why.';
+const GONE = 'OpenCode no longer has that job.';
+/** How many archived jobs are listed at a time. */
+const PAGE = 50;
+/** The most jobs that are shown. The rest would only slow down the page. */
+const MOST = 40;
 const CUT = 'OpenCode restarted while this was running';
 
 /** How often Claude Code is asked how much is used, while a page is open. */
@@ -869,7 +876,12 @@ export class OpenCode implements Backend {
 
   // ------------------------------------------------------------ events
   #add(i: Info): Session {
-    const s: Session = {
+    const s = this.#made(i);
+    this.#sessions.set(i.id, s);
+    return s;
+  }
+  #made(i: Info): Session {
+    return {
       id: i.id,
       parent: i.parentID ?? '',
       dir: i.location.directory,
@@ -904,8 +916,6 @@ export class OpenCode implements Backend {
       place: placeIn(i.metadata),
       from: typeof i.metadata?.booth?.from === 'string' ? i.metadata.booth.from.slice(0, 80) : '',
     };
-    this.#sessions.set(i.id, s);
-    return s;
   }
   /** Only what the shell itself was given counts. With another tool, an agent could write anything here while something else runs. */
   #command(s: Session, id: string, tool: string | undefined, input: any): void {
@@ -1321,8 +1331,13 @@ export class OpenCode implements Backend {
   async #adopt(id: string): Promise<void> {
     try {
       const { data } = await this.#api<{ data: Info }>('GET', `/api/session/${id}`);
-      const s = this.#add(data);
+      const s = this.#sessions.get(id) ?? this.#add(data);
       s.running = id in (await this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active')).data;
+      if (!data.parentID) {
+        const helpers = `/api/session?limit=200&archived=false&parentID=${id}`;
+        for (const i of (await this.#api<{ data: Info[] }>('GET', helpers)).data)
+          if (!this.#sessions.has(i.id)) this.#add(i);
+      }
       this.#publish();
     } catch {
       /* the next check picks it up */
@@ -1395,6 +1410,12 @@ export class OpenCode implements Backend {
           this.#loaded.delete(id);
           this.#store.forget(id);
         }
+  }
+  #repo(s: Session): string {
+    return clean(this.#projects.get(s.project) ?? basename(s.dir), 80);
+  }
+  #where(s: Session): Place {
+    return s.place || (s.agent === 'plan' ? 'street' : 'room');
   }
   #family(id: string): Session[] {
     return [...this.#sessions.values()].filter((s) => this.#root(s.id)?.id === id);
@@ -1475,7 +1496,7 @@ export class OpenCode implements Backend {
         code: this.#name(s.id, used),
         look: hash(s.id + 'look') % LOOKS,
         title: clean(s.title, 160) || 'Untitled job',
-        repo: clean(this.#projects.get(s.project) ?? basename(s.dir), 80),
+        repo: this.#repo(s),
         branch: s.branch,
         status,
         now: clean(now, 400),
@@ -1488,7 +1509,7 @@ export class OpenCode implements Backend {
         ask,
         end,
         edited: s.edited,
-        place: s.place || (s.agent === 'plan' ? 'street' : 'room'),
+        place: this.#where(s),
         from: s.from,
         ended: s.idle,
         model: s.model
@@ -1496,7 +1517,10 @@ export class OpenCode implements Backend {
           : '',
       });
     }
-    this.#store.state.jobs = jobs.slice(-40);
+    // Who is at work or needs you goes first, and then whoever did something last.
+    const rank = (j: Job): number => (j.status === 'done' || j.status === 'idle' ? 1 : 0);
+    const kept = new Set([...jobs].sort((a, b) => rank(a) - rank(b) || b.updated - a.updated).slice(0, MOST));
+    this.#store.state.jobs = jobs.filter((j) => kept.has(j));
     this.#store.changed();
   }
 
@@ -1505,65 +1529,111 @@ export class OpenCode implements Backend {
     if (!s || this.#loaded.has(id)) return;
     this.#loaded.add(id);
     try {
-      // Files that were sent along come with the messages, so many at once can be too much.
-      const get = (n: number): Promise<{ data: any[] }> =>
-        this.#api<{ data: any[] }>('GET', `/api/session/${id}/message?limit=${n}&order=desc`, undefined, 30_000).catch(
-          (e) => {
-            if (e instanceof Refused && n > 1) return get(Math.floor(n / 6) || 1);
-            throw e;
-          },
-        );
-      const { data } = await get(40);
+      const { data } = await this.#latest(id);
       if (!s.running) {
         // A job that was stopped can still have messages that wait for its next start.
         const inbox = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/inbox`);
         s.waiting = new Map(inbox.data.filter((i) => i.type === 'user').map((i) => [i.id, asked(s, i.id, i.payload)]));
         this.#publish();
       }
-      const steps: Line[] = [];
-      for (const m of data.reverse()) {
-        const t = m.time.created;
-        if (m.type === 'user') steps.push({ t, kind: 'you', text: clean(asked(s, m.id, m), LONG) });
-        else if (m.type === 'assistant')
-          for (const c of m.content ?? []) {
-            if (c.type === 'text') steps.push({ t, kind: 'agent', text: clean(c.text, LONG) });
-            else if (c.type === 'tool') {
-              const ref = `${m.id}/${c.id}`;
-              steps.push({
-                t,
-                kind: 'tool',
-                text: clean(describe(c.name, typeof c.state.input === 'object' ? c.state.input : {}, s.dir), 300),
-                ref,
-              });
-              if (c.state.status === 'error')
-                steps.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) || SILENT, ref });
-            }
-          }
-        if (m.error) steps.push({ t, kind: 'error', text: clean(m.error.message, 400) });
-      }
-      // What OpenCode knows nothing of.
-      const more: Line[] = [...s.given.values()]
-        .filter((g) => g.alone)
-        .map(({ t, text }) => ({ t, kind: 'you', text: clean(text, LONG) }));
-      if (s.broke) more.push({ t: s.broke.t, kind: 'error', text: s.broke.text });
-      for (const line of more) {
-        const next = steps.findIndex((l) => l.t > line.t);
-        steps.splice(next < 0 ? steps.length : next, 0, line);
-      }
-      this.#store.setLines(id, steps);
+      this.#store.setLines(id, this.#told(s, data));
     } catch (e) {
       this.#loaded.delete(id);
       throw e;
     }
   }
+  /** The last messages of a job, oldest first. "more" is set when there are earlier ones. */
+  async #latest(id: string, n = 40): Promise<{ data: any[]; more: boolean }> {
+    try {
+      const { data } = await this.#api<{ data: any[] }>(
+        'GET',
+        `/api/session/${id}/message?limit=${n}&order=desc`,
+        undefined,
+        30_000,
+      );
+      return { data: data.reverse(), more: data.length === n };
+    } catch (e) {
+      // Files that were sent along come with the messages, so many at once can be too much.
+      if (e instanceof Refused && n > 1) return this.#latest(id, Math.floor(n / 6) || 1);
+      throw e;
+    }
+  }
+  /** What was said and done in these messages, as the activity shows it. */
+  #told(s: Session, data: any[]): Line[] {
+    const steps: Line[] = [];
+    for (const m of data) {
+      const t = m.time.created;
+      if (m.type === 'user') steps.push({ t, kind: 'you', text: clean(asked(s, m.id, m), LONG) });
+      else if (m.type === 'assistant')
+        for (const c of m.content ?? []) {
+          if (c.type === 'text') steps.push({ t, kind: 'agent', text: clean(c.text, LONG) });
+          else if (c.type === 'tool') {
+            const ref = `${m.id}/${c.id}`;
+            steps.push({
+              t,
+              kind: 'tool',
+              text: clean(describe(c.name, typeof c.state.input === 'object' ? c.state.input : {}, s.dir), 300),
+              ref,
+            });
+            if (c.state.status === 'error')
+              steps.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) || SILENT, ref });
+          }
+        }
+      if (m.error) steps.push({ t, kind: 'error', text: clean(m.error.message, 400) });
+    }
+    // What OpenCode knows nothing of.
+    const more: Line[] = [...s.given.values()]
+      .filter((g) => g.alone)
+      .map(({ t, text }) => ({ t, kind: 'you', text: clean(text, LONG) }));
+    if (s.broke) more.push({ t: s.broke.t, kind: 'error', text: s.broke.text });
+    for (const line of more) {
+      const next = steps.findIndex((l) => l.t > line.t);
+      steps.splice(next < 0 ? steps.length : next, 0, line);
+    }
+    return steps;
+  }
+  async archive(query: string, repo: string, after: string): Promise<{ jobs: Archived[]; next: string }> {
+    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+    const what: Record<string, string> = after
+      ? { cursor: after }
+      : {
+          archived: 'true',
+          parentID: 'null',
+          order: 'desc',
+          ...(query && { search: query }),
+          ...(repo && { directory: this.#spot({ repo }) }),
+        };
+    const { data, cursor } = await this.#api<{ data: Info[]; cursor?: { next?: string | null } }>(
+      'GET',
+      `/api/session?limit=${PAGE}&${new URLSearchParams(what)}`,
+    );
+    const jobs = data.map((i) => {
+      const s = this.#made(i);
+      return {
+        id: s.id,
+        title: clean(s.title, 160),
+        repo: this.#repo(s),
+        place: this.#where(s),
+        at: s.updated,
+        ended: s.idle,
+      };
+    });
+    return { jobs, next: (data.length === PAGE && cursor?.next) || '' };
+  }
+  async read(id: string): Promise<TalkText> {
+    const { data: info } = await this.#api<{ data: Info }>('GET', `/api/session/${id}`).catch((e) => {
+      throw e.status === 404 ? new Refused(GONE) : e;
+    });
+    const { data, more } = await this.#latest(id);
+    return { lines: this.#told(this.#sessions.get(id) ?? this.#made(info), data), size: 0, more };
+  }
 
   /** Asks OpenCode for the output of one step. Nothing of it is kept here. */
   async output(id: string, ref: string): Promise<string | Output> {
-    const s = this.#sessions.get(id);
     const at = ref.indexOf('/');
     const message = ref.slice(0, at);
-    if (!s || !/^msg_[A-Za-z0-9]{8,64}$/.test(message)) throw new Refused('That step is no longer there.');
-    const { data } = await this.#api<{ data: any }>('GET', `/api/session/${s.id}/message/${message}`).catch((e) => {
+    if (!/^msg_[A-Za-z0-9]{8,64}$/.test(message)) throw new Refused('That step is no longer there.');
+    const { data } = await this.#api<{ data: any }>('GET', `/api/session/${id}/message/${message}`).catch((e) => {
       if (e.status === 404 || e.status === 400) throw new Refused('That step is no longer there.');
       throw e;
     });
@@ -1649,8 +1719,13 @@ export class OpenCode implements Backend {
     if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
     if (a.type === 'start') return this.#begin(a);
     if (a.type === 'unarchive') {
-      await this.#api('PATCH', `/api/session/${encodeURIComponent(a.id)}`, { archived: false });
-      return;
+      await this.#api('PATCH', `/api/session/${encodeURIComponent(a.id)}`, { archived: false }).catch((e) => {
+        throw e.status === 404 ? new Refused(GONE) : e;
+      });
+      const old = this.#sessions.get(a.id);
+      if (!old) return this.#adopt(a.id);
+      old.archived = false;
+      return this.#publish();
     }
     const s = this.#sessions.get(a.id);
     if (!s || s.parent) throw new Refused('That job is no longer there.');

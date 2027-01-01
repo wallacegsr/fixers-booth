@@ -6,6 +6,7 @@ import type { Shots } from './pictures.ts';
 import {
   Refused,
   type Action,
+  type Archived,
   type Ask,
   type Backend,
   type BoardAction,
@@ -83,6 +84,49 @@ const START: [string, string, string, string, Status, Place][] = [
   ['HALO', 'Plan a faster checkout', 'demo-shop', 'main', 'done', 'street'],
   ['NOVA', 'Compare ways to keep built icons', 'demo-app', 'main', 'working', 'street'],
   ['FLINT', 'Rename the settings file', 'demo-app', 'main', 'idle', 'room'],
+];
+/** What is in the archive: how many hours ago, and what the job said at the end. */
+const PAST: [string, string, string, Place, number, string][] = [
+  [
+    'DRIFT',
+    'Show prices with two decimals',
+    'demo-shop',
+    'room',
+    5,
+    'Prices go through one function now, in `src/cart/format.ts`. All 41 tests pass.',
+  ],
+  [
+    'QUARTZ',
+    'Find out why the login is slow',
+    'demo-api',
+    'street',
+    29,
+    'Each login looks up the same user three times. One query would do, which makes it about **four times faster**.',
+  ],
+  [
+    'COBALT',
+    'Review the new search box',
+    'demo-app',
+    'alley',
+    52,
+    'Ready to merge. One small thing: the box has no label for screen readers.',
+  ],
+  [
+    'BYTE',
+    'Move the docs to one folder',
+    'demo-docs',
+    'room',
+    190,
+    'Everything is under `docs/` now, and the 12 links that pointed elsewhere are fixed.',
+  ],
+  [
+    'LOTUS',
+    'Plan gift cards for the shop',
+    'demo-shop',
+    'street',
+    800,
+    'It takes three steps: a table for the cards, a field at the checkout, and a page that shows what is left on one.',
+  ],
 ];
 const PLAN =
   'The checkout asks for the same address twice and waits for three requests in a row. **Two changes fix most of it.**\n\n| Step | Now | After |\n|---|---:|---:|\n| Address | 2 forms | 1 form |\n| Shipping and coupons | 1.9 s | 0.7 s |\n\n### What to do\n\n1. In `src/checkout/index.ts`, ask for shipping costs and coupons at the same time instead of one after the other.\n2. In `src/checkout/address.ts`, use the shipping address for the bill unless someone changes it.\n3. Add a test for a cart with a coupon and one without.\n\nNothing else needs to change. The payment step stays as it is.';
@@ -338,6 +382,17 @@ export class Demo implements Backend {
       if (code === 'MOTH')
         this.#store.line(j.id, 'agent', `The limit holds at 60 requests a minute. Screenshots are in \`${SHOTS}/\`.`);
     });
+    PAST.forEach(([code, title, repo, place, ago, text], i) => {
+      const t = hours(-ago);
+      const j = this.#job(code, title, repo, 'main', START.length + i, place);
+      this.#archive.push({ ...j, end: 'succeeded', started: t - 900_000, updated: t, ended: t });
+      const step = this.#step(j, 0);
+      this.#store.setLines(j.id, [
+        { t, kind: 'you', text: title },
+        { t, kind: 'tool', text: step, ref: step },
+        { t, kind: 'agent', text },
+      ]);
+    });
     this.#store.line('hermes', 'you', 'Add a rate limit to the demo API and fix the cart rounding bug.');
     this.#store.line(
       'hermes',
@@ -385,6 +440,23 @@ export class Demo implements Backend {
   }
   async patch(): Promise<string> {
     return PATCH;
+  }
+  async archive(query: string, repo: string): Promise<{ jobs: Archived[]; next: string }> {
+    const jobs = this.#archive
+      .filter((j) => j.title.toLowerCase().includes(query.toLowerCase()) && (!repo || j.repo === repo))
+      .sort((a, b) => b.updated - a.updated)
+      .map(({ id, title, repo: name, place, updated, ended }) => ({
+        id,
+        title,
+        repo: name,
+        place,
+        at: updated,
+        ended,
+      }));
+    return { jobs, next: '' };
+  }
+  async read(id: string): Promise<TalkText> {
+    return { lines: this.#store.lines(id), size: 0, more: false };
   }
   async talks(): Promise<Talk[]> {
     return TALKS.map(([title, ago, , lines], i) => ({
@@ -601,8 +673,9 @@ export class Demo implements Backend {
     if (a.type === 'start') {
       const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER'];
       const i = s.jobs.length + this.#archive.length;
+      const n = i - PAST.length;
       const j = this.#job(
-        names[i % 8]! + (i > 12 ? `-${i}` : ''),
+        names[n % 8]! + (n > 12 ? `-${n}` : ''),
         a.text.split('\n')[0]!.slice(0, 70),
         a.repo,
         'main',
@@ -680,7 +753,7 @@ export class Demo implements Backend {
       return back?.text;
     } else if (a.type === 'archive') {
       s.jobs = s.jobs.filter((x) => x !== j);
-      this.#archive.push(j);
+      this.#archive.push({ ...j, updated: Date.now() });
     } else if (a.type === 'seen') {
       if (j.status === 'done' || j.status === 'error') j.status = 'idle';
     } else {

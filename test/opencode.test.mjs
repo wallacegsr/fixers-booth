@@ -701,7 +701,8 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
     await sleep(300);
     assert.equal(booth.state.jobs.length, there - 1, 'nor after a restart');
     await rig.api('PATCH', `/api/session/${id}`, { archived: false });
-    assert.equal((await booth.is('delegate say archived', 'done')).code, code);
+    const again = await booth.is('delegate say archived', 'done');
+    assert.deepEqual([again.code, again.tokens], [code, tokens], 'with what its helper used');
 
     await start('loop 16');
     const busy = await booth.is('loop 16', 'working');
@@ -712,6 +713,77 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
     await rig.api('POST', `/api/session/${busy.id}/prompt`, { text: 'loop 2' });
     await booth.is('loop 16', 'done'); // it went on in OpenCode, so it is listed again
     await assert.rejects(booth.act({ type: 'archive', id: 'hermes' }), /cannot be archived/);
+  });
+
+  test('archived jobs can be found, read and put back', async () => {
+    for (const [text, repo] of [
+      ['run echo kept words', 'demo-shop'],
+      ['say kept apart', 'demo-api'],
+    ]) {
+      await start(text, repo);
+      await booth.act({ type: 'archive', id: (await booth.is(text, 'done')).id });
+    }
+    const many = [];
+    for (let i = 0; i < 55; i++) {
+      const at = { location: { directory: rig.work + '/demo-shop' }, title: `Pile ${i}` };
+      const { id } = (await rig.api('POST', '/api/session', at)).data;
+      await rig.api('PATCH', `/api/session/${id}`, { archived: true });
+      many.push(id);
+    }
+    const b = await startBridge(env()); // it has never seen these
+    const get = async (path, q) => {
+      const r = await b.get(`${path}?${new URLSearchParams(q)}`);
+      return [r.status, await r.json()];
+    };
+    const titles = async (q) => (await get('/api/archive', q))[1].jobs.map((j) => j.title);
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      assert.deepEqual(await titles({ q: 'kept' }), ['say kept apart', 'run echo kept words']);
+      assert.deepEqual(await titles({ q: 'KEPT wor' }), ['run echo kept words']);
+      assert.deepEqual(await titles({ q: 'kept', repo: 'demo-api' }), ['say kept apart']);
+      assert.deepEqual(await titles({ q: 'nowhere' }), []);
+      const [, first] = await get('/api/archive', {});
+      const [, second] = await get('/api/archive', { after: first.next });
+      assert.equal(first.jobs.length, 50);
+      assert.equal(second.next, '');
+      const all = [...first.jobs, ...second.jobs];
+      assert.equal(new Set(all.map((j) => j.id)).size, all.length);
+      assert.deepEqual(
+        all.filter((j) => j.title.startsWith('Pile')).map((j) => j.id),
+        many.toReversed(),
+      );
+
+      const [job] = (await get('/api/archive', { q: 'kept wor' }))[1].jobs;
+      assert.deepEqual([job.repo, job.place, job.at >= job.ended, job.ended > 0], ['demo-shop', 'room', true, true]);
+      const [, { lines, more }] = await get('/api/archived', { id: job.id });
+      assert.deepEqual(
+        lines.map((l) => l.kind),
+        ['you', 'tool', 'agent'],
+      );
+      assert.equal(more, false);
+      const { ref } = lines.find((l) => l.kind === 'tool');
+      assert.match((await get('/api/output', { id: job.id, ref }))[1].text, /^kept words/);
+
+      for (const id of many.slice(1)) await rig.api('PATCH', `/api/session/${id}`, { archived: false });
+      await until(() => b.state.jobs.length === 40, 'a full list');
+      await b.act({ type: 'unarchive', id: job.id });
+      await b.is('run echo kept words', 'done');
+      await b.act({ type: 'say', id: job.id, text: 'say more of it', when: 'now' });
+      await until(async () => (await b.lines(job.id)).some((l) => l.text === 'more of it'), 'the answer');
+      assert.deepEqual(await titles({ q: 'kept' }), ['say kept apart']);
+
+      assert.equal((await get('/api/archive', { repo: '../etc' }))[0], 400);
+      assert.equal((await get('/api/archive', { repo: 'nope' }))[0], 409);
+      assert.equal((await get('/api/archived', { id: 'hermes' }))[0], 400);
+      const gone = 'ses_' + 'x'.repeat(26);
+      assert.deepEqual(await get('/api/archived', { id: gone }), [409, { error: 'OpenCode no longer has that job.' }]);
+      await assert.rejects(b.act({ type: 'unarchive', id: gone }), /no longer has that job/);
+    } finally {
+      await b.stop();
+      for (const id of many) await rig.api('DELETE', `/api/session/${id}`);
+    }
   });
 
   test('what finished or failed stays until you have seen it', async () => {

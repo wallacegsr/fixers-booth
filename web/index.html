@@ -53,7 +53,7 @@
 
   <aside id="side" aria-label="Agents">
     <div id="grip" role="separator" aria-orientation="vertical" aria-label="Width of this panel" aria-valuenow="380" aria-valuemin="300" tabindex="0" title="Drag to resize, double-click to reset"></div>
-    <div id="listbar"><h2><button type="button" id="fold" class="fold" aria-expanded="true" aria-controls="list">Agents</button></h2><div id="tally"></div><button type="button" id="new">New job</button></div>
+    <div id="listbar"><h2><button type="button" id="fold" class="fold" aria-expanded="true" aria-controls="list">Agents</button></h2><div id="tally"></div><button type="button" class="mini" id="archived" title="Jobs you archived in OpenCode or here">Archived</button><button type="button" id="new">New job</button></div>
     <div id="list"></div>
 
     <form id="fresh" hidden>
@@ -103,7 +103,8 @@
   </aside>
 </main>
 <dialog class="box" id="usage-box" aria-label="Usage"></dialog>
-<dialog class="box" id="history-box" aria-label="History"></dialog>
+<dialog class="box reader" id="history-box" aria-label="History"></dialog>
+<dialog class="box reader" id="archive-box" aria-label="Archived jobs"></dialog>
 <dialog class="box" id="settings-box" aria-label="Settings">
   <section id="models"></section>
   <section id="alerts"></section>

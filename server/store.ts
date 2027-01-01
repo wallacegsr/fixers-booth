@@ -145,11 +145,20 @@ export interface Talk {
   last: number;
   current: boolean;
 }
-/** What was said in one. "size" is roughly how many tokens Hermes reads again with each request in it, and "more" is set when the start is left out. */
+/** What was said in one. "size" is roughly how many tokens Hermes reads again with each request in it, or 0, and "more" is set when the start is left out. */
 export interface TalkText {
   lines: Line[];
   size: number;
   more: boolean;
+}
+/** A job in the archive of OpenCode. "at" is when it got there, and "ended" when it last finished something, or 0. */
+export interface Archived {
+  id: string;
+  title: string;
+  repo: string;
+  place: Place;
+  at: number;
+  ended: number;
 }
 export interface FileChange {
   file: string;
@@ -543,6 +552,10 @@ export interface Backend {
   /** Earlier conversations, newest first, and what was said in one. */
   talks?(): Promise<Talk[]>;
   talk?(id: string): Promise<TalkText>;
+  /** Archived jobs by title and project, newest first. "next" gets the ones after these, and is empty when there are no more. */
+  archive?(query: string, repo: string, after: string): Promise<{ jobs: Archived[]; next: string }>;
+  /** What was said in a job, also when it is not listed. */
+  read?(id: string): Promise<TalkText>;
   /** The prompt that work was started with. */
   prompt?(ref: string): Promise<string>;
 }

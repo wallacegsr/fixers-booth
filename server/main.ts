@@ -156,6 +156,12 @@ const server = serve(config, store, {
     if (!b.patch) throw new Refused('There are no changes to show.');
     return b.patch(id, file);
   },
+  archive: async (query, repo, after) => (await pick('').archive?.(query, repo, after)) ?? { jobs: [], next: '' },
+  archived: async (id) => {
+    const b = pick(id);
+    if (!b.read) throw new Refused('There is no archive to show.');
+    return b.read(id);
+  },
   talks: async () => (await pick(HERMES).talks?.()) ?? [],
   talk: async (id) => {
     const b = pick(HERMES);

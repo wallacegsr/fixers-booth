@@ -18,6 +18,7 @@ import {
   PROMPT,
   Refused,
   type Action,
+  type Archived,
   type BoardAction,
   type Command,
   type FileChange,
@@ -409,6 +410,8 @@ export interface Desk {
   patch(id: string, file: string): Promise<string>;
   files(at: Spot, query: string): Promise<string[]>;
   commands(at: Spot): Promise<Command[]>;
+  archive(query: string, repo: string, after: string): Promise<{ jobs: Archived[]; next: string }>;
+  archived(id: string): Promise<TalkText>;
   talks(): Promise<Talk[]>;
   talk(id: string): Promise<TalkText>;
 }
@@ -682,6 +685,17 @@ export function serve(
       if (path === '/api/talks' && req.method === 'GET') return json(res, 200, { talks: await desk.talks() });
       if (path === '/api/talk' && req.method === 'GET')
         return json(res, 200, await desk.talk(talkID(url.searchParams.get('id'))));
+      if (path === '/api/archive' && req.method === 'GET') {
+        const given = (name: string): string => url.searchParams.get(name) ?? '';
+        const repo = given('repo') && folder(given('repo'));
+        const after = given('after') && word(given('after'), 4000);
+        return json(res, 200, await desk.archive(given('q').slice(0, 200), repo, after));
+      }
+      if (path === '/api/archived' && req.method === 'GET') {
+        const id = target(url.searchParams.get('id'));
+        if (id === 'hermes') throw new Bad(400, 'Unknown job.');
+        return json(res, 200, await desk.archived(id));
+      }
       if (path === '/api/projects' && req.method === 'GET') {
         await desk.git.refresh();
         return json(res, 200, { ok: true });

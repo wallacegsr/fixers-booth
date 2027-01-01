@@ -1,6 +1,7 @@
 import { createAlerts } from './alerts.js';
 import { createBoard } from './board.js';
 import { LIVE, STATUS, byTouch, dialog, merge, put } from './dom.js';
+import { createArchive } from './archive.js';
 import { createHistory } from './history.js';
 import { count, createPanel } from './panel.js';
 import { PLACES, createModels, createTip } from './places.js';
@@ -20,6 +21,8 @@ let projects = null;
 let preview = null;
 let usage = null;
 let history = null;
+let archive = null;
+let coming = ''; // a job that was restored, until it is in the list
 let models = null;
 let data = { saved: true, cards: [] };
 let stream = null;
@@ -116,6 +119,8 @@ function show() {
   preview.update(state);
   usage.update(state);
   history.update(state);
+  archive.update(state);
+  arrive();
   placeOf('projects').hidden = state.links.opencode === 'off';
   const text = { up: 'connected', down: 'not connected', off: 'not set up' };
   for (const k of ['opencode', 'hermes']) {
@@ -167,6 +172,13 @@ function marks() {
     b.dataset.n = top === 'needs' ? n : '';
   }
   tip.update();
+}
+/** Goes to a job that was restored, as soon as it is there. */
+function arrive() {
+  if (!coming || !state.jobs.some((j) => j.id === coming)) return;
+  const id = coming;
+  coming = '';
+  meet(id);
 }
 /** Opens a job, and goes up to whoever is working on it if you are looking at a scene. */
 function meet(id, scroll = true) {
@@ -254,6 +266,12 @@ function open(me) {
     offers: () => call('/api/offers').then((r) => r.offers),
   });
   const offers = panel.offers(() => $('history-box').close());
+  const onBoard = (text) =>
+    panel.run(
+      { type: 'card-add', text, repo: '', to: 'todo' },
+      () => panel.tell('Added to the board, under To do.'),
+      true,
+    );
   history ??= createHistory($('history-box'), {
     list: () => call('/api/talks').then((r) => r.talks),
     read: (id) => ask('/api/talk', { id }),
@@ -261,16 +279,22 @@ function open(me) {
     run: act,
     sure,
     count,
-    onBoard: (text) =>
-      panel.run(
-        { type: 'card-add', text, repo: '', to: 'todo' },
-        () => panel.tell('Added to the board, under To do.'),
-        true,
-      ),
+    onBoard,
     offer: () => offers,
     onDone: () => {
       panel.choose('hermes', true);
       if (!byTouch()) panel.focus();
+    },
+  });
+  archive ??= createArchive($('archive-box'), {
+    list: (what) => ask('/api/archive', what),
+    read: (id) => ask('/api/archived', { id }),
+    output: (ref, id) => ask('/api/output', { id, ref }),
+    onBoard,
+    async restore(id) {
+      await act({ type: 'unarchive', id });
+      coming = id;
+      arrive();
     },
   });
   projects ??= createProjects($('projects'), {
@@ -328,6 +352,7 @@ function open(me) {
     board.update(state);
     panel.update(state);
     history.update(state);
+    archive.update(state);
   });
   stream.addEventListener('error', async () => {
     if (!online && stream.readyState !== EventSource.CLOSED) return;
@@ -483,6 +508,7 @@ $('scene').addEventListener('click', () => {
 });
 narrow.addEventListener('change', () => $('app').dataset.view === 'scene' && travel(current()));
 for (const b of places) b.addEventListener('click', () => visit(b.dataset.place));
+$('archived').addEventListener('click', () => archive.show());
 $('home').addEventListener('click', () => visit('street')); // the street shows everyone, so that is the main view
 const hush = (on) => {
   $('hide').textContent = on ? 'Show details' : 'Hide details';
@@ -493,6 +519,7 @@ const hush = (on) => {
   projects?.hide(on);
   preview?.hide(on);
   history?.hide(on);
+  archive?.hide(on);
   alerts?.hide(on);
 };
 $('hide').addEventListener('click', () => hush(!$('hide').classList.contains('on')));

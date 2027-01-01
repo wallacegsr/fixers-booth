@@ -572,7 +572,7 @@ export function createPanel(
               disabled: state.links.opencode !== 'up',
               async onclick() {
                 const text =
-                  'They leave this list. Their conversations stay in OpenCode, and their cards on the board.';
+                  'They leave this list. You can find them under Archived, and their cards stay on the board.';
                 if (await sure(`Archive these ${still.length} agents?`, text, 'Archive all')) await archive(still);
               },
             },
@@ -605,6 +605,7 @@ export function createPanel(
         ),
     );
     $('list').hidden = folded;
+    $('archived').hidden = folded || view === 'new' || state.links.opencode === 'off';
     $('fold').setAttribute('aria-expanded', String(!folded));
     fresh.hidden = view !== 'new';
     detail.hidden = view === 'new';

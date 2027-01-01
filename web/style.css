@@ -445,6 +445,10 @@ button:disabled {
   justify-content: space-between;
   padding: 12px 14px 8px;
 }
+#archived {
+  min-height: 38px;
+  margin-right: 8px;
+}
 #listbar h2 {
   flex: none;
   font-size: 19px;
@@ -2529,17 +2533,17 @@ pre.review > .on {
   }
 }
 
-/* ---- earlier conversations */
-#history-box {
+/* ---- earlier conversations, and archived jobs */
+.reader {
   width: min(1040px, calc(100vw - 24px));
   height: min(780px, calc(100vh - 40px));
   overflow: hidden;
 }
-#history-box[open] {
+.reader[open] {
   display: flex;
   flex-direction: column;
 }
-#history-box .two {
+.reader .two {
   flex: 1;
   min-height: 0;
   display: grid;
@@ -2551,6 +2555,15 @@ pre.review > .on {
   flex-direction: column;
   gap: 12px;
   min-height: 0;
+}
+.seek {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.talks .more {
+  min-height: 34px;
+  margin: 10px 11px;
 }
 .talks {
   flex: 1;
@@ -2603,7 +2616,7 @@ pre.review > .on {
   min-height: 0;
   min-width: 0;
 }
-#history-box .log {
+.reader .log {
   flex: 1;
   max-height: none;
   cursor: auto;
@@ -2634,15 +2647,15 @@ pre.review > .on {
   min-height: 34px;
 }
 @media (max-width: 860px) {
-  #history-box {
+  .reader {
     padding: 16px;
     height: calc(100vh - 24px);
     max-height: none;
   }
-  #history-box .two {
+  .reader .two {
     grid-template-columns: minmax(0, 1fr);
   }
-  #history-box[data-open] .finder {
+  .reader[data-open] .finder {
     display: none;
   }
   .back {
