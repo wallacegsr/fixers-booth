@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fits, handOver, readOnly } from '../server/places.ts';
 import { PIC, asFile, sleep, startBridge, until } from './bridge.mjs';
@@ -143,10 +153,10 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     assert.equal(readFileSync(file('README.md'), 'utf8'), was);
     assert.ok(!call('demo-shop helped').tools.includes('edit'));
     // A command you approve does run, so a review can look at what changed.
-    await start('run git stash list', 'alley');
-    k = await booth.is('run git stash list', 'needs');
+    await start('run node -e 1', 'alley');
+    k = await booth.is('run node -e 1', 'needs');
     await booth.act({ type: 'approve', id: k.id, ask: k.ask.id });
-    await booth.is('run git stash list', 'done');
+    await booth.is('run node -e 1', 'done');
     assert.deepEqual(readdirSync(rig.work + '/demo-shop').sort(), ['.git', 'README.md']);
   });
   test('a command that only reads does not wait for you', async () => {
@@ -396,6 +406,57 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     booth = await open();
     assert.deepEqual(booth.state.places, { hermes: null, street: null, room: null, alley: null });
     assert.match(booth.output(), /could not be read/);
+  });
+  test('a review searches and loops unasked, unless there are secrets in that folder', async () => {
+    const lines = [
+      'for f in src/a.ts src/b.ts; do cat "$f"; done',
+      'grep -rn theme . --exclude-dir=node_modules',
+      'cat conf/*; git diff $(git merge-base main HEAD)',
+      'rg --hidden theme src || grep -rn theme src',
+    ];
+    const needs = (text) => booth.seen.some((s) => s.jobs?.some((j) => j.title === text && j.status === 'needs'));
+    for (const [name, text] of [
+      ['src/a.ts', 'theme\n'],
+      ['src/b.ts', 'theme\n'],
+      ['conf/app.json', '{}\n'],
+      ['conf/.env.example', 'KEY=\n'],
+      ['node_modules/x/.env', 'KEY=1\n'],
+    ]) {
+      mkdirSync(dirname(file(name)), { recursive: true });
+      writeFileSync(file(name), text);
+    }
+    symlinkSync('conf', file('link'));
+    try {
+      for (const line of lines)
+        for (const text of ['run ' + line, 'delegate run ' + line]) {
+          await start(text, 'alley');
+          await booth.is(text, 'done');
+          assert.ok(!needs(text), text);
+        }
+      const asks = async (line, place = 'alley') => {
+        await start('run ' + line, place);
+        const j = await booth.is('run ' + line, 'needs');
+        assert.deepEqual(j.ask.detail, [line]);
+        await booth.act({ type: 'stop', id: j.id });
+      };
+      await asks('grep -rn theme .');
+      await asks('npm test');
+      await asks('for f in a b; do touch $f; done');
+      writeFileSync(file('conf/.env'), 'KEY=secret\n');
+      for (const line of ['grep -rn theme . --exclude-dir=node_modules ', 'grep -r KEY conf', 'grep -r KEY link'])
+        await asks(line.trim() + ' --');
+      const text = 'run cat link/* --';
+      await start(text, 'street');
+      await booth.is(text, 'done');
+      assert.ok(!needs(text), 'a pattern leaves out names with a dot in front');
+      writeFileSync(file('conf/prod.env'), 'KEY=secret\n');
+      await asks('cat link/*', 'street');
+      await start('run grep -rn theme src', 'alley');
+      await booth.is('run grep -rn theme src', 'done');
+      assert.ok(!needs('run grep -rn theme src'), 'elsewhere it is still fine');
+    } finally {
+      for (const name of ['src', 'conf', 'link', 'node_modules']) rmSync(file(name), { recursive: true, force: true });
+    }
   });
 });
 

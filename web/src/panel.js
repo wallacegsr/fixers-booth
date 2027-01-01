@@ -1,7 +1,7 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
 import { createFiles } from './attach.js';
 import { createChanges, named } from './changes.js';
-import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable, soon } from './dom.js';
+import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, put, sendOnEnter, readable, soon } from './dom.js';
 import { LONG, createLog, join } from './log.js';
 import { PLACES, kindOf, modelName, titleOf } from './places.js';
 import { createOffer } from './proposals.js';
@@ -40,6 +40,9 @@ const HAND_ON = {
   },
 };
 const OPEN = { street: 'Open the new job', room: 'Open the build', alley: 'Open the review' };
+/** What you decide about one agent does not wait for something else that is still on its way. */
+const AT_ONCE = new Set(['approve', 'deny', 'pause', 'resume', 'stop']);
+const QUIET = new Set(['done', 'idle']);
 
 export function createPanel(
   root,
@@ -60,8 +63,10 @@ export function createPanel(
     output,
     files: filesIn,
     commands,
-    folded,
-    onFolded,
+    saved,
+    save,
+    lastRepo,
+    onRepo,
     changes: listOf,
     patch,
   },
@@ -74,6 +79,10 @@ export function createPanel(
   let plan = null;
   let whole = '';
   let known = true; // whether the whole prompt of the open card is here
+  let folded = saved('folded'); // the whole list
+  let quiet = saved('quiet'); // whether those who finished or are idle are listed one by one
+  let more = saved('more'); // time, tokens and so on
+  let timed = false; // whether the new job gets a time
   const drafts = new Map();
   const logs = new Map();
   const reading = new Map();
@@ -96,18 +105,19 @@ export function createPanel(
     // Whoever uses the keyboard stays where they were: on the same agent or button, or on the one that took its place (Pause becomes Resume).
     const all = [...box.querySelectorAll('button, a, input')];
     const same = all.find((n) =>
-      had.dataset.id
-        ? n.dataset.id === had.dataset.id
+      had.id || had.dataset.id
+        ? n.id === had.id && n.dataset.id === had.dataset.id
         : n.textContent === had.textContent && n.name === had.name && n.value === had.value,
     );
-    (same ?? (id === 'acts' ? all.find((n) => !n.matches('.stop')) : null))?.focus({ preventScroll: true });
+    const next = id === 'does' ? (all.find((n) => !n.matches('.stop')) ?? $('more')) : null;
+    (same ?? next)?.focus({ preventScroll: true });
   }
   const agent = () =>
     chosen === 'hermes'
       ? {
           id: 'hermes',
           code: 'HERMES',
-          title: 'Takes requests and splits up the work',
+          title: '',
           repo: '',
           branch: '',
           helpers: 0,
@@ -154,7 +164,24 @@ export function createPanel(
   readable($('changes'));
   const review = createReview({ onChange: () => changes.said() });
   const how = () => ($('when').hidden ? 'now' : $('talk').querySelector('[name=when]:checked').value);
+  let tab = 'log';
+  const tabs = [...$('tabs').children];
+  function show(name) {
+    tab = name;
+    for (const b of tabs) b.setAttribute('aria-pressed', String(b.dataset.tab === name));
+    $('logbar').dataset.tab = name;
+    $('log').hidden = name !== 'log';
+    changes.open(name === 'changes');
+  }
+  for (const b of tabs) b.addEventListener('click', () => show(b.dataset.tab));
   const changes = createChanges($('changes'), {
+    tab(of) {
+      tabs[1].hidden = !of;
+      put(tabs[1].lastElementChild, of ? of.total : '');
+      put($('sums'), of?.sums ?? '');
+      if (!of && tab === 'changes') show('log');
+    },
+    home: () => tabs.find((b) => b.dataset.tab === tab),
     list: listOf,
     patch,
     review,
@@ -210,12 +237,13 @@ export function createPanel(
     note.className = '';
     note.hidden = false;
   };
-  let busy = false;
+  const busy = new Set();
   /** Does one thing at a time, except for moves on the board ("beside"), which can take a while. */
   async function run(action, after, beside) {
-    if (busy && !beside) return false;
+    const what = AT_ONCE.has(action.type) ? `${action.type} ${action.id}` : '';
+    if (busy.has(what) && !beside) return false;
     if (!beside) {
-      busy = true;
+      busy.add(what);
       root.dataset.busy = '';
     }
     note.hidden = true;
@@ -228,8 +256,8 @@ export function createPanel(
       return false;
     } finally {
       if (!beside) {
-        busy = false;
-        delete root.dataset.busy;
+        busy.delete(what);
+        if (!busy.size) delete root.dataset.busy;
       }
     }
   }
@@ -258,8 +286,10 @@ export function createPanel(
   }
   function choose(id, focus) {
     drafts.set(chosen, input.value);
+    if (id !== chosen) show('log');
     chosen = id;
     view = 'agent';
+    suggest.close();
     card = plan = null;
     back = -1;
     input.value = drafts.get(id) ?? '';
@@ -310,7 +340,7 @@ export function createPanel(
       reading.has(chosen)
         ? 'Reading…'
         : chosen === 'hermes'
-          ? 'Nothing yet. Ask Hermes for something below.'
+          ? 'Nothing yet. Hermes takes requests and splits up the work. Ask for something below.'
           : 'Nothing yet.',
     );
 
@@ -355,7 +385,7 @@ export function createPanel(
           yes,
           button('Deny', 'stop', () =>
             run({ type: 'deny', id: a.id, ask: q.id, why: a.id === 'hermes' ? '' : why() }, () => {
-              input.value = '';
+              if (chosen === a.id) input.value = '';
             }),
           ),
         ),
@@ -458,36 +488,72 @@ export function createPanel(
       },
       ...jobs.map((j) => ({ id: j.id, code: j.code, status: j.status, sub: titleOf(j), place: j.place })),
     ];
-    section('list', [rows, chosen, view], () =>
-      rows.map((r) =>
+    const one = (r) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'who',
+          'data-id': r.id,
+          'data-status': r.status,
+          'aria-pressed': String(view === 'agent' && r.id === chosen),
+          onclick: () => go(r.id),
+        },
+        el('b', {}, r.code),
+        r.place ? kindOf(r.place) : el('small', {}),
+        el('span', { class: 'sub' }, say(r.sub)),
+        el('i', {}, STATUS[r.status]),
+      );
+    const tally = (some, s) => {
+      const n = some.filter((r) => r.status === s).length;
+      return n && `${n} ${s === 'needs' && n > 1 ? 'need you' : STATUS[s].toLowerCase()}`;
+    };
+    section('list', [rows, chosen, view, quiet], () => {
+      // Whoever has nothing more to do shares one line. Hermes and the one you are looking at keep their own.
+      const still = rows.filter((r) => r.id !== 'hermes' && QUIET.has(r.status) && (quiet || r.id !== chosen));
+      if (still.length < 2) return rows.map(one);
+      return [
+        ...rows.filter((r) => !still.includes(r)).map(one),
         el(
           'button',
           {
             type: 'button',
-            class: 'who',
-            'data-id': r.id,
-            'data-status': r.status,
-            'aria-pressed': String(view === 'agent' && r.id === chosen),
-            onclick: () => go(r.id),
+            class: 'fold',
+            id: 'quiet',
+            'aria-expanded': String(quiet),
+            onclick() {
+              quiet = !quiet;
+              save('quiet', quiet);
+              render();
+            },
           },
-          el('b', {}, r.code),
-          r.place ? kindOf(r.place) : el('small', {}),
-          el('span', { class: 'sub' }, say(r.sub)),
-          el('i', {}, STATUS[r.status]),
+          ...[...QUIET].filter((s) => tally(still, s)).map((s) => el('i', { 'data-status': s }, tally(still, s))),
         ),
-      ),
-    );
-    // Folded away, the list still says who needs you and who is at work.
-    section('tally', folded && rows.map((r) => r.status), () => {
-      if (!folded) return [];
-      const n = (s) => rows.filter((r) => r.status === s).length;
-      return ['needs', 'error', 'working', 'paused', 'done']
-        .filter(n)
+        ...(quiet ? still.map(one) : []),
+      ];
+    });
+    // Folded away, the list still says who needs you and who is at work, and takes you there: to the next one each time.
+    section('tally', folded && rows.map((r) => [r.id, r.status]), () =>
+      (folded ? ['needs', 'error', 'working', 'paused', 'done'] : [])
+        .filter((s) => tally(rows, s))
         .slice(0, 2)
         .map((s) =>
-          el('i', { 'data-status': s }, `${n(s)} ${s === 'needs' && n(s) > 1 ? 'need you' : STATUS[s].toLowerCase()}`),
-        );
-    });
+          el(
+            'button',
+            {
+              type: 'button',
+              'data-id': s,
+              'data-status': s,
+              title: 'Go there',
+              onclick() {
+                const all = rows.filter((r) => r.status === s);
+                go(all[(all.findIndex((r) => r.id === chosen) + 1) % all.length].id);
+              },
+            },
+            tally(rows, s),
+          ),
+        ),
+    );
     $('list').hidden = folded;
     $('fold').setAttribute('aria-expanded', String(!folded));
     fresh.hidden = view !== 'new';
@@ -499,17 +565,27 @@ export function createPanel(
     const a = agent();
     const up = link() === 'up';
     const live = ['working', 'needs', 'paused'].includes(a.status);
-    section('head', [a.code, a.status, a.title, a.now, a.place, !!a.ask], () => [
-      el(
-        'div',
-        { class: 'title' },
-        el('h2', {}, a.code),
-        a.place && kindOf(a.place),
-        el('span', { class: 'chip', 'data-status': a.status }, STATUS[a.status]),
-      ),
-      el('p', { class: 'about' }, chosen === 'hermes' ? a.title : say(titleOf(a))),
-      a.now && !a.ask && el('p', { class: 'now' }, say(a.now)),
+    const hermes = a.id === 'hermes';
+    section('who', [a.code, a.status, a.place], () => [
+      el('h2', {}, a.code),
+      a.place && kindOf(a.place),
+      el('span', { class: 'chip', 'data-status': a.status }, STATUS[a.status]),
     ]);
+    section('does', [a.id, a.status, up, state.canPause], () => [
+      !hermes && a.status === 'working' && state.canPause && button('Pause', '', { type: 'pause', id: a.id }, !up),
+      a.status === 'paused' && button('Resume', 'main', { type: 'resume', id: a.id }, !up),
+      live && !(hermes && a.status === 'paused') && button('Stop', 'stop', { type: 'stop', id: a.id }, !up),
+      (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up),
+    ]);
+    section('doing', [a.title, a.now, a.place, a.status, !!a.ask], () => [
+      a.title && el('p', { class: 'about' }, say(titleOf(a))),
+      a.now && !a.ask && !QUIET.has(a.status) && el('p', { class: 'now' }, say(a.now)),
+    ]);
+    const app = hermes ? 'Hermes' : 'OpenCode';
+    const page = hermes ? state.pages.hermes : state.pages.opencode && state.pages.opencode + encodeURIComponent(a.id);
+    const small = (text, action, off) =>
+      el('button', { type: 'button', class: 'mini', disabled: !!off, onclick: action }, text);
+    // Where it works and with what. The rest opens below it.
     section(
       'facts',
       [
@@ -517,104 +593,95 @@ export function createPanel(
         live,
         a.repo,
         a.branch,
-        a.tokens,
-        a.cached,
-        a.helpers,
         a.place,
         a.model,
-        Math.floor((Date.now() - a.started) / 60_000),
+        page,
+        up,
+        state.preview,
+        more && [a.tokens, a.cached, a.helpers, Math.floor((Date.now() - a.started) / 60_000)],
       ],
-      () => [
-        el(
-          'dl',
-          {},
-          ...[
-            a.repo && ['Project', say(a.repo)],
-            a.branch && ['Branch', say(a.branch)],
-            a.place && [
-              'Place',
-              el(
-                'button',
-                {
-                  type: 'button',
-                  title: `${PLACES[a.place].what}: ${PLACES[a.place].hint} Click to go there.`,
-                  onclick: () => onPlace(a.place, a.id),
+      () => {
+        const gist = [a.repo && say(a.repo), a.branch && say(a.branch), a.model].filter(Boolean).join(' · ');
+        return [
+          el(
+            'div',
+            { class: 'gist' },
+            el('p', { title: gist }, gist),
+            hermes && !live && small('New conversation', anew, !up),
+            hermes && small('History', onHistory, !up),
+            !hermes &&
+              a.repo &&
+              state.preview &&
+              small('Preview', () => onSee(a.id, a.repo, { port: 0 }), !up || hidden),
+            el(
+              'button',
+              {
+                type: 'button',
+                id: 'more',
+                class: 'mini',
+                'aria-expanded': String(more),
+                onclick() {
+                  more = !more;
+                  save('more', more);
+                  render();
                 },
-                PLACES[a.place].name,
-              ),
-            ],
-            a.model && ['Model', a.model],
-            a.started && live && ['Running for', span(Date.now() - a.started)],
-            ['Tokens', `${count(a.tokens)}${a.cached ? ` + ${count(a.cached)} reused` : ''} tokens`],
-            a.helpers && ['Helpers', `${a.helpers} helper${a.helpers > 1 ? 's' : ''}`],
-          ]
-            .filter(Boolean)
-            .map(([k, v]) => el('div', { title: k }, el('dt', { class: 'aloud' }, k), el('dd', {}, v))),
-        ),
-      ],
+              },
+              more ? 'Less' : 'More',
+            ),
+          ),
+          more &&
+            el(
+              'dl',
+              {},
+              ...[
+                a.place && [
+                  'Place',
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      title: `${PLACES[a.place].what}: ${PLACES[a.place].hint} Click to go there.`,
+                      onclick: () => onPlace(a.place, a.id),
+                    },
+                    PLACES[a.place].name,
+                  ),
+                ],
+                a.started && live && ['Running for', span(Date.now() - a.started)],
+                ['Tokens', `${count(a.tokens)}${a.cached ? ` + ${count(a.cached)} reused` : ''} tokens`],
+                a.helpers && ['Helpers', `${a.helpers} helper${a.helpers > 1 ? 's' : ''}`],
+                page && [
+                  'Page',
+                  el(
+                    'a',
+                    {
+                      href: page,
+                      target: '_blank',
+                      rel: 'noopener noreferrer',
+                      title: `Opens this in ${app}'s own page. You sign in there separately.`,
+                    },
+                    `Open in ${app}`,
+                  ),
+                ],
+              ]
+                .filter(Boolean)
+                .map(([k, v]) => el('div', { title: k }, el('dt', { class: 'aloud' }, k), el('dd', {}, v))),
+            ),
+        ];
+      },
     );
     section('ask', [a.id, a.ask], () => askBox(a));
     $('ask').hidden = !a.ask;
-    const app = a.id === 'hermes' ? 'Hermes' : 'OpenCode';
-    const page =
-      a.id === 'hermes' ? state.pages.hermes : state.pages.opencode && state.pages.opencode + encodeURIComponent(a.id);
     changes.show(a.id === 'hermes' ? '' : a.id, `${a.edited}/${live}`);
     // A build without changes has nothing to review.
     const made = !!HAND_ON[a.place] && !live && !!answer(a.id) && (a.place !== 'room' || !!changes.now()?.total);
     // Once its last answer has been handed on, this leads to where it went. A newer answer can be handed on again.
     const next = made && state.jobs.findLast((j) => j.from === a.id && j.started >= a.ended);
     const waits = made && !next && state.cards.find((c) => c.from === a.id && c.lane === 'todo' && c.moved >= a.ended);
-    section(
-      'acts',
-      [a.id, a.status, up, state.canPause, page, made, next?.id, waits?.id, a.repo, state.preview],
-      () => [
-        next && button(OPEN[next.place], 'main', () => go(next.id)),
-        waits && button('Open the card', 'main', () => void edit(waits)),
-        made && !next && !waits && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
-        a.id !== 'hermes' &&
-          a.status === 'working' &&
-          state.canPause &&
-          button('Pause', '', { type: 'pause', id: a.id }, !up),
-        a.status === 'paused' && button('Resume', 'main', { type: 'resume', id: a.id }, !up),
-        ((live && a.id !== 'hermes') || (a.id === 'hermes' && (a.status === 'working' || a.status === 'needs'))) &&
-          button('Stop', 'stop', { type: 'stop', id: a.id }, !up),
-        (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up),
-        a.id === 'hermes' &&
-          !live &&
-          button(
-            'New conversation',
-            '',
-            async () => {
-              if (
-                await sure(
-                  'Start a new conversation?',
-                  'Hermes will not see what was said in this one. Finished work and OpenCode jobs stay as they are.',
-                  'Start new',
-                )
-              )
-                void run({ type: 'new', id: 'hermes' }, () => input.focus());
-            },
-            !up,
-          ),
-        a.id === 'hermes' && button('History', '', onHistory, !up),
-        a.id !== 'hermes' &&
-          a.repo &&
-          state.preview &&
-          button('Preview', '', () => onSee(a.id, a.repo, { port: 0 }), !up || hidden),
-        page &&
-          el(
-            'a',
-            {
-              class: 'act away-link',
-              href: page,
-              target: '_blank',
-              rel: 'noopener noreferrer',
-              title: `Opens this in ${app}'s own page. You sign in there separately.`,
-            },
-            `Open in ${app}`,
-          ),
-      ],
-    );
+    section('acts', [a.id, up, made, next?.id, waits?.id], () => [
+      next && button(OPEN[next.place], 'main', () => go(next.id)),
+      waits && button('Open the card', 'main', () => void edit(waits)),
+      made && !next && !waits && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
+    ]);
     section('waiting', [a.id, a.waiting, up], () =>
       a.waiting.length
         ? [
@@ -640,6 +707,16 @@ export function createPanel(
     ask(input, live ? 'Add instructions' : chosen === 'hermes' ? 'Ask Hermes' : 'Give it more to do');
     $('send').disabled = !up;
     suggest.again();
+  }
+  async function anew() {
+    if (
+      await sure(
+        'Start a new conversation?',
+        'Hermes will not see what was said in this one. Finished work and OpenCode jobs stay as they are.',
+        'Start new',
+      )
+    )
+      void run({ type: 'new', id: 'hermes' }, () => input.focus());
   }
   /** What was taken back is ready to be changed, after what you were writing already. */
   const takeBack = (id, w) =>
@@ -667,11 +744,12 @@ export function createPanel(
   }
   // ---- a new job, or the prompt of a card on the board
   /** When it should start: "now", or how often from the time that was picked. */
-  const every = () => $('every').value;
-  const later = () => via() !== 'todo' && every() !== 'now' && !$('time-row').hidden;
+  const every = () => (timed ? $('every').value : 'now');
+  const later = () => timed && via() !== 'todo' && !LIVE.has(card?.status);
   const local = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const setTime = (timing) => {
-    $('every').value = timing ? timing.every : 'now';
+    timed = !!timing;
+    $('every').value = timing?.every ?? '';
     $('at').value = timing ? local(timing.at) : '';
   };
   const picked = () => new Date($('at').value).getTime();
@@ -743,7 +821,7 @@ export function createPanel(
     const p = PLACES[where()];
     $('where-hint').textContent = `${p.hint} Uses ${modelName(state.places[where()])}.`;
     section('repo', [state.repos, card?.id, to === 'opencode'], () => {
-      const was = card ? card.repo : $('repo').value;
+      const was = card ? card.repo : $('repo').value || lastRepo();
       return [
         el(
           'option',
@@ -753,9 +831,10 @@ export function createPanel(
         ...state.repos.map((r) => el('option', { value: r, selected: r === was }, say(r))),
       ];
     });
-    $('time-row').hidden = to === 'todo' || !!live;
     const wait = later();
-    $('at').hidden = !wait;
+    $('time-row').hidden = !wait;
+    $('later').hidden = to === 'todo' || !!live;
+    $('later').setAttribute('aria-pressed', String(wait));
     $('at').disabled = !wait; // or a time that passed keeps the form from being sent
     if (wait && !$('at').value) $('at').value = local(Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000);
     if (wait) $('at').min = local(Date.now());
@@ -825,6 +904,7 @@ export function createPanel(
     fresh.querySelector('[value=opencode]').checked = true;
     render();
     $('repo').value = repo;
+    onRepo(repo);
     renderNew();
     $('job').focus();
     fresh.scrollIntoView({ block: 'nearest' });
@@ -892,7 +972,7 @@ export function createPanel(
   }
   $('fold').addEventListener('click', () => {
     folded = !folded;
-    onFolded(folded);
+    save('folded', folded);
     render();
   });
   $('new').addEventListener('click', () => {
@@ -903,12 +983,19 @@ export function createPanel(
     setTime(null);
     $('job').value = drafts.get('new') ?? '';
     render();
+    $('repo').value = state.repos.includes(lastRepo()) ? lastRepo() : ''; // not the one of the card you just looked at
     $('job').focus();
     return undefined;
   });
   $('job').addEventListener('input', () => {
     if (!card) drafts.set(slot(), $('job').value);
   }); // a prompt you were writing is still there when you come back
+  $('repo').addEventListener('change', () => card || plan || onRepo($('repo').value));
+  $('later').addEventListener('click', () => {
+    timed = !timed;
+    renderNew();
+    if (timed) $('every').focus();
+  });
   fresh.addEventListener('change', () => {
     if (state) renderNew();
   });
@@ -917,6 +1004,7 @@ export function createPanel(
   });
   fresh.addEventListener('submit', async (e) => {
     e.preventDefault();
+    jobSuggest.close();
     const sent = await readyToSend(jobFiles, () => view + slot());
     if (!sent) return undefined;
     const text = $('job').value.trim();
@@ -982,6 +1070,7 @@ export function createPanel(
   $('talk').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = chosen;
+    suggest.close();
     const along = await readyToSend(files, () => chosen);
     const text = input.value.trim();
     if (!along) return;

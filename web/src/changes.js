@@ -18,9 +18,10 @@ export function named({ files, total }) {
 
 /**
  * "review" adds comments on lines, with "send" to pass them on. "picked" adds a box to each file, and is told which are ticked, or
- * null for all of them. "onList" is told when there is a new list.
+ * null for all of them. "onList" is told when there is a new list. Without "tab" the list folds away by itself. With it, the list opens
+ * and closes with a button elsewhere: "tab" gets how many files there are and how many lines changed, or nothing if there is no list.
  */
-export function createChanges(root, { list, patch, review, send, picked, onList }) {
+export function createChanges(root, { list, patch, review, send, picked, onList, tab, home }) {
   let id = '';
   let stamp = '';
   let got = null;
@@ -28,6 +29,7 @@ export function createChanges(root, { list, patch, review, send, picked, onList 
   let timer = 0;
   let turn = 0;
   let hidden = false;
+  let open = !tab;
   const nodes = new Map();
   const left = new Set(); // files without a tick
   const met = new Set();
@@ -44,9 +46,8 @@ export function createChanges(root, { list, patch, review, send, picked, onList 
   });
   const all = picked && el('label', { class: 'every' }, every, 'All files');
   const bar = review && el('div', { class: 'send', hidden: true });
-  root.append(
-    ...[el('details', {}, el('summary', {}, el('b', {}, 'Changed files'), total), all, files), bar].filter(Boolean),
-  );
+  const body = tab ? files : el('details', {}, el('summary', {}, el('b', {}, 'Changed files'), total), all, files);
+  root.append(...[body, bar].filter(Boolean));
   /** The boxes, and what they add up to. */
   function ticks() {
     if (!picked || !got) return;
@@ -87,6 +88,12 @@ export function createChanges(root, { list, patch, review, send, picked, onList 
     for (const form of root.querySelectorAll('form.remark')) form.leave();
   };
   const empty = () => !got?.total && !(bar && !bar.hidden) && !root.querySelector('form.remark');
+  /** Comments that were not sent yet stay in sight, also when the list is closed. */
+  function there() {
+    tab?.(empty() ? null : { total: got?.total ?? 0, sums: got ? sums(got) : '' });
+    if (tab) files.hidden = !open;
+    root.hidden = empty() || (!open && !(bar && !bar.hidden));
+  }
   async function fill(f, node) {
     const body = node.lastElementChild;
     const mine = node.dataset.key;
@@ -113,7 +120,7 @@ export function createChanges(root, { list, patch, review, send, picked, onList 
   }
   function draw() {
     said();
-    root.hidden = empty();
+    there();
     if (!got) return;
     total.textContent = `${got.total} file${got.total === 1 ? '' : 's'}  ${sums(got)}`;
     if (hidden) {
@@ -199,7 +206,7 @@ export function createChanges(root, { list, patch, review, send, picked, onList 
     bar.key = key;
     const at = bar.contains(document.activeElement);
     bar.hidden = !n;
-    if (at && !n) root.querySelector('summary').focus({ preventScroll: true });
+    if (at && !n) (home?.() ?? root.querySelector('summary'))?.focus({ preventScroll: true });
     if (!n) return;
     bar.replaceChildren(
       el('span', {}, n === 1 ? '1 comment, not sent yet' : `${n} comments, not sent yet`),
@@ -225,7 +232,12 @@ export function createChanges(root, { list, patch, review, send, picked, onList 
   return {
     said() {
       said();
-      root.hidden = empty();
+      there();
+    },
+    /** Opens or closes the list. */
+    open(on) {
+      open = on;
+      there();
     },
     again,
     /** The files, once the list is up to date. */
@@ -245,7 +257,7 @@ export function createChanges(root, { list, patch, review, send, picked, onList 
         met.clear();
         files.replaceChildren();
         said();
-        root.hidden = !(bar && !bar.hidden);
+        there();
         if (id) void load();
       } else if (id && mark !== stamp) {
         stamp = mark;

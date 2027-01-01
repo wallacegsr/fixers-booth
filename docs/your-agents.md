@@ -17,6 +17,9 @@ Press **New job** and pick who gets it:
 - **Hermes** for questions, and for a [big or vague idea](#from-a-big-idea-to-jobs).
 - **Nobody yet** to keep it on [the board](#the-board) for later.
 
+The project you picked last is filled in the next time. **Later…**, next to **Start**, is for
+[a job that starts by itself](#start-it-later-or-again-and-again).
+
 [The three places](places.md#what-each-place-is-for) explains those, and how to
 pick a model for each and for Hermes.
 
@@ -52,8 +55,9 @@ for "jobs for OpenCode, as job blocks".
 
 ## Steering it
 
-- **Pause, resume and stop** one job or all of them. Pause takes effect before the next
-  model call or tool call. A command that is already running finishes first.
+- **Pause, resume and stop** one job with the buttons next to its name, or all of them below
+  the picture. Pause takes effect before the next model call or tool call. A command that is
+  already running finishes first.
 - **Add instructions** for a job's next step, or for when it is done.
 - **Take a message back** as long as the agent has not read it. Those wait above the box
   where you type, and one you take back returns to it, so you can change it. Its files
@@ -68,16 +72,19 @@ for "jobs for OpenCode, as job blocks".
   is no "always allow".
 - **Answer questions** from both agents. Hermes doesn't wait for long, so its questions say
   until when.
-- **Comment on what it changed.** Under **Changed files**, open a file and press the + at a
-  line, or walk there with the arrow keys and press Enter. Your comments wait until you
+- **Comment on what it changed.** On the **Changed files** tab, open a file and press the +
+  at a line, or walk there with the arrow keys and press Enter. Your comments wait until you
   press **Send**, and go to the job as one message with the lines they are about. They are
   kept in the page only, so send them before you close it.
 - **Press Agents** at the top of the panel to fold the list away, which leaves more room for
-  the activity. It still says who needs you and how many are working. Press it again to
-  bring the list back.
+  the activity. What matters most stays next to it, such as **1 needs you**, and a click on
+  that takes you there. Agents that are finished or idle share one line in the list. Press
+  that line to see them.
+- **More**, below the name of a job, shows how long it has been running, its tokens, its
+  helpers and where it sits.
 - **Hide details** hides all titles, text and commands when someone is looking over your
   shoulder. **Show details** brings them back.
-- **Open in OpenCode** and **Open in Hermes**, a link on each job, take you to their own
+- **Open in OpenCode** and **Open in Hermes**, links under **More**, take you to their own
   web pages for anything else. Set
   [`OPENCODE_PAGE` and `HERMES_PAGE`](install.md#settings) to get them.
 
@@ -114,9 +121,10 @@ them too, which is handy on a phone.
 
 A job keeps to the rules of its place, so in Plan and Review the agent still can't edit
 files. But a command can have shell lines of its own that run
-[without asking you](security.md#what-agents-may-do). It can also use another model than the
-one you picked. The activity shows a command the way you typed it, and after a restart of
-Fixer's Booth as the whole text that OpenCode made of it.
+[without asking you](security.md#what-agents-may-do). While those take their time, the job
+says **Getting /review ready**. It can also use another model than the one you picked. The
+activity shows a command the way you typed it, and after a restart of Fixer's Booth as the
+whole text that OpenCode made of it.
 
 ## The activity window
 
@@ -135,9 +143,9 @@ Open a step to see what the command printed, or the lines an edit changed. A ste
 usually tries again or goes another way. An error that stops the job has a red line of its
 own.
 
-Above the activity, **Changed files** lists everything an OpenCode job changed so far, with
-the lines in each file. Fixer's Booth asks your agents for this when you look at it and
-doesn't save it. Very long output shows its start and end.
+The **Changed files** tab, next to **Activity**, lists everything an OpenCode job changed so
+far, with the lines in each file. Fixer's Booth asks your agents for this when you look at it
+and doesn't save it. Very long output shows its start and end.
 
 The name of a screenshot in an answer is a link that [opens it](previews.md), next to the
 answer.
@@ -170,8 +178,8 @@ card does the same.
 
 ### Start it later, or again and again
 
-Under **New job**, or with ⋯ on a card, set **When** to **Once, later**, **Every day**,
-**Every weekday** or **Every week**, and pick the first time. The card waits under To do
+Under **New job**, or with ⋯ on a card, press **Later…**. Pick **Once**, **Every day**,
+**Every weekday** or **Every week**, and the first time. The card waits under To do
 until then, and starts as if you had moved it yourself: the rules of its place, approvals
 and alerts are the same.
 

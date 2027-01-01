@@ -67,16 +67,19 @@ first one gets a new answer, you can hand that on as well.
 
 ### Commands that only read
 
-Under Plan and Review, commands such as `cat`, `sed -n`, `ls`, `find`, `rg` and `git diff` run
-without asking you, also several in one line. You see them in the activity. Fixer's Booth
-checks the whole line against a fixed list, which costs no tokens.
+Under Plan and Review, commands such as `cat`, `sed -n`, `ls`, `find`, `grep`, `rg` and
+`git diff` run without asking you, also several in one line or in a loop over some files. You
+see them in the activity. Fixer's Booth checks the whole line against a fixed list, which
+costs no tokens.
 
 You are still asked when a line could do anything else, or when that isn't certain:
 
-- commands that aren't on the list, such as `npm test`, `python` and `awk`
-- a variable, a `>` or a loop
+- commands that can do more than read, such as `npm test`, `npx tsc`, `python` and your
+  own scripts
+- a `>` that writes a file, `$(…)`, and most variables
 - files outside the project, and those OpenCode asks about, such as `.env`
-- `grep -r` without `--include`, because it also looks in `.env` files. `rg` doesn't
+- a search that would also show a `.env` file, such as `grep -r` in a folder that has one.
+  `rg` skips names that start with a dot, so it only stops for names such as `prod.env`
 
 Your own OpenCode settings come first. If they ask about a command, you are asked here too.
 
@@ -136,16 +139,18 @@ your compose file writes OpenCode's settings at every start, add the server ther
   for and how things stand there. Every place has a door to the other two: click it to go
   there.
 - **Nobody waits out of sight.** The list on the side always has every job, and a yellow
-  number on a tab means that someone there needs you. Click **waiting for you** at the top
-  to go to them.
+  number on a tab means that someone there needs you. With the list folded away, click
+  **1 needs you** next to **Agents** to go to them, and once more for the next one.
 - **The list leads you there.** Click an agent in the list to open their work and go to the
   place they are in. On the street you stay where you are, because it shows everyone: the
   one you picked lights up there.
-- **Up close.** Click a lit window on the street, or the place in a job's details, to go to
-  whoever is working on it. Click the place's tab to see all of it again.
+- **Up close.** Click a lit window on the street, or the place under **More** in a job, to go
+  to whoever is working on it. Click the place's tab to see all of it again.
 - **Looking around.** Drag to turn the scene and scroll to zoom, or use the arrow keys and
   plus and minus.
 - **All jobs at once.** To see all jobs in every place, turn that on under **Settings**.
+- **On a phone.** Press **Scene**, below the picture, to fold it away and have more room for
+  your agents. Press it again, or go to a place, to bring it back.
 - **On a slow device.** **Fewer effects**, also under **Settings**, makes the picture lighter.
 
 ## The Steep End

@@ -133,8 +133,11 @@ function show() {
   $('alert').hidden = !need;
   const working = state.jobs.filter((j) => j.status === 'working');
   const paused = state.jobs.filter((j) => j.status === 'paused');
-  $('pause-all').hidden = !state.canPause || !working.length;
-  $('resume-all').hidden = !paused.length;
+  // One button for both. As long as someone is at work it pauses, then it lets everyone go on.
+  const can = state.canPause && working.length > 0;
+  $('pause-all').hidden = !can && !paused.length;
+  $('pause-all').dataset.does = can ? 'pause' : 'resume';
+  put($('pause-all'), can ? 'Pause all' : 'Resume all');
   $('stop-all').hidden = !(working.length + paused.length + need) && state.hermes.status !== 'working';
   $('offline').hidden = online;
 }
@@ -199,8 +202,8 @@ function open(me) {
       stage?.choose(id);
     },
     onFollow: follow,
-    onPlace: (name, id) => travel(name, together() ? '' : id),
-    here: () => (stage && !together() && $('app').dataset.view === 'scene' ? stage.stats().where : 'room'),
+    onPlace: (name, id) => visit(name, together() ? '' : id),
+    here: () => (!together() && $('app').dataset.view === 'scene' ? current() : 'room'),
     lines: (id) => call('/api/lines?id=' + encodeURIComponent(id)).then((r) => r.lines),
     prompt: (id) => call('/api/card?id=' + encodeURIComponent(id)).then((r) => r.text),
     moveCard: (...a) => board.move(...a),
@@ -216,8 +219,10 @@ function open(me) {
     },
     files: (at, q) => ask('/api/files', { ...at, q }).then((r) => r.files),
     commands: (at) => ask('/api/commands', at).then((r) => r.commands),
-    folded: saved('folded'),
-    onFolded: (on) => save('folded', on),
+    saved,
+    save,
+    lastRepo: () => load('repo') ?? '',
+    onRepo: (repo) => keep('repo', repo),
     changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)),
     patch: (id, file) =>
       call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch),
@@ -450,19 +455,35 @@ function build(start) {
 }
 /** Goes to a place, or to the board, the projects or a preview. The scene stops drawing while one of those is open. */
 function travel(to, who) {
-  if (!tried && !FLAT.has(to)) build(to);
-  const flat = FLAT.has(to) || !stage;
-  const name = FLAT.has(to) ? to : stage ? stage.go(to, who) : 'board';
-  for (const id of ['view', 'labels']) $(id).hidden = flat;
+  const shut = !FLAT.has(to) && folded();
+  if (!tried && !FLAT.has(to) && !shut) build(to);
+  const flat = FLAT.has(to) || (tried && !stage);
+  const name = FLAT.has(to) ? to : stage ? stage.go(to, who) : shut ? to : 'board';
+  for (const id of ['view', 'labels']) $(id).hidden = flat || shut;
   $('app').dataset.view = flat ? 'flat' : 'scene';
+  $('app').toggleAttribute('data-shut', shut);
+  $('scene').setAttribute('aria-expanded', String(!shut));
   board.open(name === 'board');
   projects.open(name === 'projects');
   preview.open(name === 'preview');
   mark(name);
   if (name !== 'preview') keep('place', name); // that is where Back leads
 }
-for (const b of places) b.addEventListener('click', () => travel(b.dataset.place));
-$('home').addEventListener('click', () => travel('street')); // the street shows everyone, so that is the main view
+/** On a small screen the scene can be folded away, and then it isn't drawn either. Going to a place opens it again. */
+const narrow = matchMedia('(max-width: 860px)');
+const folded = () => narrow.matches && saved('shut');
+const visit = (name, who) => {
+  if (!FLAT.has(name) && narrow.matches) save('shut', false);
+  travel(name, who);
+};
+const current = () => load('place') ?? 'street';
+$('scene').addEventListener('click', () => {
+  save('shut', !saved('shut'));
+  travel(current());
+});
+narrow.addEventListener('change', () => $('app').dataset.view === 'scene' && travel(current()));
+for (const b of places) b.addEventListener('click', () => visit(b.dataset.place));
+$('home').addEventListener('click', () => visit('street')); // the street shows everyone, so that is the main view
 const hush = (on) => {
   $('hide').textContent = on ? 'Show details' : 'Hide details';
   $('hide').classList.toggle('on', on);
@@ -482,8 +503,10 @@ async function all(type, from) {
       $('note').hidden = false;
     });
 }
-$('pause-all').addEventListener('click', () => all('pause', ['working']));
-$('resume-all').addEventListener('click', () => all('resume', ['paused']));
+$('pause-all').addEventListener('click', (e) => {
+  const type = e.currentTarget.dataset.does;
+  void all(type, [type === 'pause' ? 'working' : 'paused']);
+});
 $('alert').firstElementChild.addEventListener('click', () => {
   if (state.hermes.status === 'needs') panel.choose('hermes', true);
   else {

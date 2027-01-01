@@ -41,13 +41,17 @@ Please report security problems [privately](../SECURITY.md).
   The agent still reads and searches files with tools of its own.
     - Fixer's Booth approves a reading command only if your own OpenCode settings would let
       it run. It needs to know every command, option and character in the line. No model
-      decides this. To be asked about every command, also under Build, add this to
-      `permissions` in your OpenCode settings:
+      decides this. But it's a check of the text, not a wall around the command. For a
+      project from people you don't trust, it's safer to be asked about every command,
+      also under Build. Add this to `permissions` in your OpenCode settings:
 
       ```json
       { "action": "shell", "resource": "*", "effect": "ask" }
       ```
 
+    - When a command shows files that it doesn't name, such as `grep -r` or `cat src/*`,
+      Fixer's Booth first looks for `.env` files among them. A file with another name can
+      hold secrets too, and those are shown.
     - It goes by names, so it doesn't notice a link in the project that points somewhere
       else. A `.env` that was committed can show up in `git log -p`. Git commands use the
       project's own Git settings, as Git does anywhere.
@@ -78,10 +82,16 @@ Please report security problems [privately](../SECURITY.md).
   there. Give a token [only the repositories you need](install.md#let-git-sign-in).
 - A [command of OpenCode](your-agents.md#files-and-commands-of-a-project) can hold shell
   lines, which look like `` !`git diff` ``. OpenCode runs those right away, without asking you,
-  in every place. Commands can come with a project, so look in its `.opencode/commands`
-  folder before you use one that somebody else wrote. Fixer's Booth refuses such lines in
-  what you type behind a command. What an agent wrote, such as a job that Hermes proposed,
-  never runs as a command unless you change its text.
+  in every place. Fixer's Booth refuses such lines in what you type behind a command. But
+  a command can also put your text into a shell line of its own, such as
+  `` !`gh issue view $1` ``, and then that runs as you wrote it. So don't paste text from
+  others behind a command you don't know.
+    - Commands can come with a project, and replace the ones of OpenCode, such as `/review`.
+      Look in its `.opencode/commands` and `.opencode/command` folders, and under `commands`
+      in its `opencode.json`, before you use one in a project that somebody else wrote.
+    - What an agent wrote, such as a job that Hermes proposed, never runs as a command by
+      itself. It does once you change it, or send it yourself: for example after the up
+      arrow or **Take back** put it in the box.
 
 ## Previews
 

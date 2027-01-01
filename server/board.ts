@@ -539,7 +539,15 @@ export class Board {
         const make = (): Card => this.#add(a.text, a.repo, a.place, a.from, a.along, a.typed);
         if ((a.to === 'hermes' || a.to === 'opencode') && !a.timing) {
           this.#ready(a.to, a.repo);
-          await this.#launch(make(), a.to, '', a.files);
+          const c = make();
+          try {
+            await this.#launch(c, a.to, '', a.files);
+          } catch (e) {
+            // What was written is still in the form, so the next try makes a card of its own.
+            this.#cards = this.#cards.filter((x) => x !== c);
+            this.#show();
+            throw e;
+          }
         } else {
           if (a.files?.length) throw new Refused(WAITING);
           if (a.mark && this.#cards.some((c) => c.mark === a.mark)) break; // pressed twice, or in two windows

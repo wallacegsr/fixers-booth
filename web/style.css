@@ -358,6 +358,16 @@ button:disabled {
 #alert button:hover {
   background: #fff;
 }
+/* On a wide screen the list next to it says so already. */
+@media (min-width: 861px) {
+  #alert,
+  #scene {
+    display: none;
+  }
+}
+#app[data-view='flat'] #scene {
+  display: none;
+}
 #offline {
   position: absolute;
   left: 50%;
@@ -377,7 +387,7 @@ button:disabled {
   justify-content: flex-end;
   gap: 6px;
 }
-/* Three buttons for everyone at once, in one piece. */
+/* Two buttons for everyone at once, in one piece. */
 #all {
   display: flex;
   gap: 1px;
@@ -436,44 +446,51 @@ button:disabled {
   padding: 12px 14px 8px;
 }
 #listbar h2 {
-  flex: 1;
-  min-width: 0;
+  flex: none;
   font-size: 19px;
 }
 #fold {
+  min-height: 38px;
+  padding-right: 10px;
+}
+.fold {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  min-height: 38px;
   text-align: left;
 }
-/* an arrow that points down when the list is open */
-#fold::before {
+/* an arrow that points down when it is open */
+.fold::before {
   content: '';
   flex: none;
   border: 5px solid transparent;
   border-left: 7px solid var(--dim);
   border-right: 0;
 }
-#fold[aria-expanded='true']::before {
+.fold[aria-expanded='true']::before {
   transform: rotate(90deg);
 }
-#fold:hover::before {
+.fold:hover::before {
   border-left-color: var(--text);
 }
+/* What doesn't fit goes to a second line, which is out of sight. */
 #tally {
+  flex: 1;
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  height: 38px;
   min-width: 0;
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 500;
   white-space: nowrap;
 }
-#tally i {
-  font-style: normal;
+#tally button {
+  min-height: 38px;
+  padding: 0 5px;
   color: var(--c);
+}
+#tally button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 #listbar:has([aria-expanded='false']) {
   border-bottom: 1px solid var(--line);
@@ -521,6 +538,19 @@ button:disabled {
 .who small {
   width: 64px;
 }
+#quiet {
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 14px;
+}
+#quiet:hover {
+  background: var(--raise);
+}
+#quiet i {
+  font-style: normal;
+  color: var(--c);
+}
 .kind {
   display: flex;
   align-items: baseline;
@@ -534,6 +564,7 @@ button:disabled {
   height: 18px;
 }
 #detail {
+  container-type: inline-size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -543,13 +574,32 @@ button:disabled {
   overflow: auto;
   scroll-padding-bottom: 170px;
 }
+/* Who it is, and what you can do with it right away. */
 .title {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
+.title > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+#does {
+  flex: none;
+  gap: 6px;
+}
+#does .act {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 15px;
+}
 @container (max-width: 350px) {
+  .title .kind span {
+    display: none;
+  }
   .who small {
     align-self: center;
     width: 18px;
@@ -559,7 +609,6 @@ button:disabled {
   }
 }
 .title .kind {
-  flex: 1;
   font-size: 16px;
 }
 .title h2 {
@@ -574,13 +623,19 @@ button:disabled {
   clip-path: var(--cut);
   white-space: nowrap;
 }
+#doing {
+  display: grid;
+  gap: 6px;
+  margin-top: -6px;
+}
+#doing:empty {
+  display: none;
+}
 .about {
-  margin-top: 4px;
   color: var(--dim);
   overflow-wrap: anywhere;
 }
 .now {
-  margin-top: 8px;
   font-size: 17px;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -589,9 +644,30 @@ button:disabled {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.gist {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gist p {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.gist:has([aria-expanded='true']) p {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#facts .mini {
+  min-height: 28px;
+}
 dl {
   display: flex;
   flex-wrap: wrap;
+  margin-top: 6px;
   font-size: 15px;
   line-height: 1.4;
 }
@@ -629,6 +705,15 @@ dd {
   }
   #acts .act {
     min-height: 36px;
+  }
+  #does .act {
+    min-height: 30px;
+  }
+}
+@media (hover: none) {
+  #facts .mini,
+  #logbar .mini {
+    min-height: 34px;
   }
 }
 .row {
@@ -836,6 +921,9 @@ textarea {
 #fresh .act {
   flex: none;
 }
+#fresh #begin {
+  flex: 1;
+}
 /* A name, what you choose, and under that a word about it. */
 .set {
   display: grid;
@@ -983,6 +1071,13 @@ textarea {
 #waiting .mini {
   background: #2b2052;
 }
+#later {
+  color: var(--dim);
+}
+#later[aria-pressed='true'] {
+  color: var(--text);
+  background: #46348a;
+}
 #time-row select {
   flex: 1 1 130px;
   min-width: 0;
@@ -1091,11 +1186,59 @@ textarea {
   align-items: center;
   margin-bottom: -6px;
 }
-:is(#logbar, .logbar) h3 {
+.logbar h3 {
   flex: 1;
   font-size: 16px;
   font-weight: 500;
   color: var(--dim);
+}
+#logbar {
+  margin-bottom: -12px;
+}
+@container (max-width: 325px) {
+  .title {
+    flex-wrap: wrap;
+  }
+  #logbar .mini:has(+ .mini) {
+    display: none;
+  }
+}
+#tabs {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+#tabs button {
+  min-height: 34px;
+  padding: 0 10px;
+  color: var(--dim);
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+#tabs button:hover {
+  color: var(--text);
+}
+#tabs button[aria-pressed='true'] {
+  color: var(--text);
+  border-bottom-color: var(--cyan);
+}
+/* alone it is only a name */
+#tabs button:first-child:has(+ [hidden]) {
+  padding-left: 0;
+  border-bottom-color: transparent;
+}
+#tabs b {
+  margin-left: 2px;
+  font: 600 13px var(--mono);
+}
+#sums {
+  font: 13px var(--mono);
+  color: var(--dim);
+  white-space: pre;
+}
+#logbar[data-tab='changes'] .mini,
+#logbar:not([data-tab='changes']) #sums {
+  display: none;
 }
 :is(#log, .log) {
   flex: 1 1 200px;
@@ -1436,13 +1579,22 @@ textarea {
 }
 
 /* ---- the board */
-#app[data-view='flat'] #room {
+#app:is([data-view='flat'], [data-shut]) #room {
   display: flex;
   flex-direction: column;
   background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px), var(--bg);
 }
-#app[data-view='flat'] :is(#top, #tools) {
+#app:is([data-view='flat'], [data-shut]) :is(#top, #tools) {
   position: static;
+}
+#app[data-shut] {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#app[data-shut] #alert {
+  display: none;
+}
+#app[data-shut] #tools {
+  padding: 0 8px 8px;
 }
 #app[data-view='flat'] #tools {
   padding: 10px 14px 12px;
@@ -1755,6 +1907,17 @@ textarea {
 .files:empty {
   display: none;
 }
+#changes:has(> .files:not([hidden])) {
+  flex: 1 1 200px;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+}
+#changes > .files {
+  flex: 1;
+  max-height: none;
+  border-top: 0;
+}
 .files p {
   padding: 6px 12px;
   color: var(--dim);
@@ -1804,17 +1967,6 @@ pre > span {
 }
 .at {
   color: var(--idle);
-}
-.away-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.away-link:hover {
-  background: #3a2a70;
 }
 /* comments on changed lines */
 .unseen {
@@ -1924,6 +2076,9 @@ pre.review > .on {
   margin-left: -38px;
 }
 @media (max-width: 860px) {
+  #changes:has(> .files:not([hidden])) {
+    flex: none;
+  }
   .files {
     max-height: none;
   }
@@ -2487,7 +2642,7 @@ pre.review > .on {
 }
 
 /* ---- what each place is for */
-dd button {
+dd :is(button, a) {
   max-width: 100%;
   padding: 0;
   overflow: hidden;
@@ -2496,7 +2651,7 @@ dd button {
   text-decoration-color: var(--line);
   text-underline-offset: 3px;
 }
-dd button:hover {
+dd :is(button, a):hover {
   color: var(--cyan);
 }
 #where-models {

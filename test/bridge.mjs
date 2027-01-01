@@ -1,6 +1,6 @@
 // Starts the real bridge as its own process and talks to it the way the page does.
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { merge } from '../web/src/dom.js';
 
@@ -25,6 +25,35 @@ export const asFile = (name, body, type = 'text/plain') => ({
   uri: `data:${type};base64,${Buffer.from(body).toString('base64')}`,
 });
 
+/** A way to a server that can be cut: all of it, or only the requests for one path. */
+export async function door(url) {
+  const open = new Set();
+  const server = createServer((a) => {
+    const b = connect(Number(new URL(url).port), '127.0.0.1');
+    const both = { a, path: '' };
+    open.add(both);
+    a.on('data', (d) => (both.path = /^[A-Z]+ (\S+) HTTP/.exec(d.toString('latin1'))?.[1] ?? both.path));
+    a.pipe(b).pipe(a);
+    for (const end of [a, b])
+      end
+        .on('error', () => {})
+        .on('close', () => {
+          a.destroy();
+          b.destroy();
+          open.delete(both);
+        });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const cut = (path = '') => open.forEach((c) => c.path.endsWith(path) && c.a.destroy());
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    cut,
+    close: () => {
+      server.close();
+      cut();
+    },
+  };
+}
 export async function startBridge(env) {
   const port = await new Promise((r) => {
     const s = createServer().listen(0, '127.0.0.1', () => {

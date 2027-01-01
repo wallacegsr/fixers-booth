@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fitting, typing } from '../web/src/suggest.js';
-import { asFile, sleep, startBridge, until } from './bridge.mjs';
+import { asFile, door, sleep, startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
 test('sees what is being typed in front of the cursor', () => {
@@ -31,11 +31,12 @@ const missing = spawnSync('opencode', ['--version']).status !== 0 && 'OpenCode i
 describe('files and commands of a real OpenCode', { skip: missing }, () => {
   let rig;
   let booth;
+  let way;
   let shop;
   let data;
   const open = async () => {
     booth = await startBridge({
-      OPENCODE_URL: rig.url,
+      OPENCODE_URL: way.url,
       OPENCODE_PASSWORD: rig.password,
       BOOTH_WORKSPACE: rig.work,
       BOOTH_DATA: data,
@@ -54,6 +55,7 @@ describe('files and commands of a real OpenCode', { skip: missing }, () => {
   const said = async (id) => (await booth.lines(id)).filter((l) => l.kind === 'you').map((l) => l.text);
   before(async () => {
     rig = await openCodeRig();
+    way = await door(rig.url);
     data = mkdtempSync(join(tmpdir(), 'booth-data-'));
     shop = join(rig.work, 'demo-shop');
     const command = (head, body) => `---\n${head}\n---\n${body}`;
@@ -67,6 +69,7 @@ describe('files and commands of a real OpenCode', { skip: missing }, () => {
       '.opencode/commands/paint.md': command('agent: build', 'swap demo changed'),
       '.opencode/commands/helper.md': command('agent: general\nsubtask: true', 'swap demo changed'),
       '.opencode/commands/lost.md': command('agent: nobody', 'say lost'),
+      '.opencode/commands/long.md': 'say waited !`sleep 6; echo long` $ARGUMENTS',
     })) {
       mkdirSync(dirname(join(shop, name)), { recursive: true });
       writeFileSync(join(shop, name), text);
@@ -75,6 +78,7 @@ describe('files and commands of a real OpenCode', { skip: missing }, () => {
   });
   after(async () => {
     await booth?.stop();
+    way?.close();
     await rig?.stop();
     rmSync(data, { recursive: true, force: true });
   });
@@ -182,10 +186,112 @@ describe('files and commands of a real OpenCode', { skip: missing }, () => {
   });
   test('says what is wrong, and leaves paths alone', async () => {
     await assert.rejects(start('/fixx'), /no command \/fixx in this project/);
+    await assert.rejects(start('/fixx src/a.ts'), /no command \/fixx in this project/);
     await assert.rejects(start('/lost'), /\/lost did not work: \S/);
+    // What did not start leaves no job and no card, so the next try is the only one.
+    const card = { type: 'card-add', repo: 'demo-shop', to: 'opencode', place: 'street', typed: true };
+    await assert.rejects(booth.act({ ...card, text: '/lost' }), /\/lost did not work: \S/);
+    await sleep(500);
+    assert.ok(!booth.state.jobs.some((j) => /^\/(lost|fixx)/.test(j.title)));
+    assert.ok(!booth.board.cards.some((c) => /^\/(lost|fixx)/.test(c.title)));
+    const { data: all } = await rig.api('GET', '/api/session?limit=100');
+    assert.ok(!all.some((s) => /^\/(lost|fixx)/.test(s.title)));
     await start('/dev/ttyUSB0 is gone\nsay which one');
     const j = await booth.is('/dev/ttyUSB0 is gone', 'done');
     assert.deepEqual(await said(j.id), ['/dev/ttyUSB0 is gone\nsay which one']);
+  });
+  test('a command that takes its time holds nothing up', async () => {
+    const t = Date.now();
+    await start('/long one');
+    assert.ok(Date.now() - t < 4000, 'the page does not wait for it');
+    const j = await booth.is('/long one', 'working');
+    assert.equal(j.now, 'Getting /long ready');
+    await assert.rejects(
+      booth.act({ type: 'say', id: j.id, text: '/fix two', when: 'now', typed: true }),
+      /still getting ready/,
+    );
+    await booth.is('/long one', 'done');
+    assert.deepEqual(await said(j.id), ['/long one']);
+    assert.equal(rig.model.calls.at(-1).rest, 'waited long');
+    await booth.act({ type: 'say', id: j.id, text: '/fix two', when: 'now', typed: true });
+    await until(async () => (await said(j.id)).includes('/fix two'), 'the next one');
+  });
+  test('a command that takes its time can be stopped', async () => {
+    await start('/long two');
+    const j = await booth.is('/long two', 'working');
+    const n = rig.model.calls.length;
+    await booth.act({ type: 'stop', id: j.id });
+    await booth.is('/long two', 'idle');
+    await sleep(6000);
+    assert.notEqual(booth.job('/long two').status, 'done');
+    assert.ok(rig.model.calls.length <= n + 1, 'at most it has just begun');
+  });
+  test('what you ask after that is not stopped along with it', async () => {
+    await start('/long three');
+    const { id } = await booth.is('/long three', 'working');
+    await booth.act({ type: 'stop', id });
+    await booth.is('/long three', 'idle');
+    const say = () =>
+      booth.act({ type: 'say', id, text: 'slow 2', when: 'now' }).then(
+        () => '',
+        (e) => e.message,
+      );
+    for (let e = await say(); e; e = await say()) assert.match(e, /still getting ready/);
+    await booth.is('/long three', 'done');
+    assert.deepEqual((await said(id)).slice(-1), ['slow 2']);
+  });
+  test('what goes wrong later stays there to be seen', async () => {
+    const lines = async (id) => (await booth.lines(id)).map((l) => `${l.kind}: ${l.text}`);
+    const lost = 'The connection to OpenCode was lost before this could start.';
+    const add = (text) =>
+      booth.act({ type: 'card-add', repo: 'demo-shop', place: 'street', to: 'opencode', text, typed: true });
+    await add('/long four');
+    const { id } = await booth.is('/long four', 'working');
+    way.cut('/command');
+    const check = async (status) => {
+      const j = await booth.is('/long four', status);
+      assert.deepEqual([j.now, j.end], [lost, 'failed']);
+      assert.deepEqual(await lines(id), ['you: /long four', `error: ${lost}`]);
+    };
+    await check('error');
+    assert.equal(booth.card('/long four').status, 'error');
+    way.cut();
+    await until(() => booth.state.links.opencode !== 'up', 'the connection to be lost');
+    await until(() => booth.state.links.opencode === 'up', 'the connection to be back');
+    await check('error');
+    await booth.act({ type: 'seen', id });
+    await check('idle');
+    await booth.act({ type: 'say', id, text: 'say again', when: 'now' });
+    assert.equal((await booth.is('/long four', 'done')).now, 'Finished');
+    // all of it lost at once
+    await add('/long five');
+    await booth.is('/long five', 'working');
+    way.cut();
+    await until(() => booth.card('/long five').status === 'error', 'its card');
+    await booth.act({ type: 'card-move', card: booth.card('/long five').id, to: 'todo' });
+    await booth.lane('/long five', 'todo');
+  });
+  test('its card can go back to the board at once', async () => {
+    const card = { repo: 'demo-shop', place: 'street', text: '/long six', typed: true };
+    await booth.act({ type: 'card-add', to: 'opencode', ...card });
+    const { id } = await booth.is('/long six', 'working');
+    const t = Date.now();
+    await booth.act({ type: 'card-move', card: booth.card('/long six').id, to: 'todo', stop: true });
+    await booth.lane('/long six', 'todo');
+    assert.ok(Date.now() - t < 2000);
+    await sleep(6000);
+    assert.equal(booth.job('/long six').status, 'idle');
+    assert.equal(booth.board.cards.filter((c) => c.title === '/long six').length, 1, 'it got no other card meanwhile');
+    assert.ok(!booth.board.cards.some((c) => c.ref === id));
+  });
+  test('a job outside your projects lists nothing', async () => {
+    const { data: s } = await rig.api('POST', '/api/session', {
+      location: { directory: dirname(rig.work) },
+      title: 'Outside',
+    });
+    await rig.api('POST', `/api/session/${s.id}/prompt`, { text: 'say hi' });
+    await sleep(800);
+    for (const path of ['files', 'commands']) assert.equal((await get(path, { id: s.id, q: '' })).status, 409, path);
   });
   test('stop also ends a goal', async () => {
     await start('/goal loop 9', { place: 'room' });

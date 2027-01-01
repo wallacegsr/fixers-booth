@@ -9,7 +9,7 @@ import type { Task, Tasks } from './preview.ts';
 import { answer, sse } from './sse.ts';
 import { EARLIER, before, enough, handover, isEarlier, turns, type Carried, type Turn } from './handover.ts';
 import { readOnly, type Rule } from './places.ts';
-import { free, reads, type Reading } from './reads.ts';
+import { free, HUNT, hunt, reads, type Reading, type Tree } from './reads.ts';
 import {
   LONG,
   MOST_ASKED,
@@ -82,6 +82,16 @@ interface Asking {
   metadata?: { input?: unknown; files?: Partial<Diff>[] };
   source?: { messageID?: string; id?: string };
 }
+/** A command that is being given to a job. */
+interface Giving {
+  name: string;
+  /** It takes its time, because it has things of its own to run first. */
+  slow: boolean;
+  /** You stopped it meanwhile. That can't be cut off from here, so what comes of it is stopped as soon as it starts. */
+  drop: boolean;
+  /** When all of that is over. */
+  over: Promise<void>;
+}
 interface Session {
   id: string;
   parent: string;
@@ -102,14 +112,15 @@ interface Session {
   /** Questions that are being answered here. */
   judging: Set<string>;
   waiting: Map<string, string>;
-  /** The command that is being given, as it was typed. */
-  typed: string;
-  giving?: Promise<unknown>;
+  /** A command as it was typed, until OpenCode has a message for it. */
+  typed: { text: string } | null;
+  giving: Giving | null;
+  /** Why a command did not work, when that only showed later. OpenCode keeps nothing of that. */
+  broke: { text: string; t: number; seen: boolean } | null;
   /** The ones that were given, by message. OpenCode makes a longer text of them and only keeps that. Those without a message are "alone". */
   given: Map<string, { t: number; text: string; alone?: boolean }>;
   tools: Map<string, string>;
-  /** The whole command of each shell step that has not ended yet, and the folder it names, if any. By message and step: some providers number their steps anew in every message. */
-  /** What the shell was given, for each call. */
+  /** What the shell was given in each step that has not ended yet. By message and step: some providers number their steps anew in every message. */
   commands: Map<string, { command: string; workdir?: string }>;
   /** When it had last changed at the previous check. */
   checked: number;
@@ -303,6 +314,8 @@ export class OpenCode implements Backend {
   #supplying = false;
   #abort = new AbortController();
   #loaded = new Set<string>();
+  /** Folders whose commands OpenCode has all read by now. */
+  #listed = new Set<string>();
   #backlog: Event[] | null = null;
   #poll: NodeJS.Timeout | null = null;
   #auth: string;
@@ -429,18 +442,23 @@ export class OpenCode implements Backend {
     const known = this.#sessions;
     this.#sessions = new Map();
     this.#loaded.clear();
-    for (const i of page.data) {
+    this.#listed.clear();
+    const add = (i: Info): Session => {
       const s = this.#add(i);
-      s.branch = known.get(i.id)?.branch ?? '';
-      s.now = known.get(i.id)?.now ?? '';
-      s.edited = known.get(i.id)?.edited ?? 0;
+      const old = known.get(i.id);
+      if (!old) return s;
+      const { branch, now, edited, typed, giving, broke, given } = old;
+      return Object.assign(s, { branch, now, edited, typed, giving, broke, given });
+    };
+    for (const i of page.data) {
+      const s = add(i);
       s.running = i.id in active.data;
+      if (s.running) s.broke = null;
       if (i.outcome === 'failed') s.error = known.get(i.id)?.error || 'It stopped with an error';
     }
     await Promise.all(
       Object.keys(active.data).map(async (id) => {
-        const s =
-          this.#sessions.get(id) ?? this.#add((await this.#api<{ data: Info }>('GET', `/api/session/${id}`)).data);
+        const s = this.#sessions.get(id) ?? add((await this.#api<{ data: Info }>('GET', `/api/session/${id}`)).data);
         s.running = true;
         const list = (what: string): Promise<any[]> =>
           this.#api<{ data: any[] }>('GET', `/api/session/${id}/${what}`).then((r) => r.data);
@@ -845,7 +863,9 @@ export class OpenCode implements Backend {
       asks: new Map(),
       judging: new Set(),
       waiting: new Map(),
-      typed: '',
+      typed: null,
+      giving: null,
+      broke: null,
       given: new Map(),
       tools: new Map(),
       commands: new Map(),
@@ -878,6 +898,14 @@ export class OpenCode implements Backend {
       ? reads(input.command, s.dir, input.workdir)
       : null;
   }
+  /** Whether there are files such as .env in the folders a command shows everything from. Also when that is not certain. */
+  async #secrets(dir: string, { trees }: Reading): Promise<boolean> {
+    const look = async (t: Tree): Promise<boolean> => {
+      const { code, out } = await this.shell(HUNT, [dir, t.bare ? 'git' : '', ...hunt(t)], 10, 1000);
+      return code !== 0 || out.trim() !== '';
+    };
+    return (await Promise.all(trees.map(look))).includes(true);
+  }
   /** Approves such a command, or returns false when it is for you to decide after all. */
   async #answer(s: Session, a: Asking, reading: Reading): Promise<boolean> {
     s.judging.add(a.id);
@@ -885,6 +913,8 @@ export class OpenCode implements Backend {
       const rules = (await this.#workers(s.dir)).find((w) => w.id === s.agent)?.permissions ?? [];
       if (!s.judging.has(a.id)) return true; // it was stopped, or answered elsewhere
       if (!free(rules, reading, a.resources)) return false;
+      if (reading.trees.length && (await this.#secrets(s.dir, reading))) return false;
+      if (!s.judging.has(a.id)) return true;
       await this.#api('POST', `/api/session/${s.id}/permission/${a.id}/reply`, { decision: 'once' });
       return true;
     } catch {
@@ -1088,8 +1118,8 @@ export class OpenCode implements Backend {
         break;
       case 'session.inbox.enqueued':
         if (data.item.type !== 'user') break;
-        if (s.typed) s.given.set(data.inboxID, { t: Date.now(), text: s.typed });
-        s.typed = '';
+        if (s.typed) s.given.set(data.inboxID, { t: Date.now(), text: s.typed.text });
+        s.typed = null;
         s.waiting.set(data.inboxID, asked(s, data.inboxID, data.item.payload));
         break;
       case 'session.inbox.delivered': {
@@ -1105,6 +1135,7 @@ export class OpenCode implements Backend {
         s.running = true;
         s.error = '';
         s.outcome = '';
+        s.broke = null;
         s.now = 'Thinking';
         if (own) void this.#branch(s);
         break;
@@ -1320,20 +1351,23 @@ export class OpenCode implements Backend {
     const used = new Set(roots.map((s) => this.#names.get(s.id) ?? ''));
     for (const s of roots.sort((a, b) => a.created - b.created)) {
       const family = families.get(s.id)!;
-      const busy = family.filter((x) => x.running);
+      const dropped = !!s.giving?.drop;
+      const busy = dropped ? [] : family.filter((x) => x.running);
+      const readying = !dropped && s.giving?.slow ? s.giving.name : '';
+      const end = busy.length || readying ? '' : dropped ? 'interrupted' : s.broke ? 'failed' : s.outcome;
       const asker = family.find((x) => x.asks.size);
       const ask = asker ? [...asker.asks.values()][0]! : null;
       const held = busy.some((x) => this.#held.has(x.id)); // its own part can be over while a helper is on hold
-      const seen = s.viewed >= s.idle && s.idle > 0;
+      const seen = s.broke ? s.broke.seen : s.viewed >= s.idle && s.idle > 0;
       const status = ask
         ? 'needs'
         : held
           ? 'paused'
-          : busy.length
+          : busy.length || readying
             ? 'working'
-            : s.outcome === 'failed' && !seen
+            : end === 'failed' && !seen
               ? 'error'
-              : s.outcome === 'succeeded' && !seen
+              : end === 'succeeded' && !seen
                 ? 'done'
                 : 'idle';
       const about = ask?.detail[0] ?? ask?.changes[0]?.file;
@@ -1347,13 +1381,15 @@ export class OpenCode implements Backend {
             ? s.running
               ? s.now || 'Working'
               : `Waiting for a helper: ${busy[0]!.title || 'side job'}`
-            : s.outcome === 'failed'
-              ? s.error
-              : s.outcome === 'succeeded'
-                ? 'Finished'
-                : s.outcome === 'interrupted'
-                  ? 'Stopped'
-                  : 'Not started';
+            : readying
+              ? `Getting /${readying} ready`
+              : end === 'failed'
+                ? (s.broke?.text ?? s.error)
+                : end === 'succeeded'
+                  ? 'Finished'
+                  : end === 'interrupted'
+                    ? 'Stopped'
+                    : 'Not started';
       const t = family.reduce(
         (a, x) => ({
           n: a.n + x.tokens.input + x.tokens.output + x.tokens.reasoning + x.tokens.cache.write,
@@ -1377,7 +1413,7 @@ export class OpenCode implements Backend {
         helpers: busy.filter((x) => x !== s).length,
         waiting: waits(s.waiting),
         ask,
-        end: busy.length ? '' : s.outcome,
+        end,
         edited: s.edited,
         place: s.place || (s.agent === 'plan' ? 'street' : 'room'),
         from: s.from,
@@ -1432,11 +1468,15 @@ export class OpenCode implements Backend {
           }
         if (m.error) steps.push({ t, kind: 'error', text: clean(m.error.message, 400) });
       }
-      for (const { t, text, alone } of s.given.values())
-        if (alone) {
-          const next = steps.findIndex((l) => l.t > t);
-          steps.splice(next < 0 ? steps.length : next, 0, { t, kind: 'you', text: clean(text, LONG) });
-        }
+      // What OpenCode knows nothing of.
+      const more: Line[] = [...s.given.values()]
+        .filter((g) => g.alone)
+        .map(({ t, text }) => ({ t, kind: 'you', text: clean(text, LONG) }));
+      if (s.broke) more.push({ t: s.broke.t, kind: 'error', text: s.broke.text });
+      for (const line of more) {
+        const next = steps.findIndex((l) => l.t > line.t);
+        steps.splice(next < 0 ? steps.length : next, 0, line);
+      }
       this.#store.setLines(id, steps);
     } catch (e) {
       this.#loaded.delete(id);
@@ -1545,7 +1585,10 @@ export class OpenCode implements Backend {
     if ('ask' in a && !asker) throw new Refused('That question has already been answered.');
     switch (a.type) {
       case 'pause':
-        if (!busy.length) throw new Refused('That job is not running.');
+        if (!busy.length)
+          throw new Refused(
+            s.giving?.slow ? 'It is still getting ready, so it cannot pause yet.' : 'That job is not running.',
+          );
         if (!this.#store.state.canPause) throw new Refused('Pausing needs the hold plugin in OpenCode.');
         await this.#hold(ids, s.dir);
         this.#store.line(s.id, 'note', 'Paused by you');
@@ -1555,9 +1598,11 @@ export class OpenCode implements Backend {
         this.#store.line(s.id, 'note', 'Resumed by you');
         break;
       case 'stop':
+        if (s.giving?.slow) s.giving.drop = true;
         await this.#halt(s, busy, ids);
         break;
       case 'seen':
+        if (s.broke) s.broke.seen = true;
         if (s.idle) {
           await this.#api('POST', `${path}/view`, { idle: s.idle });
           s.viewed = s.idle;
@@ -1649,7 +1694,7 @@ export class OpenCode implements Backend {
     const { data } = await this.#api<{ data: Info }>('GET', path).catch((e) => {
       throw e.status === 404 ? gone : e;
     });
-    if (data.parentID || !`${data.location.directory}/`.startsWith(`${this.#config.workspace}/`)) throw gone;
+    if (data.parentID || !this.#ours(data.location.directory)) throw gone;
     const all: Turn[] = [];
     const get = (query: string): Promise<{ data: any[]; cursor?: { next?: string } }> =>
       this.#api('GET', `${path}/message?${query}`, undefined, 30_000);
@@ -1671,8 +1716,15 @@ export class OpenCode implements Backend {
     const built = (placeIn(data.metadata) || (data.agent === 'plan' ? 'street' : 'room')) === 'room';
     return handover([...first.flatMap(turns), ...all], request, first.length > 0, built);
   }
+  #ours(dir: string): boolean {
+    return `${dir}/`.startsWith(`${this.#config.workspace}/`);
+  }
   #spot(at: Spot): string {
-    if ('id' in at) return this.folder(at.id);
+    if ('id' in at) {
+      const dir = this.folder(at.id);
+      if (!this.#ours(dir)) throw new Refused('This job is not in one of your projects, so nothing is listed here.');
+      return dir;
+    }
     if (!this.#store.state.repos.includes(at.repo)) throw new Refused('Pick a project from the list.');
     return `${this.#config.workspace}/${at.repo}`;
   }
@@ -1704,17 +1756,22 @@ export class OpenCode implements Backend {
     };
     return (exact.length ? exact : all.filter(loose)).slice(0, 12);
   }
-  /** The commands of OpenCode, of the project and of MCP servers. There are always some, so none means that it is not ready yet. */
+  /**
+   * The commands of OpenCode, of the project and of MCP servers. There are always some, so none means that it is not ready yet.
+   * In a folder that is new to it, its own come first and those of the project a moment later.
+   */
   async commands(at: Spot): Promise<Command[]> {
     return this.#commands(this.#spot(at));
   }
   async #commands(dir: string): Promise<Command[]> {
-    for (let i = 0; ; i++) {
+    for (let i = 0, last = 0; ; i++) {
       const { data } = await this.#api<{ data: { name: string; description?: string }[] }>(
         'GET',
         `/api/command?${this.#at(dir)}`,
       );
-      if (data.length || i > 12)
+      if (data.length && data.length === last) this.#listed.add(dir);
+      last = data.length;
+      if (this.#listed.has(dir) || i > 12)
         return data
           .filter((c) => /^\S{1,200}$/.test(c.name))
           .map((c) => ({ name: c.name, about: clean(c.description ?? '', 200) }))
@@ -1726,8 +1783,18 @@ export class OpenCode implements Backend {
   async #meant(dir: string, asked: string): Promise<{ name: string; text: string } | null> {
     const [, name = '', text = ''] = /^\s*\/(\S+)\s*([\s\S]*)$/.exec(asked) ?? [];
     if (!name) return null;
-    if (!(await this.#commands(dir)).some((c) => c.name === name)) {
-      if (!text && /^[a-z][\w:-]*$/i.test(name)) throw new Refused(`OpenCode has no command /${name} in this project.`);
+    const there = async (): Promise<boolean> => (await this.#commands(dir)).some((c) => c.name === name);
+    const meant = /^[a-z][\w:-]*$/i.test(name);
+    let found = await there();
+    for (let i = 0; meant && !found && i < 4; i++) {
+      await new Promise((r) => setTimeout(r, 300)); // it can still be on its way
+      found = await there();
+    }
+    if (!found) {
+      if (meant)
+        throw new Refused(
+          `OpenCode has no command /${name} in this project. To send this as ordinary text, write something in front of it.`,
+        );
       return null;
     }
     // OpenCode puts the text in the command first, and then starts every line between these signs without asking.
@@ -1737,32 +1804,80 @@ export class OpenCode implements Backend {
       );
     return { name, text };
   }
-  /** Gives a job its prompt, or a command that OpenCode turns into one. */
+  /**
+   * Gives a job its prompt, or a command that OpenCode turns into one. A command can have things of its own to run first, and
+   * nobody has to wait for those: the job says so meanwhile, and what goes wrong later shows there too.
+   */
   async #give(s: Session, text: string, command: { name: string; text: string } | null, more: object): Promise<void> {
-    await s.giving;
-    this.#unsaid(s);
+    const ready = (what: Promise<unknown>): Promise<boolean> =>
+      Promise.race([what.then(() => true), new Promise<boolean>((r) => setTimeout(r, 2500, false))]);
+    /** The same job can be another object by now, when the connection was lost in between. */
+    const now = (): Session => this.#sessions.get(s.id) ?? s;
+    for (let before = now().giving; before; before = now().giving)
+      if (!(await ready(before.over)))
+        throw new Refused('The command before this one is still getting ready. Try again in a moment.');
+    now().broke = null;
     if (!command) {
       await this.#api('POST', `/api/session/${s.id}/prompt`, { text, ...more }, 60_000);
       return;
     }
-    s.typed = text;
-    const given = this.#api('POST', `/api/session/${s.id}/command`, { ...command, ...more }, 60_000);
-    s.giving = given.catch(() => {});
-    try {
-      await given;
-    } catch (e) {
-      s.typed = '';
-      const { why } = e as { why?: string };
-      throw why ? new Refused(`/${command.name} did not work: ${clean(why, 300)}`) : e;
-    }
-    setTimeout(() => this.#unsaid(s), 1000).unref();
+    const typed = (now().typed = { text });
+    const mine: Giving = { name: command.name, slow: false, drop: false, over: Promise.resolve() };
+    now().giving = mine;
+    const given = this.#api('POST', `/api/session/${s.id}/command`, { ...command, ...more }, 900_000).catch((e) => {
+      throw e.why ? new Refused(`/${command.name} did not work: ${clean(e.why, 300)}`) : e;
+    });
+    mine.over = given
+      .then(
+        async () => {
+          // Its message comes with the events, a moment later. Some commands have none.
+          for (let i = 0; i < 20 && now().typed === typed && !mine.drop; i++)
+            await new Promise((r) => setTimeout(r, 50));
+          if (mine.drop) await this.#drop(now);
+          if (now().typed === typed) this.#unsaid(now());
+        },
+        (e) => {
+          if (!mine.slow) {
+            if (now().typed === typed) now().typed = null;
+            return;
+          }
+          // By now, what was typed is no longer in the form.
+          if (now().typed === typed) this.#unsaid(now());
+          if (mine.drop) return;
+          const why = e instanceof Refused ? e.message : 'The connection to OpenCode was lost before this could start.';
+          now().broke = { text: why, t: Date.now(), seen: false };
+          this.#store.line(s.id, 'error', why);
+        },
+      )
+      .catch(() => {})
+      .then(() => {
+        now().giving = null;
+        if (mine.slow) this.#publish();
+      });
+    if (await ready(given)) return;
+    mine.slow = true;
+    this.#publish();
+  }
+  /** Stops what a command started after all. That can be a helper, which only shows a little later. */
+  async #drop(now: () => Session): Promise<void> {
+    await this.#api('POST', `/api/session/${now().id}/interrupt`);
+    await new Promise((r) => setTimeout(r, 500));
+    const family = (): Session[] => this.#family(now().id);
+    const busy = (): Session[] => family().filter((x) => x.running);
+    await this.#halt(
+      now(),
+      busy(),
+      family().map((x) => x.id),
+    );
+    for (let i = 0; i < 40 && busy().length; i++) await new Promise((r) => setTimeout(r, 50));
   }
   /** Some commands start a helper or set a goal, and no message comes of it. Then this shows what was typed. */
   #unsaid(s: Session): void {
     if (!s.typed) return;
-    s.given.set(`alone ${s.given.size}`, { t: Date.now(), text: s.typed, alone: true });
-    this.#store.line(s.id, 'you', s.typed);
-    s.typed = '';
+    const { text } = s.typed;
+    s.given.set(`alone ${s.given.size}`, { t: Date.now(), text, alone: true });
+    this.#store.line(s.id, 'you', text);
+    s.typed = null;
   }
   async #begin({
     repo,
@@ -1790,7 +1905,13 @@ export class OpenCode implements Backend {
     });
     if (!this.#sessions.has(data.id)) this.#add(data);
     const files = [...(attached(sent).files ?? []), ...earlier];
-    await this.#give(this.#sessions.get(data.id)!, text, command, files.length ? { files } : {});
+    try {
+      await this.#give(this.#sessions.get(data.id)!, text, command, files.length ? { files } : {});
+    } catch (e) {
+      // Nothing was started, so there is no job either.
+      if (command) await this.#api('DELETE', `/api/session/${data.id}`).catch(() => {});
+      throw e;
+    }
     return data.id;
   }
 }

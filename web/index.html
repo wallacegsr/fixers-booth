@@ -43,9 +43,9 @@
     <div id="tools">
       <div id="all" role="group" aria-label="All agents">
         <button type="button" id="pause-all" hidden>Pause all</button>
-        <button type="button" id="resume-all" hidden>Resume all</button>
         <button type="button" id="stop-all" hidden>Stop all</button>
       </div>
+      <button type="button" id="scene" class="fold" aria-expanded="true" aria-controls="view">Scene</button>
       <button type="button" id="hide" title="Hides titles, text and commands from whoever looks over your shoulder">Hide details</button>
       <button type="button" id="settings">Settings</button>
     </div>
@@ -53,7 +53,7 @@
 
   <aside id="side" aria-label="Agents">
     <div id="grip" role="separator" aria-orientation="vertical" aria-label="Width of this panel" aria-valuenow="380" aria-valuemin="300" tabindex="0" title="Drag to resize, double-click to reset"></div>
-    <div id="listbar"><h2><button type="button" id="fold" aria-expanded="true" aria-controls="list">Agents<span id="tally"></span></button></h2><button type="button" id="new">New job</button></div>
+    <div id="listbar"><h2><button type="button" id="fold" class="fold" aria-expanded="true" aria-controls="list">Agents</button></h2><div id="tally"></div><button type="button" id="new">New job</button></div>
     <div id="list"></div>
 
     <form id="fresh" hidden>
@@ -71,21 +71,22 @@
         <p class="hint"><span id="where-hint"></span> <button type="button" id="where-models">Change model</button></p>
       </div>
       <div class="set" id="repo-row"><label for="repo">Project</label><select id="repo"></select></div>
-      <div class="set" id="time-row"><label for="every">When</label>
-        <div class="row"><select id="every"><option value="now">Now</option><option value="">Once, later</option><option value="day">Every day</option><option value="weekday">Every weekday</option><option value="week">Every week</option></select><input type="datetime-local" id="at" aria-label="Date and time" hidden></div>
-        <p class="hint" id="time-hint"></p>
+      <div class="set" id="time-row" hidden><label for="every">When</label>
+        <div class="row"><select id="every"><option value="">Once</option><option value="day">Every day</option><option value="weekday">Every weekday</option><option value="week">Every week</option></select><input type="datetime-local" id="at" aria-label="Date and time"></div>
       </div>
-      <button class="act main" id="begin">Start</button>
+      <p class="hint" id="time-hint"></p>
+      <div class="row"><button class="act main" id="begin">Start</button><button type="button" class="act" id="later" aria-pressed="false" aria-controls="time-row">Later…</button></div>
       <div id="card-acts"></div>
     </form>
 
     <section id="detail" aria-live="off">
-      <div id="head"></div>
+      <div class="title"><div id="who"></div><div id="does"></div></div>
+      <div id="doing"></div>
       <div id="ask" hidden></div>
       <div id="acts" class="row"></div>
       <div id="facts"></div>
+      <div id="logbar"><div id="tabs" role="group" aria-label="What to show"><button type="button" data-tab="log" aria-pressed="true">Activity</button><button type="button" data-tab="changes" aria-pressed="false" hidden>Changed files <b></b></button></div><span id="sums"></span></div>
       <div id="changes" hidden></div>
-      <div id="logbar"><h3>Activity</h3></div>
       <div id="log" role="region" aria-label="Activity" tabindex="0"></div>
       <form id="talk">
         <div id="waiting" hidden></div>
