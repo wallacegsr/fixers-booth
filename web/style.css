@@ -538,9 +538,18 @@ button:disabled {
 .who small {
   width: 64px;
 }
+.still {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 14px;
+}
+.still .mini {
+  flex: none;
+}
 #quiet {
+  flex: 1;
   gap: 12px;
-  width: 100%;
   min-height: 36px;
   padding: 0 14px;
 }
@@ -712,6 +721,7 @@ dd {
 }
 @media (hover: none) {
   #facts .mini,
+  .still .mini,
   #logbar .mini {
     min-height: 34px;
   }
@@ -1535,6 +1545,12 @@ textarea {
 ::placeholder {
   color: #8d84b8;
   opacity: 1;
+}
+#note.good:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 #note.good {
   background: #0d3322;

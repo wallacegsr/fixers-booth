@@ -180,6 +180,10 @@ export function parseAction(b: any): Asked {
     case 'stop':
     case 'seen':
       return { type: b.type, id: target(b.id) };
+    case 'archive':
+    case 'unarchive':
+      if (b.id === 'hermes') throw new Bad(400, 'Hermes cannot be archived.');
+      return { type: b.type, id: target(b.id) };
     case 'new':
       return { type: 'new', id: 'hermes' };
     case 'continue':

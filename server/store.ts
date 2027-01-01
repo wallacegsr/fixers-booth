@@ -412,6 +412,8 @@ export class Refused extends Error {}
 
 export type Action =
   | { type: 'pause' | 'resume' | 'stop' | 'seen'; id: string }
+  /** OpenCode only: takes a job off the list, or puts it back. OpenCode keeps it in its own archive. */
+  | { type: 'archive' | 'unarchive'; id: string }
   /** Hermes only: goes on in a new conversation. */
   | { type: 'new'; id: string }
   /** Hermes only: goes back to an earlier conversation. */

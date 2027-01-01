@@ -266,6 +266,7 @@ export class Demo implements Backend {
   #run = '';
   #talk = 0;
   #gone = new Set<number>();
+  #archive: Job[] = [];
   #left = new Map<number, Line[]>();
   constructor(store: Store) {
     this.#store = store;
@@ -599,7 +600,7 @@ export class Demo implements Backend {
     const s = this.#store.state;
     if (a.type === 'start') {
       const names = ['ONYX', 'PIXEL', 'ROOK', 'SABLE', 'TALON', 'VESPER', 'WRAITH', 'CINDER'];
-      const i = s.jobs.length;
+      const i = s.jobs.length + this.#archive.length;
       const j = this.#job(
         names[i % 8]! + (i > 12 ? `-${i}` : ''),
         a.text.split('\n')[0]!.slice(0, 70),
@@ -659,6 +660,11 @@ export class Demo implements Backend {
       this.#store.changed();
       return run;
     }
+    if (a.type === 'unarchive') {
+      s.jobs.push(...this.#archive.filter((x) => x.id === a.id));
+      this.#archive = this.#archive.filter((x) => x.id !== a.id);
+      return this.#store.changed();
+    }
     const j = s.jobs.find((x) => x.id === a.id);
     if (!j || a.type === 'new' || a.type === 'continue' || a.type === 'forget')
       throw new Refused('That job is no longer there.');
@@ -672,6 +678,9 @@ export class Demo implements Backend {
       j.waiting = j.waiting.filter((w) => w !== back);
       this.#store.changed();
       return back?.text;
+    } else if (a.type === 'archive') {
+      s.jobs = s.jobs.filter((x) => x !== j);
+      this.#archive.push(j);
     } else if (a.type === 'seen') {
       if (j.status === 'done' || j.status === 'error') j.status = 'idle';
     } else {

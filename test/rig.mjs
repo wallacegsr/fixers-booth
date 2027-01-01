@@ -88,16 +88,23 @@ export async function openCodeRig({
       ...settings,
     }),
   );
-  const p = spawn('opencode', ['serve', '--hostname', '127.0.0.1', '--port', String(port), '--print-logs'], {
-    cwd: work,
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  let p;
   let out = '';
-  for (const s of [p.stdout, p.stderr])
-    s.on('data', (d) => {
-      out += d;
+  const open = () => {
+    p = spawn('opencode', ['serve', '--hostname', '127.0.0.1', '--port', String(port), '--print-logs'], {
+      cwd: work,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
+    for (const s of [p.stdout, p.stderr])
+      s.on('data', (d) => {
+        out += d;
+      });
+  };
+  const close = async () => {
+    p.kill();
+    await new Promise((r) => p.once('exit', r));
+  };
   const url = `http://127.0.0.1:${port}`;
   const auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
   const api = async (method, path, body) => {
@@ -110,24 +117,31 @@ export async function openCodeRig({
     if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${t.slice(0, 400)}`);
     return t ? JSON.parse(t) : null;
   };
-  for (let i = 0; ; i++) {
-    try {
-      await api('GET', '/api/info');
-      break;
-    } catch (e) {
-      if (i > 100 || p.exitCode !== null) throw new Error('OpenCode did not start:\n' + out.slice(-2000));
-      await new Promise((r) => setTimeout(r, 100));
+  const ready = async () => {
+    for (let i = 0; ; i++) {
+      try {
+        return await api('GET', '/api/info');
+      } catch (e) {
+        if (i > 100 || p.exitCode !== null) throw new Error('OpenCode did not start:\n' + out.slice(-2000));
+        await new Promise((r) => setTimeout(r, 100));
+      }
     }
-  }
+  };
+  open();
+  await ready();
   return {
     url,
     password,
     work,
     api,
     model,
+    restart: async () => {
+      await close();
+      open();
+      await ready();
+    },
     stop: async () => {
-      p.kill();
-      await new Promise((r) => p.once('exit', r));
+      await close();
       model.close();
       rmSync(root, { recursive: true, force: true });
     },

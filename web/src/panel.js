@@ -109,8 +109,11 @@ export function createPanel(
         ? n.id === had.id && n.dataset.id === had.dataset.id
         : n.textContent === had.textContent && n.name === had.name && n.value === had.value,
     );
-    const next = id === 'does' ? (all.find((n) => !n.matches('.stop')) ?? $('more')) : null;
-    (same ?? next)?.focus({ preventScroll: true });
+    const next =
+      id === 'does'
+        ? all.find((n) => !n.matches('.stop'))
+        : id === 'list' && all.find((n) => n.getAttribute('aria-pressed') === 'true');
+    (same || next || $('more'))?.focus({ preventScroll: true });
   }
   const agent = () =>
     chosen === 'hermes'
@@ -223,14 +226,16 @@ export function createPanel(
     pick: jobFiles.pick,
   });
   let told = 0;
-  function tell(text) {
-    note.textContent = text;
+  function tell(text, undo) {
+    note.replaceChildren(text, undo ? el('button', { type: 'button', class: 'mini', onclick: undo }, 'Undo') : '');
     note.className = 'good';
     note.hidden = false;
     clearTimeout(told);
-    told = setTimeout(() => {
-      if (note.className) note.hidden = true;
-    }, 2500);
+    const end = () => {
+      if (note.matches(':focus-within')) told = setTimeout(end, 1000);
+      else if (note.className) note.hidden = true;
+    };
+    told = setTimeout(end, undo ? 10_000 : 2500);
   }
   const warn = (text) => {
     note.textContent = text;
@@ -278,6 +283,26 @@ export function createPanel(
       },
       text,
     );
+
+  /** Takes agents off the list. OpenCode keeps them in its archive, so that can be undone. */
+  async function archive(them) {
+    const gone = [];
+    for (const a of them) {
+      if (!(await run({ type: 'archive', id: a.id }))) break;
+      gone.push(a);
+    }
+    if (!gone.length) return;
+    if (gone.some((a) => a.id === chosen)) choose('hermes');
+    const problem = gone.length < them.length && note.textContent;
+    tell(
+      `${gone.length > 1 ? `${gone.length} agents are` : `${gone[0].code} is`} archived.${problem ? ` ${problem}` : ''}`,
+      async () => {
+        $('fold').focus({ preventScroll: true });
+        for (const a of gone) if (!(await run({ type: 'unarchive', id: a.id }))) return;
+        tell(gone.length > 1 ? 'They are back.' : `${gone[0].code} is back.`);
+      },
+    );
+  }
 
   /** Opens someone, and goes to where they are. */
   function go(id) {
@@ -515,26 +540,44 @@ export function createPanel(
       const n = some.filter((r) => r.status === s).length;
       return n && `${n} ${s === 'needs' && n > 1 ? 'need you' : STATUS[s].toLowerCase()}`;
     };
-    section('list', [rows, chosen, view, quiet], () => {
+    section('list', [rows, chosen, view, quiet, state.links.opencode], () => {
       // Whoever has nothing more to do shares one line. Hermes and the one you are looking at keep their own.
       const still = rows.filter((r) => r.id !== 'hermes' && QUIET.has(r.status) && (quiet || r.id !== chosen));
       if (still.length < 2) return rows.map(one);
       return [
         ...rows.filter((r) => !still.includes(r)).map(one),
         el(
-          'button',
-          {
-            type: 'button',
-            class: 'fold',
-            id: 'quiet',
-            'aria-expanded': String(quiet),
-            onclick() {
-              quiet = !quiet;
-              save('quiet', quiet);
-              render();
+          'div',
+          { class: 'still' },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'fold',
+              id: 'quiet',
+              'aria-expanded': String(quiet),
+              onclick() {
+                quiet = !quiet;
+                save('quiet', quiet);
+                render();
+              },
             },
-          },
-          ...[...QUIET].filter((s) => tally(still, s)).map((s) => el('i', { 'data-status': s }, tally(still, s))),
+            ...[...QUIET].filter((s) => tally(still, s)).map((s) => el('i', { 'data-status': s }, tally(still, s))),
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'mini',
+              disabled: state.links.opencode !== 'up',
+              async onclick() {
+                const text =
+                  'They leave this list. Their conversations stay in OpenCode, and their cards on the board.';
+                if (await sure(`Archive these ${still.length} agents?`, text, 'Archive all')) await archive(still);
+              },
+            },
+            'Archive all',
+          ),
         ),
         ...(quiet ? still.map(one) : []),
       ];
@@ -620,6 +663,7 @@ export function createPanel(
               a.repo &&
               state.preview &&
               small('Preview', () => onSee(a.id, a.repo, { port: 0 }), !up || hidden),
+            !hermes && !live && small('Archive', () => archive([a]), !up),
             el(
               'button',
               {

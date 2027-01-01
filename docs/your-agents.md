@@ -81,6 +81,13 @@ for "jobs for OpenCode, as job blocks".
   the activity. What matters most stays next to it, such as **1 needs you**, and a click on
   that takes you there. Agents that are finished or idle share one line in the list. Press
   that line to see them.
+- **Archive** takes an agent off the list once it's finished, failed or idle. **Archive all**
+  does that for everyone on the shared line. Press **Undo** if it was too soon. OpenCode keeps
+  the conversation in its own archive, where you can restore it later, and the card stays on
+  the board.
+- **Mark as seen** keeps a finished or failed agent in the list, but quietly. It leaves by
+  itself after [12 hours](install.md#settings) without activity. Until you have marked it, it
+  stays.
 - **More**, below the name of a job, shows how long it has been running, its tokens, its
   helpers and where it sits.
 - **Hide details** hides all titles, text and commands when someone is looking over your

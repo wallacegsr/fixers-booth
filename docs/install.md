@@ -218,9 +218,9 @@ address you open. Treat `BOOTH_ALERT_URL` like a password.
 | `HERMES_PAGE` | | Adds **Open in Hermes**. The address where your browser reaches the Hermes web app, which you start with `hermes webapp` |
 | `BOOTH_WORKSPACE` | `/workspace` | The folder with your projects, as OpenCode sees it |
 | `BOOTH_NAME` | `Fixer's Booth` | The name at the top and on the sign-in page |
-| `BOOTH_KEEP_HOURS` | `12` | How long quiet jobs stay listed |
+| `BOOTH_KEEP_HOURS` | `12` | How long idle jobs stay listed. Finished and failed ones stay until you mark them as seen, and then this long |
 | `BOOTH_TOKEN_GAUGE` | `1000000` | Tokens that fill the tank |
-| `BOOTH_DATA` | `/data` in the image | The folder that keeps the board, with its schedules, the models you picked, and which conversation with Hermes you are in. Without a volume there, all of it is lost on a restart |
+| `BOOTH_DATA` | `/data` in the image | The folder that keeps the board, with its schedules, the models you picked, which conversation with Hermes you are in, and since when finished jobs wait for you. Without a volume there, all of it is lost on a restart |
 | `BOOTH_ALERT_URL` | | Sends [alerts to your phone](#alerts-on-your-phone): an ntfy topic or a webhook |
 | `BOOTH_ALERT_TOKEN` | | An access token, if that address wants one |
 | `BOOTH_ALERT_SECONDS` | `60` | How long nobody may have touched the page before an alert is sent. At least 30 |

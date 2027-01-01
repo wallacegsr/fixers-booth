@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { connect, createServer as listen } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { openCodeRig } from './rig.mjs';
@@ -672,6 +673,107 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
     assert.equal(j.repo, 'demo-api');
     for (const repo of ['..', '../demo-api', '/etc', 'nope'])
       await assert.rejects(start('say no', repo), /Pick a project/);
+  });
+
+  test('a job can be archived, here and in OpenCode, and comes back', async () => {
+    const session = async (id) => (await rig.api('GET', `/api/session/${id}`)).data;
+    const listed = (title) => booth.state.jobs.filter((x) => x.title === title).length;
+    const gone = () => until(() => !listed('delegate say archived') && booth.state, 'it to leave the list');
+    await start('delegate say archived');
+    const { id, code, tokens } = await booth.is('delegate say archived', 'done');
+    const there = booth.state.jobs.length;
+    await booth.act({ type: 'archive', id });
+    await gone();
+    assert.equal(booth.state.jobs.length, there - 1, 'its helper does not take its place');
+    assert.ok((await session(id)).time.archived);
+    await booth.act({ type: 'unarchive', id });
+    const back = await booth.is('delegate say archived', 'done');
+    assert.deepEqual([back.code, back.tokens], [code, tokens]);
+    assert.ok(!(await session(id)).time.archived);
+
+    await rig.api('PATCH', `/api/session/${id}`, { archived: true });
+    await gone();
+    await booth.stop();
+    booth = await startBridge(env());
+    await booth.login();
+    await booth.watch();
+    await until(() => booth.state.links.opencode === 'up', 'OpenCode');
+    await sleep(300);
+    assert.equal(booth.state.jobs.length, there - 1, 'nor after a restart');
+    await rig.api('PATCH', `/api/session/${id}`, { archived: false });
+    assert.equal((await booth.is('delegate say archived', 'done')).code, code);
+
+    await start('loop 16');
+    const busy = await booth.is('loop 16', 'working');
+    await assert.rejects(booth.act({ type: 'archive', id: busy.id }), /still working/);
+    await booth.act({ type: 'stop', id: busy.id });
+    await booth.is('loop 16', 'idle');
+    await booth.act({ type: 'archive', id: busy.id });
+    await rig.api('POST', `/api/session/${busy.id}/prompt`, { text: 'loop 2' });
+    await booth.is('loop 16', 'done'); // it went on in OpenCode, so it is listed again
+    await assert.rejects(booth.act({ type: 'archive', id: 'hermes' }), /cannot be archived/);
+  });
+
+  test('what finished or failed stays until you have seen it', async () => {
+    const data = mkdtempSync(join(tmpdir(), 'booth-since-'));
+    const open = async (more) => {
+      const b = await startBridge({ ...env(), BOOTH_KEEP_HOURS: '0', BOOTH_CHECK_SECONDS: '1', ...more });
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      return b;
+    };
+    const all = (b) => b.state.jobs.map((j) => `${j.title}: ${j.status}`).sort();
+    let b = await open({ BOOTH_DATA: data });
+    try {
+      assert.deepEqual(all(b), [], 'nothing from before it was here');
+      for (const [text, status] of [
+        ['say unseen', 'done'],
+        ['fail unseen', 'error'],
+        ['loop 7', 'working'],
+      ]) {
+        await b.act({ type: 'start', repo: 'demo-shop', text });
+        await b.is(text, status);
+      }
+      await b.act({ type: 'stop', id: b.job('loop 7').id });
+      await until(() => !b.job('loop 7'), 'the stopped one to leave');
+      const both = ['fail unseen: error', 'say unseen: done'];
+      await sleep(1500); // there are checks meanwhile
+      assert.deepEqual(all(b), both);
+      await b.stop();
+      b = await open();
+      assert.deepEqual(all(b), [], 'without its folder it starts anew');
+      await b.stop();
+      b = await open({ BOOTH_DATA: data });
+      assert.deepEqual(all(b), both, 'also after a restart');
+      await b.act({ type: 'seen', id: b.job('fail unseen').id });
+      await b.act({ type: 'archive', id: b.job('say unseen').id });
+      await until(() => !b.state.jobs.length, 'them to leave');
+    } finally {
+      await b.stop();
+      rmSync(data, { recursive: true, force: true });
+    }
+  });
+
+  test('a job that was cut off by a restart of OpenCode says so until you have seen it', async () => {
+    const why = 'OpenCode restarted while this was running';
+    await start('loop 30');
+    await until(() => booth.job('loop 30')?.now.startsWith('Running'), 'the first step');
+    await rig.restart();
+    const { now, id } = await booth.is('loop 30', 'error');
+    assert.equal(now, why);
+    const b = await startBridge(env()); // both can have been restarted together
+    try {
+      await b.login();
+      await b.watch();
+      assert.equal((await b.is('loop 30', 'error')).now, why);
+    } finally {
+      await b.stop();
+    }
+    await booth.act({ type: 'seen', id });
+    await booth.is('loop 30', 'idle');
+    await booth.act({ type: 'say', id, text: 'say goes on', when: 'now' });
+    await booth.is('loop 30', 'done');
   });
 
   test('catches up after a dropped connection, even a silent one', async () => {
