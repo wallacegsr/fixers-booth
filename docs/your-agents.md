@@ -69,15 +69,19 @@ for "jobs for OpenCode, as job blocks".
 - **Name a file, or run a command**, by typing `@` or `/`. See
   [how that works](#files-and-commands-of-a-project).
 - **Approve something once, deny it, or deny it with a reason** so the job carries on
-  another way. You see the whole command, or the lines that would change in a file. There
-  is no "always allow", but in a review, approving a command covers exactly that command
-  for the rest of it.
+  another way: type why not, then press **Deny**. Pressing Enter only adds it as an
+  instruction, which the agent reads once you have approved or denied. You see the whole
+  command, or the lines that would change in a file. There is no "always allow", but in a
+  review, approving a command covers exactly that command for the rest of it.
 - **Answer questions** from both agents. Hermes doesn't wait for long, so its questions say
   until when.
 - **Comment on what it changed.** On the **Changed files** tab, open a file and press the +
   at a line, or walk there with the arrow keys and press Enter. Your comments wait until you
   press **Send**, and go to the job as one message with the lines they are about. They are
   kept in the page only, so send them before you close it.
+- **See what it left running.** An agent can leave a command running in the background, such
+  as a server. It's shown below the name of the job, also when the job is finished.
+  **Stop it** ends only that command. Stopping or archiving the job ends all of them.
 - **Press Agents** at the top of the panel to fold the list away, which leaves more room for
   the activity. What matters most stays next to it, such as **1 needs you**, and a click on
   that takes you there. Agents that are finished or idle share one line in the list. Press

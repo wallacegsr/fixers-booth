@@ -87,7 +87,8 @@ line or its folder does, and so does a new review or a restart of Fixer's Booth.
 you approve each command once.
 
 Your own OpenCode settings come first. If they ask about a command, you are asked here too,
-every time.
+every time. What you picked **Allow always** for in OpenCode
+[doesn't count here](security.md#what-agents-may-do).
 
 Jobs that Hermes starts, or you start elsewhere, are under Build, or under Plan if they use
 OpenCode's `plan` agent. Fixer's Booth can't add its rules to those.

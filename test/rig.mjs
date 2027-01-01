@@ -102,6 +102,7 @@ export async function openCodeRig({
       });
   };
   const close = async () => {
+    if (p.exitCode !== null || p.signalCode !== null) return;
     p.kill();
     await new Promise((r) => p.once('exit', r));
   };

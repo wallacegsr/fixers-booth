@@ -22,7 +22,6 @@ let preview = null;
 let usage = null;
 let history = null;
 let archive = null;
-let coming = ''; // a job that was restored, until it is in the list
 let models = null;
 let data = { saved: true, cards: [] };
 let stream = null;
@@ -120,7 +119,6 @@ function show() {
   usage.update(state);
   history.update(state);
   archive.update(state);
-  arrive();
   placeOf('projects').hidden = state.links.opencode === 'off';
   const text = { up: 'connected', down: 'not connected', off: 'not set up' };
   for (const k of ['opencode', 'hermes']) {
@@ -134,7 +132,9 @@ function show() {
   $('gauge').title = `Shows usage in detail. The tank is full at ${count(state.gauge)} tokens`;
   const need = [state.hermes, ...state.jobs].filter((j) => j.status === 'needs').length;
   document.title = (need ? `(${need}) Needs you - ` : '') + state.name;
-  put($('alert').firstElementChild, need ? `${need} waiting for you` : '');
+  const words = need ? `${need} ${need > 1 ? 'need' : 'needs'} you` : '';
+  put($('alert').firstElementChild, words);
+  put($('needs'), words); // the button is only there on a small screen
   $('alert').hidden = !need;
   const working = state.jobs.filter((j) => j.status === 'working');
   const paused = state.jobs.filter((j) => j.status === 'paused');
@@ -173,13 +173,6 @@ function marks() {
   }
   tip.update();
 }
-/** Goes to a job that was restored, as soon as it is there. */
-function arrive() {
-  if (!coming || !state.jobs.some((j) => j.id === coming)) return;
-  const id = coming;
-  coming = '';
-  meet(id);
-}
 /** Opens a job, and goes up to whoever is working on it if you are looking at a scene. */
 function meet(id, scroll = true) {
   panel.choose(id, scroll);
@@ -206,6 +199,7 @@ function open(me) {
   $('leave').hidden = me.demo;
   $('demo').hidden = !me.demo;
   title($('name'), me.name);
+  $('version').textContent = `Version ${me.version}`;
   measure();
   panel ??= createPanel($('side'), {
     act,
@@ -233,8 +227,8 @@ function open(me) {
     commands: (at) => ask('/api/commands', at).then((r) => r.commands),
     saved,
     save,
-    lastRepo: () => load('repo') ?? '',
-    onRepo: (repo) => keep('repo', repo),
+    last: (what) => load(what) ?? '',
+    onPick: keep,
     changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)),
     patch: (id, file) =>
       call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch),
@@ -293,8 +287,7 @@ function open(me) {
     onBoard,
     async restore(id) {
       await act({ type: 'unarchive', id });
-      coming = id;
-      arrive();
+      panel.expect(id);
     },
   });
   projects ??= createProjects($('projects'), {
@@ -317,13 +310,14 @@ function open(me) {
   });
   if (!stage && FLAT.has(load('place'))) travel(load('place'));
   stream?.close();
-  stream = new EventSource('/api/stream?parts&key=' + encodeURIComponent(mine().stream ?? ''));
+  stream = new EventSource('/api/stream?key=' + encodeURIComponent(mine().stream ?? ''));
   stream.addEventListener('state', (e) => {
+    const was = online && state?.links.opencode;
     const back = !online;
     online = true;
     state = merge(state, JSON.parse(e.data));
     show();
-    if (back) panel.reload();
+    if (back || (was === 'down' && state.links.opencode === 'up')) panel.reload(); // what was said meanwhile
     const now = [state.hermes, ...state.jobs].map((a) => a.status + a.ask?.id).join();
     if (now !== stood) told = 0; // so that whoever is here is known to have seen this
     stood = now;
@@ -357,10 +351,12 @@ function open(me) {
   stream.addEventListener('error', async () => {
     if (!online && stream.readyState !== EventSource.CLOSED) return;
     online = false;
+    put($('offline'), LOST);
     show();
     const again = stream.readyState === EventSource.CLOSED;
     try {
       const me2 = await call('/api/me');
+      put($('offline'), me2.full ? FULL : LOST);
       if (!me2.in) door();
       else if (again) setTimeout(() => open(me2), 3000);
     } catch {
@@ -368,6 +364,8 @@ function open(me) {
     }
   });
 }
+const LOST = 'Not connected. Trying again…';
+const FULL = 'This is open in too many tabs or on too many devices. Close one of them.';
 /** Tells the server that someone is at the page, so it does not send alerts to a phone as well. Only when that is set up. */
 let told = 0;
 let greeted = false;
@@ -523,8 +521,8 @@ const hush = (on) => {
   alerts?.hide(on);
 };
 $('hide').addEventListener('click', () => hush(!$('hide').classList.contains('on')));
-async function all(type, from) {
-  for (const id of state.jobs.filter((j) => from.includes(j.status)).map((j) => j.id))
+async function all(type, which) {
+  for (const id of state.jobs.filter(which).map((j) => j.id))
     await act({ type, id }).catch((e) => {
       $('note').textContent = e.message;
       $('note').hidden = false;
@@ -532,20 +530,27 @@ async function all(type, from) {
 }
 $('pause-all').addEventListener('click', (e) => {
   const type = e.currentTarget.dataset.does;
-  void all(type, [type === 'pause' ? 'working' : 'paused']);
+  void all(type, (j) => j.status === (type === 'pause' ? 'working' : 'paused'));
 });
-$('alert').firstElementChild.addEventListener('click', () => {
-  if (state.hermes.status === 'needs') panel.choose('hermes', true);
-  else {
-    const j = state.jobs.find((x) => x.status === 'needs');
-    if (j) meet(j.id);
-  }
-});
+$('alert').firstElementChild.addEventListener('click', () => panel.nextOf('needs'));
 $('stop-all').addEventListener('click', async () => {
-  if (!(await sure('Stop everything?', 'Every agent stops where it is. What they changed so far stays.', 'Stop all')))
-    return;
+  const text =
+    'Every agent stops where it is, and so does what they left running in the background. What they changed so far stays.';
+  if (!(await sure('Stop everything?', text, 'Stop all'))) return;
   if (['working', 'needs'].includes(state.hermes.status)) await act({ type: 'stop', id: 'hermes' }).catch(() => {});
-  await all('stop', ['working', 'paused', 'needs']); // Hermes first, so it cannot start another job meanwhile
+  await all('stop', (j) => ['working', 'paused', 'needs'].includes(j.status) || j.left.length); // Hermes first, so it cannot start another job meanwhile
+});
+// On a low screen, the rest makes room while you are writing. It comes back a moment later, or it would push away the button you
+// are just pressing.
+let writing = 0;
+$('side').addEventListener('focusin', (e) => {
+  if (!e.target.closest('form')) return;
+  clearTimeout(writing);
+  $('app').dataset.writing = '';
+});
+$('side').addEventListener('focusout', () => {
+  clearTimeout(writing);
+  writing = setTimeout(() => delete $('app').dataset.writing, 500);
 });
 // The panel can be made wider, for long output. The width is remembered.
 const grip = $('grip');

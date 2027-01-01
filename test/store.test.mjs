@@ -85,24 +85,3 @@ test('pages keep up with any order of changes', async () => {
     for (const p of pages) same(p, store);
   }
 });
-
-test('a page from before the update still gets everything each time', async (t) => {
-  const booth = await startBridge({ BOOTH_DEMO: 'true' });
-  t.after(() => booth.stop());
-  await booth.watch();
-  const r = await booth.get('/api/stream');
-  const got = [];
-  void (async () => {
-    let text = '';
-    for await (const chunk of r.body) {
-      text += Buffer.from(chunk).toString();
-      got.length = 0;
-      for (const [, data] of text.matchAll(/event: state\ndata: (.*)\n\n/g)) got.push(JSON.parse(data));
-    }
-  })().catch(() => {});
-  await until(() => got.length, 'the first state');
-  await booth.act({ type: 'pause', id: booth.state.jobs.find((j) => j.status === 'working').id });
-  await until(() => got.length > 1, 'an update');
-  assert.deepEqual(Object.keys(got[1]), Object.keys(got[0]));
-  assert.equal(got[1].jobs.length, got[0].jobs.length);
-});

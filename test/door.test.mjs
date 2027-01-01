@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createGunzip } from 'node:zlib';
@@ -33,7 +34,7 @@ const run = (env) =>
 test('nothing is available before signing in', async () => {
   for (const p of ['/api/stream', '/api/lines?id=hermes']) assert.equal((await booth.get(p)).status, 401);
   assert.equal((await booth.post('/api/act', { type: 'stop', id: ID })).status, 401);
-  assert.equal((await (await booth.get('/api/me')).json()).in, false);
+  assert.deepEqual(Object.keys(await (await booth.get('/api/me')).json()).sort(), ['demo', 'in', 'name'], 'no version');
 });
 test('a cookie alone opens nothing, because every port of this host gets to see it', async () => {
   const b = await startBridge({ OPENCODE_URL: 'http://127.0.0.1:9', OPENCODE_PASSWORD: 'x' });
@@ -54,13 +55,6 @@ test('a cookie alone opens nothing, because every port of this host gets to see 
       [await stream('?key=' + b.live), await stream(''), await stream('?key='), await stream('?key=' + b.key)],
       [200, 401, 401, 401],
     );
-    const old = await fetch(b.origin + '/api/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: b.origin },
-      body: JSON.stringify({ password: PASSWORD }),
-    });
-    assert.equal(old.status, 409);
-    assert.match((await old.json()).error, /Reload this page/, 'a page from before the update');
     assert.equal(
       (await b.post('/api/login', { password: 'x'.repeat(3000) })).status,
       413,
@@ -418,5 +412,26 @@ test('it will not start without a real password, and a demo cannot reach agents'
     await demo.act({ type: 'start', repo: 'demo-api', text: 'x' });
   } finally {
     await demo.stop();
+  }
+});
+
+test('says which version it is and when too many pages are open, to those who are signed in', async () => {
+  const b = await startBridge({ OPENCODE_URL: 'http://127.0.0.1:9', OPENCODE_PASSWORD: 'x' });
+  const pages = new AbortController();
+  try {
+    await b.login();
+    const me = async () => (await b.get('/api/me')).json();
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const { version: shown, full } = await me();
+    assert.deepEqual([shown, full], [version, false]);
+    const open = async () =>
+      (await fetch(`${b.origin}/api/stream?key=${b.live}`, { headers: { cookie: b.cookie }, signal: pages.signal }))
+        .status;
+    for (let i = 0; i < 12; i++) assert.equal(await open(), 200);
+    assert.equal(await open(), 429);
+    assert.equal((await me()).full, true);
+  } finally {
+    pages.abort();
+    await b.stop();
   }
 });

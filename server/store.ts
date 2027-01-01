@@ -36,8 +36,10 @@ export interface Wait {
 export type Place = 'street' | 'room' | 'alley';
 export const PLACES: readonly Place[] = ['street', 'room', 'alley'];
 /** What has a model of its own: Hermes, and the jobs in each place. */
-export type Slot = Place | 'hermes';
+type Slot = Place | 'hermes';
 export const SLOTS: readonly Slot[] = ['hermes', ...PLACES];
+/** The most jobs that are shown. The rest would only slow down the page. */
+export const MOST_JOBS = 40;
 export interface Job {
   id: string;
   code: string;
@@ -52,6 +54,8 @@ export interface Job {
   started: number;
   updated: number;
   helpers: number;
+  /** Commands it started in the background that still run, also when the job itself is over. */
+  left: { id: string; text: string }[];
   waiting: Wait[];
   ask: Ask | null;
   /** How it last ended: succeeded, failed, interrupted, or empty while it runs. */
@@ -113,7 +117,7 @@ export interface Project {
   trouble: string;
 }
 /** The latest thing Git did in a project, or is doing. */
-export interface GitWork {
+interface GitWork {
   repo: string;
   text: string;
   status: 'running' | 'done' | 'failed';
@@ -175,7 +179,7 @@ export interface Hermes {
   /** How many requests it has finished, which is something else than being idle again. */
   finished: number;
 }
-export type LinkState = 'up' | 'down' | 'off';
+type LinkState = 'up' | 'down' | 'off';
 export interface Line {
   t: number;
   kind: 'you' | 'agent' | 'tool' | 'note' | 'error';
@@ -421,6 +425,8 @@ export class Refused extends Error {}
 
 export type Action =
   | { type: 'pause' | 'resume' | 'stop' | 'seen'; id: string }
+  /** OpenCode only: stops one command that runs in the background. */
+  | { type: 'stop-command'; id: string; command: string }
   /** OpenCode only: takes a job off the list, or puts it back. OpenCode keeps it in its own archive. */
   | { type: 'archive' | 'unarchive'; id: string }
   /** Hermes only: goes on in a new conversation. */

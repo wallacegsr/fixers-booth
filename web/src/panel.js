@@ -41,7 +41,7 @@ const HAND_ON = {
 };
 const OPEN = { street: 'Open the new job', room: 'Open the build', alley: 'Open the review' };
 /** What you decide about one agent does not wait for something else that is still on its way. */
-const AT_ONCE = new Set(['approve', 'deny', 'pause', 'resume', 'stop']);
+const AT_ONCE = new Set(['approve', 'deny', 'pause', 'resume', 'stop', 'stop-command']);
 const QUIET = new Set(['done', 'idle']);
 
 export function createPanel(
@@ -65,8 +65,8 @@ export function createPanel(
     commands,
     saved,
     save,
-    lastRepo,
-    onRepo,
+    last,
+    onPick,
     changes: listOf,
     patch,
   },
@@ -83,6 +83,7 @@ export function createPanel(
   let quiet = saved('quiet'); // whether those who finished or are idle are listed one by one
   let more = saved('more'); // time, tokens and so on
   let timed = false; // whether the new job gets a time
+  let coming = ''; // a job that was started or restored, until it is in the list
   const drafts = new Map();
   const logs = new Map();
   const reading = new Map();
@@ -267,10 +268,10 @@ export function createPanel(
     }
   }
   /** Says in an empty box what it is for, and how to send. */
-  function ask(box, what) {
+  function ask(box, what, how = 'Enter sends, Ctrl+Enter starts a new line') {
     if (box.ariaLabel === what) return;
     box.ariaLabel = what;
-    box.placeholder = byTouch() ? what : `${what}\nEnter sends, Ctrl+Enter starts a new line`;
+    box.placeholder = byTouch() ? what : `${what}\n${how}`;
   }
   const button = (text, kind, action, off) =>
     el(
@@ -284,8 +285,20 @@ export function createPanel(
       text,
     );
 
+  /** What agents left running, in words for before it is stopped. */
+  const running = (them) => {
+    const all = them.flatMap((a) => a.left ?? []);
+    return all.length === 1 ? `"${say(all[0].text)}"` : all.length ? `${all.length} commands` : '';
+  };
   /** Takes agents off the list. OpenCode keeps them in its archive, so that can be undone. */
   async function archive(them) {
+    const left = running(them);
+    if (
+      left &&
+      them.length === 1 &&
+      !(await sure(`Archive ${them[0].code}?`, `It left ${left} running. That is stopped too.`, 'Archive'))
+    )
+      return;
     const gone = [];
     for (const a of them) {
       if (!(await run({ type: 'archive', id: a.id }))) break;
@@ -309,7 +322,26 @@ export function createPanel(
     choose(id, true);
     onFollow(id);
   }
+  /** To the next one of those with this status, so that pressing again goes past all of them. */
+  function nextOf(status) {
+    const all = ranked().filter((a) => a.status === status);
+    if (all.length) go(all[(all.findIndex((a) => a.id === chosen) + 1) % all.length].id);
+  }
+  /** Goes to a job as soon as it is there, unless you went elsewhere meanwhile. */
+  function expect(id) {
+    coming = id;
+    arrive();
+  }
+  function arrive() {
+    if (coming && state.jobs.some((j) => j.id === coming)) go(coming);
+  }
+  /** Hermes first, and then whoever needs you. */
+  const ranked = () => [
+    { id: 'hermes', ...state.hermes },
+    ...[...state.jobs].sort((a, z) => ORDER[a.status] - ORDER[z.status] || z.started - a.started),
+  ];
   function choose(id, focus) {
+    coming = '';
     drafts.set(chosen, input.value);
     if (id !== chosen) show('log');
     chosen = id;
@@ -332,16 +364,18 @@ export function createPanel(
     const late = [];
     reading.set(id, late);
     let got = null;
+    let trouble = '';
     try {
       got = await lines(id);
-    } catch {
-      /* new lines still arrive on their own */
+    } catch (e) {
+      trouble = e.message;
     }
     if (reading.get(id) !== late) return;
     reading.delete(id); // asked again, or replaced by something newer
     const before = JSON.stringify(logs.get(id));
-    if (got) logs.set(id, join(got, late));
+    logs.set(id, got ? join(got, late) : (logs.get(id) ?? late));
     if (id === chosen) {
+      if (trouble) warn(trouble);
       if (!before || JSON.stringify(logs.get(id)) !== before) showLog();
       render();
     }
@@ -399,13 +433,15 @@ export function createPanel(
       button(
         q.again ? 'Approve for this review' : 'Approve once',
         'main',
-        { type: 'approve', id: a.id, ask: q.id },
-        true,
+        () => yes.ariaDisabled || run({ type: 'approve', id: a.id, ask: q.id }),
+        hidden || q.locked,
       );
-    if (yes && !hidden && !q.locked)
+    if (yes && !yes.disabled) {
+      yes.ariaDisabled = 'true'; // it keeps the keyboard, which a disabled button would lose
       setTimeout(() => {
-        yes.disabled = false;
+        yes.ariaDisabled = null;
       }, 700);
+    }
     if (yes)
       return [
         ...head,
@@ -505,12 +541,13 @@ export function createPanel(
       choose('hermes');
       return;
     }
-    const jobs = [...state.jobs].sort((a, z) => ORDER[a.status] - ORDER[z.status] || z.started - a.started);
+    const [, ...jobs] = ranked();
     const rows = [
       {
         id: 'hermes',
         code: 'HERMES',
         status: state.hermes.status,
+        word: state.links.hermes === 'up' ? undefined : '',
         sub:
           state.links.hermes === 'off'
             ? 'Not set up'
@@ -518,7 +555,14 @@ export function createPanel(
               ? 'Not connected'
               : state.hermes.now || 'Ready for a request',
       },
-      ...jobs.map((j) => ({ id: j.id, code: j.code, status: j.status, sub: titleOf(j), place: j.place })),
+      ...jobs.map((j) => ({
+        id: j.id,
+        code: j.code,
+        status: j.status,
+        word: stands(j),
+        sub: titleOf(j),
+        place: j.place,
+      })),
     ];
     const one = (r) =>
       el(
@@ -534,7 +578,7 @@ export function createPanel(
         el('b', {}, r.code),
         r.place ? kindOf(r.place) : el('small', {}),
         el('span', { class: 'sub' }, say(r.sub)),
-        el('i', {}, STATUS[r.status]),
+        el('i', {}, r.word ?? STATUS[r.status]),
       );
     const tally = (some, s) => {
       const n = some.filter((r) => r.status === s).length;
@@ -571,8 +615,8 @@ export function createPanel(
               class: 'mini',
               disabled: state.links.opencode !== 'up',
               async onclick() {
-                const text =
-                  'They leave this list. You can find them under Archived, and their cards stay on the board.';
+                const left = running(still.map((r) => state.jobs.find((j) => j.id === r.id) ?? {}));
+                const text = `They leave this list. You can find them under Archived, and their cards stay on the board.${left && ` They left ${left} running, which is stopped.`}`;
                 if (await sure(`Archive these ${still.length} agents?`, text, 'Archive all')) await archive(still);
               },
             },
@@ -595,10 +639,7 @@ export function createPanel(
               'data-id': s,
               'data-status': s,
               title: 'Go there',
-              onclick() {
-                const all = rows.filter((r) => r.status === s);
-                go(all[(all.findIndex((r) => r.id === chosen) + 1) % all.length].id);
-              },
+              onclick: () => nextOf(s),
             },
             tally(rows, s),
           ),
@@ -607,8 +648,11 @@ export function createPanel(
     $('list').hidden = folded;
     $('archived').hidden = folded || view === 'new' || state.links.opencode === 'off';
     $('fold').setAttribute('aria-expanded', String(!folded));
+    // What had the keyboard goes away with its part of the panel, so it moves on to the other one.
+    const lost = (view === 'new' ? detail : fresh).contains(document.activeElement);
     fresh.hidden = view !== 'new';
     detail.hidden = view === 'new';
+    if (lost) $(view === 'new' && !byTouch() ? 'job' : 'new').focus({ preventScroll: true });
     const way = view === 'new' ? 'Back' : 'New job';
     if ($('new').textContent !== way) $('new').textContent = way;
     if (view === 'new') return renderNew();
@@ -617,10 +661,10 @@ export function createPanel(
     const up = link() === 'up';
     const live = ['working', 'needs', 'paused'].includes(a.status);
     const hermes = a.id === 'hermes';
-    section('who', [a.code, a.status, a.place], () => [
+    section('who', [a.code, a.status, a.place, a.end], () => [
       el('h2', {}, a.code),
       a.place && kindOf(a.place),
-      el('span', { class: 'chip', 'data-status': a.status }, STATUS[a.status]),
+      el('span', { class: 'chip', 'data-status': a.status }, stands(a)),
     ]);
     section('does', [a.id, a.status, up, state.canPause], () => [
       !hermes && a.status === 'working' && state.canPause && button('Pause', '', { type: 'pause', id: a.id }, !up),
@@ -628,9 +672,28 @@ export function createPanel(
       live && !(hermes && a.status === 'paused') && button('Stop', 'stop', { type: 'stop', id: a.id }, !up),
       (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up),
     ]);
-    section('doing', [a.title, a.now, a.place, a.status, !!a.ask], () => [
+    section('doing', [a.title, a.now, a.place, a.status, !!a.ask, a.left, up], () => [
       a.title && el('p', { class: 'about' }, say(titleOf(a))),
       a.now && !a.ask && !QUIET.has(a.status) && el('p', { class: 'now' }, say(a.now)),
+      ...(a.left ?? []).map((l) =>
+        el(
+          'div',
+          { class: 'left' },
+          el('p', { title: say(l.text) }, 'Still running: ', say(l.text)),
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'mini',
+              disabled: !up,
+              'data-id': l.id,
+              title: 'Stops this command. The agent is not told.',
+              onclick: () => run({ type: 'stop-command', id: a.id, command: l.id }),
+            },
+            'Stop it',
+          ),
+        ),
+      ),
     ]);
     const app = hermes ? 'Hermes' : 'OpenCode';
     const page = hermes ? state.pages.hermes : state.pages.opencode && state.pages.opencode + encodeURIComponent(a.id);
@@ -756,10 +819,15 @@ export function createPanel(
     $('waiting').hidden = !a.waiting.length;
     const when = $('when');
     when.hidden = !live;
-    ask(input, live ? 'Add instructions' : chosen === 'hermes' ? 'Ask Hermes' : 'Give it more to do');
+    if (asked(a)) ask(input, 'Say why not, then press Deny', 'Enter only adds it as an instruction for later');
+    else ask(input, live ? 'Add instructions' : chosen === 'hermes' ? 'Ask Hermes' : 'Give it more to do');
     $('send').disabled = !up;
     suggest.again();
   }
+  /** Whether it waits for an approval, and hears why it did not get that. */
+  const asked = (a) => a.id !== 'hermes' && a.ask?.kind === 'permission';
+  /** One that was stopped is idle too, but that says more. */
+  const stands = (a) => (a.status === 'idle' && a.end === 'interrupted' ? STATUS.stopped : STATUS[a.status]);
   async function anew() {
     if (
       await sure(
@@ -855,25 +923,28 @@ export function createPanel(
         ? 'Says what was asked for, such as the plan, and what you both said. Not what commands printed.'
         : 'What you both said before this, with your files. Not what commands printed.';
     $('repo-row').hidden = to === 'hermes' && !card && every() === 'now';
-    $('via-hint').textContent = live
-      ? same
-        ? 'It is working on this now.'
-        : 'The work so far is stopped first.'
-      : {
-          opencode: '',
-          hermes:
-            (state.links.opencode === 'off'
-              ? ''
-              : 'Good for a big or vague idea: Hermes splits it into jobs for OpenCode, and you put those on the board.') +
-            (plan || card?.from ? ' It only gets the text above.' : ''),
-          todo: 'Waits on the board. Nothing is sent to an agent.',
-        }[to];
+    const off = to !== 'todo' && state.links[to] === 'down';
+    $('via-hint').textContent = off
+      ? `${to === 'hermes' ? 'Hermes' : 'OpenCode'} is not connected right now.`
+      : live
+        ? same
+          ? 'It is working on this now.'
+          : 'The work so far is stopped first.'
+        : {
+            opencode: '',
+            hermes:
+              (state.links.opencode === 'off'
+                ? ''
+                : 'Good for a big or vague idea: Hermes splits it into jobs for OpenCode, and you put those on the board.') +
+              (plan || card?.from ? ' It only gets the text above.' : ''),
+            todo: 'Waits on the board. Nothing is sent to an agent.',
+          }[to];
     $('where').hidden = to === 'hermes';
     for (const box of $('where').querySelectorAll('input')) box.disabled = !!live;
     const p = PLACES[where()];
     $('where-hint').textContent = `${p.hint} Uses ${modelName(state.places[where()])}.`;
     section('repo', [state.repos, card?.id, to === 'opencode'], () => {
-      const was = card ? card.repo : $('repo').value || lastRepo();
+      const was = card ? card.repo : $('repo').value || last('repo');
       return [
         el(
           'option',
@@ -956,7 +1027,7 @@ export function createPanel(
     fresh.querySelector('[value=opencode]').checked = true;
     render();
     $('repo').value = repo;
-    onRepo(repo);
+    onPick('repo', repo);
     renderNew();
     $('job').focus();
     fresh.scrollIntoView({ block: 'nearest' });
@@ -1034,15 +1105,23 @@ export function createPanel(
     aim(here());
     setTime(null);
     $('job').value = drafts.get('new') ?? '';
+    // What you last picked here, not what the card had that you just looked at. Whoever is not connected can't start anything.
+    const who = ['hermes', 'opencode', 'todo'].find((v) => v === last('who')) ?? 'hermes';
+    const other = { hermes: 'opencode', opencode: 'hermes' }[who];
+    const able = !other || state.links[who] === 'up' || state.links[other] !== 'up';
+    fresh.querySelector(`[name=via][value=${able ? who : other}]`).checked = true;
+    coming = '';
     render();
-    $('repo').value = state.repos.includes(lastRepo()) ? lastRepo() : ''; // not the one of the card you just looked at
+    $('repo').value = state.repos.includes(last('repo')) ? last('repo') : '';
     $('job').focus();
     return undefined;
   });
   $('job').addEventListener('input', () => {
     if (!card) drafts.set(slot(), $('job').value);
   }); // a prompt you were writing is still there when you come back
-  $('repo').addEventListener('change', () => card || plan || onRepo($('repo').value));
+  $('repo').addEventListener('change', () => card || plan || onPick('repo', $('repo').value));
+  for (const r of fresh.querySelectorAll('[name=via]'))
+    r.addEventListener('change', () => card || plan || onPick('who', r.value));
   $('later').addEventListener('click', () => {
     timed = !timed;
     renderNew();
@@ -1089,13 +1168,13 @@ export function createPanel(
         to === 'hermes'
           ? { type: 'say', id: 'hermes', text, when: 'next', files: sent }
           : { type: 'card-add', text, repo, to, place, files: sent, typed: true, ...origin },
-        () => {
+        ({ text: started }) => {
           drafts.delete(slot());
           jobFiles.clear(slot());
           const from = plan && state.jobs.find((j) => j.id === plan.id);
           close();
           if (to === 'hermes') choose('hermes');
-          else if (to === 'opencode') tell(`Started in ${PLACES[place].name}.`);
+          else if (to === 'opencode') expect(started);
           else tell('Added to the board, under To do.');
           if (place && from?.status === 'done') void act({ type: 'seen', id: from.id }).catch(() => {});
         },
@@ -1130,11 +1209,13 @@ export function createPanel(
       if (along.length) warn('Write what to do with the files first.');
       return;
     }
+    const waits = asked(agent());
     void run({ type: 'say', id, text, when: how(), files: along, typed: true }, () => {
       drafts.delete(id);
       files.clear(id);
       back = -1;
       if (chosen === id) input.value = '';
+      if (waits) tell('It reads that after you approve or deny what it asks above.');
     });
   });
   for (const box of [input, $('job')]) sendOnEnter(box);
@@ -1167,9 +1248,14 @@ export function createPanel(
       if (first) {
         const need = next.jobs.find((j) => j.status === 'needs');
         choose(need?.id ?? 'hermes');
-      } else render();
+      } else {
+        arrive();
+        render();
+      }
     },
     choose,
+    nextOf,
+    expect,
     edit,
     startIn,
     focus: () => input.focus({ preventScroll: true }),

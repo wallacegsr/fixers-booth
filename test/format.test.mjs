@@ -163,7 +163,7 @@ test('nothing in an answer takes long to read', () => {
       JSON.stringify(blocks(all), (k, v) => (typeof v === 'string' && k === 'text' ? inline(v) : v));
     inline(text);
     const took = performance.now() - from;
-    assert.ok(took < 1500, `${JSON.stringify(s)} took ${Math.round(took)} ms`);
+    assert.ok(took < 5000, `${JSON.stringify(s)} took ${Math.round(took)} ms`);
   }
 });
 

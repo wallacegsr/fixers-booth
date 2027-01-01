@@ -515,7 +515,6 @@ export class Demo implements Backend {
       cost: cost * days,
     }));
   }
-  /** Made-up projects. Everything seems to work and nothing is done. */
   async pictures(path: string): Promise<Shots> {
     const names = Object.keys(DRAWN);
     const name = names.find((n) => path.endsWith(n)) ?? '';
@@ -531,6 +530,7 @@ export class Demo implements Backend {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="500" viewBox="0 0 720 500"><rect width="720" height="500" fill="${paper}"/><text x="60" y="80" font-family="sans-serif" font-size="34" font-weight="700" fill="${ink}">Requests per key</text>${rows.join('')}</svg>`;
     return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
   }
+  /** Made-up projects. Everything seems to work and nothing is done. */
   git: GitDesk = {
     refresh: async () => {
       /* already there */
@@ -608,6 +608,7 @@ export class Demo implements Backend {
       started: Date.now() - i * 420_000,
       updated: Date.now(),
       helpers: i === 1 ? 1 : 0,
+      left: code === 'LYNX' ? [{ id: 'demo-left', text: 'npm run dev' }] : [],
       waiting: i === 1 ? [{ id: 'demo-wait', text: 'Leave the health check out of the limit.' }] : [],
       ask: null,
       end: '',
@@ -628,6 +629,7 @@ export class Demo implements Backend {
     j.end = { done: 'succeeded', error: 'failed', idle: 'interrupted' }[status as string] ?? '';
     if (j.end) j.ended = Date.now();
     j.ask = status === 'needs' ? ASK : null;
+    if (status === 'idle') j.left = [];
     if (status !== 'working') j.helpers = 0;
     j.now = {
       needs: `${j.ask?.title}${j.ask?.detail[0] ? `: ${j.ask.detail[0]}` : ''}`,
@@ -743,9 +745,10 @@ export class Demo implements Backend {
       throw new Refused('That job is no longer there.');
     if (a.type === 'say') {
       const text = shown(a.text, a.files);
-      if (a.when === 'next' && j.status === 'working') j.waiting = [...j.waiting, { id: `demo-${++this.#n}`, text }];
+      if (j.status === 'needs' || (a.when === 'next' && j.status === 'working'))
+        j.waiting = [...j.waiting, { id: `demo-${++this.#n}`, text }];
       else this.#store.line(j.id, 'you', text);
-      if (j.status !== 'working' && j.status !== 'paused') this.#set(j, 'working');
+      if (!['working', 'paused', 'needs'].includes(j.status)) this.#set(j, 'working');
     } else if (a.type === 'unsay') {
       const back = j.waiting.find((w) => w.id === a.message);
       j.waiting = j.waiting.filter((w) => w !== back);
@@ -753,7 +756,10 @@ export class Demo implements Backend {
       return back?.text;
     } else if (a.type === 'archive') {
       s.jobs = s.jobs.filter((x) => x !== j);
-      this.#archive.push({ ...j, updated: Date.now() });
+      this.#archive.push({ ...j, left: [], updated: Date.now() });
+    } else if (a.type === 'stop-command') {
+      this.#store.line(j.id, 'note', `Stopped by you: ${j.left.find((l) => l.id === a.command)?.text}`);
+      j.left = j.left.filter((l) => l.id !== a.command);
     } else if (a.type === 'seen') {
       if (j.status === 'done' || j.status === 'error') j.status = 'idle';
     } else {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { Alerts } from './alerts.ts';
 import { Board } from './board.ts';
 import { loadConfig, type Config } from './config.ts';
@@ -103,6 +104,7 @@ async function act(a: Asked, alive: () => boolean): Promise<string | void> {
 }
 
 const server = serve(config, store, {
+  version: JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version,
   act,
   git,
   apps: async (repo) => running().look(repo),

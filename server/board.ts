@@ -7,6 +7,7 @@ import type { Sent } from './attach.ts';
 import { EVERY, knownZone, minutes, nextTime, type Every } from './clock.ts';
 import { keep } from './files.ts';
 import {
+  MOST_JOBS,
   PLACES,
   PROMPT,
   Refused,
@@ -316,7 +317,7 @@ export class Board {
         lane,
       );
     }
-    if (jobs.length < 40)
+    if (jobs.length < MOST_JOBS)
       for (const c of [...this.#cards])
         if (
           c.by === 'opencode' &&
@@ -533,7 +534,8 @@ export class Board {
     if (c.by === 'opencode' && c.ref) await this.#agents.opencode?.act({ type: 'seen', id: c.ref }).catch(() => {});
   }
 
-  async act(a: BoardAction): Promise<void> {
+  /** Returns the ID of the job when one was started. */
+  async act(a: BoardAction): Promise<string | void> {
     switch (a.type) {
       case 'card-add': {
         const make = (): Card => this.#add(a.text, a.repo, a.place, a.from, a.along, a.typed);
@@ -542,6 +544,7 @@ export class Board {
           const c = make();
           try {
             await this.#launch(c, a.to, '', a.files);
+            if (a.to === 'opencode') return c.ref;
           } catch (e) {
             // What was written is still in the form, so the next try makes a card of its own.
             this.#cards = this.#cards.filter((x) => x !== c);

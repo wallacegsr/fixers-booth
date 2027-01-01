@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fakeHermes } from './fake-hermes.mjs';
-import { PIC, PNG, asFile, sleep, startBridge, until } from './bridge.mjs';
+import { PIC, PNG, asFile, between, sleep, startBridge, until } from './bridge.mjs';
 
 const LONG_TEXT = 'One file, and a key: sk-abcdefghijklmnopqrstuvwx';
 let hermes;
@@ -109,6 +109,46 @@ test('stop', async () => {
   await me('idle');
   assert.equal(await last(), 'Stopped');
   assert.equal(booth.state.hermes.finished, finished, 'being stopped is not being done');
+});
+test('a stop that did not help can be given again, and one failed look does not count as stopped', async () => {
+  const other = await fakeHermes('stub-key');
+  const way = await between(other.url);
+  const data = mkdtempSync(join(tmpdir(), 'booth-data-'));
+  const open = async () => {
+    const b = await startBridge({ HERMES_URL: way.url, HERMES_KEY: 'stub-key', BOOTH_DATA: data });
+    await b.login();
+    await b.watch();
+    await until(() => b.state.links.hermes === 'up', 'Hermes');
+    return b;
+  };
+  let b = await open();
+  try {
+    await b.act({ type: 'say', id: 'hermes', text: 'wait here', when: 'next' });
+    await until(() => b.state.hermes.status === 'working', 'the work');
+    way.rule = (q) => q.url.endsWith('/stop') && { status: 200, body: '{}' }; // it says yes, and goes on
+    const stops = () => way.seen.filter((s) => s.endsWith('/stop')).length;
+    await b.act({ type: 'stop', id: 'hermes' });
+    await b.act({ type: 'stop', id: 'hermes' });
+    assert.equal(stops(), 2);
+    assert.equal(b.state.hermes.status, 'working');
+    await b.stop();
+    let once = true;
+    way.rule = (q) => {
+      if (q.method !== 'GET' || !/\/v1\/runs\/[^/]+$/.test(q.url) || !once) return null;
+      once = false;
+      return { status: 500, body: '{}' };
+    };
+    b = await open();
+    await until(() => !once, 'the failed look');
+    await sleep(300);
+    assert.notEqual(b.card('wait here').status, 'stopped');
+    await until(() => b.state.hermes.status === 'working', 'the next look', 30_000);
+  } finally {
+    await b.stop();
+    way.close();
+    other.close();
+    rmSync(data, { recursive: true, force: true });
+  }
 });
 test('a request that waits its turn is shown and can be taken back', async () => {
   await say('wait for the others');

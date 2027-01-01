@@ -33,6 +33,11 @@ Please report security problems [privately](../SECURITY.md).
   covers [exactly the same command](places.md#commands-that-only-read) for the rest of that
   review. A command such as `npm test` runs what is in the project at that moment, also
   when another job has changed it since you approved.
+- OpenCode's own apps do have **Allow always**. What you pick there counts for the whole
+  project, also for builds you start here. For plans and reviews,
+  [the plugin](install.md#add-the-plugin-to-opencode) makes sure that you are asked anyway.
+  Without it, Fixer's Booth starts no plan or review in a project where OpenCode always
+  allows a command, and tells you why.
 - You see all of what you approve: the whole command, the lines that change in a file, or
   what a tool is given. Characters you could not see are spelled out. Nothing is masked
   here, because a mask could hide what a command does, though Hermes masks keys itself
@@ -128,9 +133,10 @@ Please report security problems [privately](../SECURITY.md).
   stand, and the address of your booth: no prompts, titles, commands or projects. The page
   shows only which server they go to. The rest of that address and the token are not shown
   or logged.
-- Only the board, the models you picked and the ID of your conversation with Hermes are
-  saved, in three files in the `/data` volume that only the app can read. The board is not
-  encrypted, and it holds prompts exactly as you wrote them, so keep passwords out of them.
+- Four files in the `/data` volume, which only the app can read, have the board, the models
+  you picked, the IDs of your conversation with Hermes and its work that is not done yet, and
+  which ended jobs you have seen. The board is not encrypted, and it holds prompts exactly as
+  you wrote them, so keep passwords out of them.
 - What agents write is neither saved nor logged, and a restart signs everyone out. History
   is read from Hermes when you open it.
 - **Delete** under History removes a conversation from the database of Hermes, but not every
@@ -140,8 +146,8 @@ Please report security problems [privately](../SECURITY.md).
   password or key was in there, change it.
 - Nothing an agent writes becomes part of the page's code. Its headings, lists, tables and
   links are drawn from a fixed set, and pictures in it only load when you
-  [open them](previews.md). Links lead to web and mail addresses, nothing else. When a link's words differ from its address, the site is
-  shown behind it.
+  [open them](previews.md). Links lead to web and mail addresses, nothing else. When a
+  link's words differ from its address, the site is shown behind it.
 - A key you give under **Add models to OpenCode** goes to OpenCode's own store, and one
   under **Change Hermes' model server** to Hermes. For a model server you add to OpenCode,
   Fixer's Booth also uses the key once to ask that server for its models. It is not kept or

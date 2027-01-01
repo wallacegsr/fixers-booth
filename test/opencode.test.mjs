@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { openCodeRig } from './rig.mjs';
-import { PIC, PNG, asFile, sleep, startBridge, until } from './bridge.mjs';
+import { PIC, PNG, asFile, between, sleep, startBridge, until } from './bridge.mjs';
 
 const missing = spawnSync('opencode', ['--version']).status !== 0 && 'OpenCode is not installed here';
 describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
@@ -842,10 +842,135 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
     } finally {
       await b.stop();
     }
+    const data = mkdtempSync(join(tmpdir(), 'booth-seen-'));
+    const open = async (more) => {
+      const one = await startBridge({ ...env(), BOOTH_DATA: data, ...more });
+      await one.login();
+      await one.watch();
+      return one;
+    };
+    try {
+      writeFileSync(join(data, 'since.json'), JSON.stringify({ since: Date.now() - 3_600_000 }));
+      let mine = await open({ BOOTH_KEEP_HOURS: '0' });
+      try {
+        await mine.is('loop 30', 'error');
+        await mine.stop();
+        mine = await open();
+        await mine.is('loop 30', 'error');
+        await mine.act({ type: 'seen', id });
+        await mine.is('loop 30', 'idle');
+        await mine.stop();
+        mine = await open(); // OpenCode can't keep that you have seen it, because to it this never ended
+        await mine.is('loop 30', 'idle');
+      } finally {
+        await mine.stop();
+      }
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+    }
     await booth.act({ type: 'seen', id });
     await booth.is('loop 30', 'idle');
     await booth.act({ type: 'say', id, text: 'say goes on', when: 'now' });
     await booth.is('loop 30', 'done');
+  });
+
+  test('what an agent left running can be seen and stopped, and does not wake it', async () => {
+    const back = (n) => `tool shell ${JSON.stringify({ command: `sleep ${n}`, background: true })}`;
+    const runs = (n) => spawnSync('pgrep', ['-f', `^sleep ${n}$`]).status === 0;
+    const job = (n) => booth.state.jobs.find((j) => j.title === back(n));
+    const open = async (n) => {
+      await start(back(n));
+      const j = await booth.is(back(n), 'done');
+      assert.deepEqual(
+        (await until(() => job(n).left.length && job(n), 'the command')).left.map((l) => l.text),
+        [`sleep ${n}`],
+      );
+      assert.ok(runs(n));
+      return j.id;
+    };
+    const quiet = async (n, was) => {
+      await until(() => !runs(n), 'the command to end');
+      await sleep(600);
+      assert.equal(rig.model.calls.length, was, 'the model is not called again');
+    };
+
+    const one = await open(3001);
+    const b = await startBridge(env()); // also found by one that starts later
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.job(back(3001))?.left.length, 'the command');
+    } finally {
+      await b.stop();
+    }
+    await booth.lines(one);
+    await booth.act({ type: 'stop-command', id: one, command: job(3001).left[0].id });
+    await until(() => !job(3001).left.length && !runs(3001), 'the end of it');
+    await until(async () => (await booth.lines(one)).some((l) => l.text === 'Stopped by you: sleep 3001'), 'the note');
+    assert.equal((await booth.is(back(3001), 'done')).end, 'succeeded');
+    await assert.rejects(
+      booth.act({ type: 'stop-command', id: one, command: 'sh_x' }),
+      /409 That is no longer running/,
+    );
+
+    const two = await open(3002);
+    let was = rig.model.calls.length;
+    await booth.act({ type: 'archive', id: two });
+    await quiet(3002, was);
+    assert.equal(booth.job(back(3002)), undefined);
+
+    const both = [
+      ['shell', { command: 'sleep 3003', background: true }],
+      ['shell', { command: 'sleep 3004' }],
+    ];
+    const text = `both ${JSON.stringify(both)}`;
+    await start(text);
+    const { id } = await until(
+      () => booth.state.jobs.find((j) => j.left.length && runs(3003) && runs(3004)),
+      'both commands',
+    );
+    was = rig.model.calls.length;
+    await booth.act({ type: 'stop', id });
+    await quiet(3003, was);
+    assert.equal(runs(3004), false);
+    const { status, left } = booth.state.jobs.find((j) => j.id === id);
+    assert.deepEqual([status, left], ['idle', []]);
+  });
+
+  test('an odd answer does not end the server, and a refused prompt leaves no job', async () => {
+    const way = await between(rig.url);
+    way.rule = (q) => q.url.startsWith('/api/integration/') && { status: 200, body: '' };
+    const b = await startBridge({ ...env(), OPENCODE_URL: way.url });
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      await until(() => way.seen.includes('GET /api/integration/anthropic'), 'the question');
+      way.rule = (q) => q.url.endsWith('/prompt') && { status: 500, body: '{"message":"no"}' };
+      await assert.rejects(b.act({ type: 'start', repo: 'demo-shop', text: 'say never said' }), /502/);
+      assert.deepEqual((await rig.api('GET', '/api/session?limit=5&search=never')).data, []);
+      way.rule = () => null;
+      await b.act({ type: 'start', repo: 'demo-shop', text: 'say said once' });
+      const { id } = await b.is('say said once', 'done');
+      await b.stop();
+      const again = await startBridge(env());
+      try {
+        await again.login();
+        await again.watch();
+        await again.is('say said once', 'done');
+        const all = await Promise.all([1, 2, 3].map(() => again.lines(id)));
+        assert.deepEqual(
+          all.map((l) => l.length),
+          [2, 2, 2],
+          'each of those who ask at once gets everything',
+        );
+      } finally {
+        await again.stop();
+      }
+    } finally {
+      await b.stop();
+      way.close();
+    }
   });
 
   test('catches up after a dropped connection, even a silent one', async () => {

@@ -119,8 +119,8 @@ it from another machine.
   exactly the same command later on.
 - **The page loads nothing from other sites**, and there is no tracking. Alerts to your
   phone are off until you give them an address.
-- **What agents write is neither saved nor logged.** Only the board and your choice of
-  models are kept.
+- **What agents write is neither saved nor logged.** Fixer's Booth keeps the board, your
+  choice of models, and which jobs you have seen.
 
 Whoever signs in can tell your agents what to do, so read [Security](docs/security.md)
 before you open it to more than your own machine.

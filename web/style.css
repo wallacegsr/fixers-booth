@@ -59,7 +59,7 @@ button {
   background: none;
   border: 0;
 }
-button:disabled {
+button:is(:disabled, [aria-disabled='true']) {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -644,6 +644,23 @@ button:disabled {
 #doing:empty {
   display: none;
 }
+/* What still runs in the background. */
+.left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.left p {
+  flex: 1;
+  min-width: 0;
+  color: var(--paused);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.left .mini {
+  flex: none;
+}
 .about {
   color: var(--dim);
   overflow-wrap: anywhere;
@@ -1092,6 +1109,9 @@ textarea {
   color: var(--text);
   background: #46348a;
 }
+#time-row .row {
+  flex-wrap: wrap;
+}
 #time-row select {
   flex: 1 1 130px;
   min-width: 0;
@@ -1157,6 +1177,18 @@ textarea {
   #listbar {
     padding: 8px 12px 4px;
   }
+  /* A new job or a card gets all of the room. */
+  #side:has(#fresh:not([hidden])) #list {
+    display: none;
+  }
+  /* The box for the reason comes right below what it is a reason for. */
+  #detail:has(#ask:not([hidden])) :is(#acts, #facts, #logbar, #changes, #log) {
+    order: 1;
+  }
+  #app[data-shut] #offline {
+    position: static;
+    transform: none;
+  }
   #detail {
     padding: 12px;
   }
@@ -1164,6 +1196,16 @@ textarea {
     position: static;
     margin: 0 -12px -12px;
     padding: 8px 12px 12px;
+  }
+}
+
+/* With the keyboard of a phone open, or on its side, there is only room for what you are writing. */
+@media (max-width: 860px) and (max-height: 560px) {
+  #app[data-writing] {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #app[data-writing] :is(#room, #list) {
+    display: none;
   }
 }
 
@@ -1847,6 +1889,11 @@ textarea {
   }
   .block .tools {
     position: absolute;
+  }
+  /* Next to what was said, not on a line of its own. */
+  .msg > .tools {
+    float: right;
+    margin: 0 0 2px 8px;
   }
 }
 @media (max-width: 860px) {
@@ -2537,7 +2584,7 @@ pre.review > .on {
 .reader {
   width: min(1040px, calc(100vw - 24px));
   height: min(780px, calc(100vh - 40px));
-  overflow: hidden;
+  overflow: auto;
 }
 .reader[open] {
   display: flex;
@@ -2616,14 +2663,20 @@ pre.review > .on {
   min-height: 0;
   min-width: 0;
 }
-.reader .log {
-  flex: 1;
+/* Named one by one, because they have to outweigh what an activity window gets on a small screen. */
+:is(#history-box, #archive-box) .log {
+  flex: 1 1 120px;
+  min-height: 90px;
   max-height: none;
   cursor: auto;
 }
 .talk-head h2 {
   font-size: 22px !important;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .talk-head small {
   color: var(--dim);
@@ -2704,8 +2757,13 @@ dd :is(button, a):hover {
 #settings-box .pick {
   padding: 2px 0;
 }
-#leave {
+#settings-box > .row {
+  align-items: center;
+  justify-content: space-between;
   margin-top: 18px;
+}
+#version {
+  margin: 0;
 }
 #settings-box h3 {
   font-size: 19px;

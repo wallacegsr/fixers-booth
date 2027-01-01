@@ -23,6 +23,9 @@
 | A scheduled card did not start | The card says why. Fixer's Booth and the agent both have to be running [at that time](your-agents.md#start-it-later-or-again-and-again) |
 | A command of your own is not in the list after `/` | OpenCode reads them from `.opencode/commands` and `opencode.json` in the project, and from `commands` in its settings folder. One with a mistake at the top is left out, and the log of OpenCode says so |
 | "OpenCode has no command /…" when it was meant as text | A word with a `/` in front of it, at the very start, counts as a command. Write something in front of it |
+| A plan or a review doesn't start, because OpenCode always allows a command | That would count there too. [Copy the newer plugin](install.md#add-the-plugin-to-opencode) to OpenCode, and it no longer does |
+| A large file stops halfway | It may take up to 5 minutes. On a slow connection, send less at once or put it in the project folder |
+| "Open in too many tabs or on too many devices" | Up to 12 pages can be open at once, on all devices together. Close one |
 | A review keeps asking for the same kind of command | It [does more than read](places.md#commands-that-only-read), or there is a `.env` in the folder it searches |
 | An agent says it can't see a picture or read a PDF | The model it uses can't do that. Pick another one under **Settings**, or send the PDF as a Word document or text |
 | A large file says "That did not go through" | A proxy in front of Fixer's Booth can limit how much is sent at once, such as nginx with `client_max_body_size`. Allow 15 MB |
@@ -38,5 +41,5 @@
 - Chats you have with Hermes elsewhere are not shown, but the OpenCode jobs they start do
   appear.
 - For Hermes there is no list of changed files.
-- Built and tested with OpenCode 2.6.7. The Hermes side is written from its documentation
+- Built and tested with OpenCode 2.6.7 and 2.7.0. The Hermes side is written from its documentation
   and source, and tested against a stand-in.

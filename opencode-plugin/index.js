@@ -4,7 +4,10 @@
 // Nothing is cancelled and nothing is sent to the model; releasing it lets the same call
 // carry on. No dependencies and no network access.
 //
-// It also remembers what ChatGPT and GitHub Copilot say about your plan's limits. They send that
+// It also keeps the limits of plans and reviews. "Allow always" in an app of OpenCode itself counts for
+// everything in a project. Under Plan and Review, a command that it would let run is asked about after all.
+//
+// And it remembers what ChatGPT and GitHub Copilot say about your plan's limits. They send that
 // along with every reply, in a few headers or in a message of its own. Only that is kept. The rest
 // is passed over, and sign-ins and keys are not touched.
 //
@@ -67,6 +70,7 @@ const list = {
   properties: {
     held: { type: 'array', items: { type: 'string' } },
     waiting: { type: 'array', items: { type: 'string' } },
+    guards: { type: 'boolean' },
   },
   required: ['held', 'waiting'],
   additionalProperties: false,
@@ -114,7 +118,8 @@ const Usage = {
   },
   events: { changed: { schema: one } },
 };
-const now = () => ({ held: [...store.held], waiting: [...store.gates.keys()] });
+let guards = false;
+const now = () => ({ held: [...store.held], waiting: [...store.gates.keys()], guards });
 
 export default {
   id: 'booth-hold',
@@ -140,6 +145,16 @@ export default {
     store.listeners.add(emit);
     await ctx.session.hook('context', (event) => gate(event.sessionID));
     await ctx.tool.hook('execute.before', (event) => gate(event.sessionID));
+    // Fixer's Booth has every command asked about in these jobs, so "allow" can only come from what was saved.
+    await ctx.permission.hook('evaluate', async (event) => {
+      if (event.action !== 'shell' || event.effect !== 'allow') return;
+      const place = await ctx.session.get({ sessionID: event.sessionID }).then(
+        (s) => (s.data ?? s).metadata?.booth?.place,
+        () => 'unknown',
+      );
+      if (place && place !== 'room') event.effect = 'ask';
+    });
+    guards = true;
     const usage = await ctx.rpc.register(Usage, { get: async () => ({ seen: [...limits.seen.values()] }) });
     const pass = (e) => {
       void Promise.resolve(usage.events.emit('changed', e)).catch(() => {});

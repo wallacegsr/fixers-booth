@@ -123,6 +123,7 @@ test('the plugin passes on the limits and nothing else', async () => {
       },
     },
     tool: { hook: async () => {} },
+    permission: { hook: async () => {} },
   });
   const event = {
     response: new Response('body', {

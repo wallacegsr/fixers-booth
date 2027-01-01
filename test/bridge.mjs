@@ -1,4 +1,5 @@
 // Starts the real bridge as its own process and talks to it the way the page does.
+import { createServer as createHttp, request } from 'node:http';
 import { spawn } from 'node:child_process';
 import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -53,6 +54,33 @@ export async function door(url) {
       cut();
     },
   };
+}
+/** Stands in between and answers some requests itself. "rule" gives what to say: {status, body}, or nothing to pass it on. */
+export async function between(url) {
+  const way = { rule: () => null, seen: [] };
+  const server = createHttp((q, r) => {
+    way.seen.push(`${q.method} ${q.url.split('?')[0]}`);
+    const own = way.rule(q);
+    if (own) {
+      q.resume();
+      return r.writeHead(own.status, { 'content-type': 'application/json' }).end(own.body);
+    }
+    const to = request(url + q.url, { method: q.method, headers: q.headers }, (a) => {
+      r.writeHead(a.statusCode, a.headers);
+      r.flushHeaders();
+      a.pipe(r);
+    });
+    to.on('error', () => r.destroy());
+    r.on('close', () => to.destroy());
+    q.pipe(to);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  way.url = `http://127.0.0.1:${server.address().port}`;
+  way.close = () => {
+    server.close();
+    server.closeAllConnections();
+  };
+  return way;
 }
 export async function startBridge(env) {
   const port = await new Promise((r) => {
@@ -119,7 +147,7 @@ export async function startBridge(env) {
   };
   booth.lines = async (id) => (await (await booth.get('/api/lines?id=' + id)).json()).lines;
   booth.watch = async () => {
-    const r = await booth.get('/api/stream?parts&key=' + booth.live);
+    const r = await booth.get('/api/stream?key=' + booth.live);
     const decoder = new TextDecoder();
     let buffer = '';
     (async () => {

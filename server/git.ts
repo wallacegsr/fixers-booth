@@ -19,7 +19,7 @@ export type GitAction =
 /** Files that often hold passwords or keys, so they should not end up in Git by accident. */
 export const RISKY =
   /(?:^|\/)(?:\.env(?!\.(?:example|sample|template)$)(?:\..+)?|[^/]+\.(?:pem|key|p12|pfx|keystore)|id_(?:rsa|ed25519|ecdsa)|credentials(?:\.json)?|\.npmrc|\.netrc|\.git-credentials)$/i;
-export interface Look {
+interface Look {
   branches: string[];
   files: FileChange[];
 }
@@ -307,7 +307,7 @@ export function readStatus(out: string, goals = new Map<string, Goal>()): Projec
       return p;
     });
 }
-export function readLook(out: string): Look {
+function readLook(out: string): Look {
   const [counts = '', kinds = '', fresh = '', refs = ''] = out.split(NEXT);
   const kind = new Map<string, string>();
   const k = kinds.split('\0');

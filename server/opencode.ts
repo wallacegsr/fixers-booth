@@ -10,7 +10,7 @@ import { picture } from './pictures.ts';
 import type { Task, Tasks } from './preview.ts';
 import { answer, sse } from './sse.ts';
 import { EARLIER, before, enough, handover, isEarlier, turns, type Carried, type Turn } from './handover.ts';
-import { readOnly, type Rule } from './places.ts';
+import { fits, readOnly, type Rule } from './places.ts';
 import { free, HUNT, hunt, reads, runs, type Reading, type Tree } from './reads.ts';
 import {
   LONG,
@@ -24,6 +24,7 @@ import {
   printed,
   waits,
   type Action,
+  MOST_JOBS,
   type Archived,
   type Ask,
   type Backend,
@@ -148,6 +149,15 @@ interface Diff {
   status: string;
   more?: boolean;
 }
+/** Something an agent started in the background. It goes on after the job itself is over. */
+interface Left {
+  id: string;
+  kind: string;
+  sessionID: string;
+  status: string;
+  title?: string;
+  command?: string;
+}
 interface Event {
   type: string;
   created: number;
@@ -187,6 +197,7 @@ const TYPES = [
   'form.created',
   'form.replied',
   'form.cancelled',
+  'experimental.job.updated',
   'vcs.branch.updated',
   'rpc.booth-hold.changed',
   'rpc.booth-usage.changed',
@@ -257,7 +268,7 @@ const attached = (files: Sent[] = []): { files?: object[] } => {
 const HOLD = 'booth-hold';
 
 /** One line about a tool call, in plain words. */
-export function describe(tool: string, input: Record<string, any>, dir = ''): string {
+function describe(tool: string, input: Record<string, any>, dir = ''): string {
   const file = (v: unknown): string => {
     const p = String(v ?? '');
     const r = dir && p.startsWith('/') ? relative(dir, p) : p;
@@ -311,8 +322,6 @@ const SILENT = 'It failed without saying why.';
 const GONE = 'OpenCode no longer has that job.';
 /** How many archived jobs are listed at a time. */
 const PAGE = 50;
-/** The most jobs that are shown. The rest would only slow down the page. */
-const MOST = 40;
 const CUT = 'OpenCode restarted while this was running';
 
 /** How often Claude Code is asked how much is used, while a page is open. */
@@ -324,12 +333,16 @@ export class OpenCode implements Backend {
   #sessions = new Map<string, Session>();
   #projects = new Map<string, string>();
   #names = new Map<string, string>();
+  /** What runs in the background, by its own ID. */
+  #left = new Map<string, Left>();
+  /** The plugin makes sure that what was "always" allowed in OpenCode does not count for plans and reviews. */
+  #guards = false;
   #held = new Set<string>();
   #gated = new Set<string>();
   #said = '';
   #supplying = false;
   #abort = new AbortController();
-  #loaded = new Set<string>();
+  #loaded = new Map<string, Promise<void>>();
   /** Folders whose commands OpenCode has all read by now. */
   #listed = new Set<string>();
   #backlog: Event[] | null = null;
@@ -347,6 +360,9 @@ export class OpenCode implements Backend {
   #since: number;
   /** Something happened since the jobs were last worked out. */
   #stale = false;
+  /** Cut-off jobs that you have seen, and when. OpenCode cannot keep that, because to it they never ended. */
+  #noted = new Map<string, number>();
+  #file = '';
 
   constructor(config: Config, store: Store) {
     this.#config = config;
@@ -354,9 +370,10 @@ export class OpenCode implements Backend {
     this.#auth = 'Basic ' + Buffer.from(`${config.opencode.user}:${config.opencode.password}`).toString('base64');
     this.#since = Date.now() - config.keepHours * 3_600_000;
     if (!config.data) return;
-    const file = join(config.data, 'since.json');
+    const file = (this.#file = join(config.data, 'since.json'));
     try {
-      const { since } = JSON.parse(readFileSync(file, 'utf8')) as { since: unknown };
+      const { since, seen } = JSON.parse(readFileSync(file, 'utf8')) as { since: unknown; seen?: [string, number][] };
+      if (Array.isArray(seen)) this.#noted = new Map(seen);
       if (typeof since === 'number') this.#since = since;
     } catch {
       try {
@@ -411,7 +428,7 @@ export class OpenCode implements Backend {
     sessionIDs: string[] | null,
     dir: string,
     tries = 8,
-  ): Promise<{ output: { held: string[]; waiting: string[] } }> {
+  ): Promise<{ output: { held: string[]; waiting: string[]; guards?: boolean } }> {
     for (;;) {
       try {
         return await this.#api('POST', `/api/rpc/${HOLD}/${method}?${this.#at(dir)}`, {
@@ -464,12 +481,15 @@ export class OpenCode implements Backend {
 
   /** Reads everything once. Events that arrive meanwhile wait, then are applied in order. */
   async #sync(): Promise<void> {
-    const [page, main, active, projects] = await Promise.all([
+    const [page, main, active, projects, left] = await Promise.all([
       this.#api<{ data: Info[] }>('GET', '/api/session?limit=200&archived=false'),
       this.#api<{ data: Info[] }>('GET', '/api/session?limit=200&archived=false&parentID=null'), // so that helpers don't push out jobs
       this.#api<{ data: Record<string, unknown> }>('GET', '/api/session/active'),
       this.#api<{ id: string; canonical: string }[]>('GET', '/api/project'),
+      this.#api<{ data: Left[] }>('GET', '/api/experimental/job?status=running').catch(() => ({ data: [] })),
     ]);
+    this.#left.clear();
+    for (const l of left.data) this.#leave(l);
     for (const p of projects) this.#projects.set(p.id, basename(p.canonical));
     const known = this.#sessions;
     this.#sessions = new Map();
@@ -479,9 +499,9 @@ export class OpenCode implements Backend {
       const s = this.#add(i);
       const old = known.get(i.id);
       if (!old) return s;
-      const { branch, now, edited, typed, giving, broke, given, agreed } = old;
+      const { branch, now, edited, typed, giving, broke, given, agreed, tools, commands } = old;
       const updated = Math.max(s.updated, old.updated); // OpenCode doesn't count that you have seen it
-      return Object.assign(s, { branch, now, edited, typed, giving, broke, given, agreed, updated });
+      return Object.assign(s, { branch, now, edited, typed, giving, broke, given, agreed, tools, commands, updated });
     };
     for (const i of new Map([...main.data, ...page.data].map((x) => [x.id, x])).values()) {
       const s = add(i);
@@ -489,8 +509,8 @@ export class OpenCode implements Backend {
       const was = known.get(i.id);
       if (s.running) s.broke = null;
       // It started and never ended, so OpenCode was closed meanwhile. It doesn't say so itself.
-      else if (!s.broke && (i.time.busy ?? 0) > s.idle && (was?.running || this.#late(s)))
-        s.broke = { text: CUT, t: s.updated, seen: false };
+      else if (!s.broke && (i.time.busy ?? 0) > s.idle && (was?.running || this.#late(s) || s.updated > this.#since))
+        s.broke = { text: CUT, t: s.updated, seen: (this.#noted.get(s.id) ?? 0) >= (i.time.busy ?? 0) };
       if (i.outcome === 'failed') s.error = was?.error || 'It stopped with an error';
     }
     await Promise.all(
@@ -509,6 +529,7 @@ export class OpenCode implements Backend {
         for (const f of forms) this.#form(s, f);
       }),
     );
+    for (const id of known.keys()) if (!this.#sessions.has(id)) this.#forget(id);
     await this.#checkHold();
     await this.repos();
     void this.#plans();
@@ -527,8 +548,10 @@ export class OpenCode implements Backend {
       this.#held = new Set(output.held);
       this.#gated = new Set(output.waiting);
       this.#store.state.canPause = true;
+      this.#guards = output.guards === true;
     } catch {
       this.#store.state.canPause = false;
+      this.#guards = false;
       this.#held.clear();
       this.#gated.clear();
     }
@@ -591,10 +614,9 @@ export class OpenCode implements Backend {
   /** Looks how Claude is connected. Only Claude Agent says how much of a plan is used; an API key has no plan. */
   async #claude(at: string): Promise<void> {
     const ways = (id: string): Promise<any[] | null> =>
-      this.#api<{ data: any }>('GET', `/api/integration/${id}?${at}`).then(
-        (r) => r.data.connections ?? [],
-        () => null,
-      );
+      this.#api<{ data: any }>('GET', `/api/integration/${id}?${at}`)
+        .then((r) => r.data.connections ?? [])
+        .catch(() => null);
     const [agent, key] = await Promise.all([ways('claude-agent'), ways('anthropic')]);
     this.#store.state.claude = !agent
       ? ''
@@ -643,7 +665,7 @@ export class OpenCode implements Backend {
   }
   /** Tokens and cost per model, as OpenCode counted them itself. */
   async spent(days: number): Promise<Spent[]> {
-    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+    this.#up();
     const [{ data }, names] = await Promise.all([
       this.#api<{ data: any }>(
         'GET',
@@ -682,7 +704,7 @@ export class OpenCode implements Backend {
     }
   }
   async models(): Promise<Models> {
-    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+    this.#up();
     const at = this.#at(this.#config.workspace);
     const workers = await this.#workers(this.#config.workspace);
     const [{ data }, usual, makers] = await Promise.all([
@@ -715,7 +737,7 @@ export class OpenCode implements Backend {
     return { models, usual: { street: nameOf(workers.find((w) => w.id === 'plan')?.model), room: own, alley: own } };
   }
   #reach(): Parameters<typeof providers.supply>[0] {
-    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+    this.#up();
     return {
       api: (method, path, body) => this.#api(method, path, body),
       shell: (script, args, seconds) => this.shell(script, args, seconds),
@@ -1131,6 +1153,12 @@ export class OpenCode implements Backend {
       for (const s of this.#sessions.values()) if (s.dir === location?.directory && s.running) void this.#branch(s);
       return;
     }
+    if (type === 'experimental.job.updated') {
+      this.#leave(data.info);
+      this.#stale = true;
+      this.#store.changed();
+      return;
+    }
     if (type === 'rpc.booth-usage.changed') {
       this.#plan(usage.seen(data.provider, data.headers, data.at));
       return;
@@ -1169,8 +1197,7 @@ export class OpenCode implements Backend {
         s.archived = true;
         break;
       case 'session.deleted':
-        this.#sessions.delete(id);
-        this.#store.forget(id);
+        this.#forget(id);
         break;
       case 'session.unarchived':
         s.archived = false;
@@ -1257,12 +1284,14 @@ export class OpenCode implements Backend {
         break;
       case 'permission.asked': {
         const a = data as Asking;
-        void this.#judge(s, a).then(() => {
-          if (!s.asks.has(a.id)) return;
-          say('note', this.#asked(s, a.id));
-          this.#stale = true;
-          this.#store.changed();
-        });
+        void this.#judge(s, a)
+          .then(() => {
+            if (!s.asks.has(a.id)) return;
+            say('note', this.#asked(s, a.id));
+            this.#stale = true;
+            this.#store.changed();
+          })
+          .catch((e: Error) => console.error('A question could not be shown:', e.message));
         break;
       }
       case 'permission.replied':
@@ -1393,6 +1422,7 @@ export class OpenCode implements Backend {
   #recent(root: Session, family: Session[]): boolean {
     return (
       family.some((s) => s.running || this.#late(s)) ||
+      (!root.archived && this.#leftBy(family).length > 0) ||
       (!root.archived && this.#unseen(root) && Math.max(root.idle, root.broke?.t ?? 0) > this.#since)
     );
   }
@@ -1403,13 +1433,24 @@ export class OpenCode implements Backend {
   /** Forgets jobs that are no longer shown. They come back when they start again. */
   #tidy(): void {
     for (const [root, f] of this.#families())
-      if (!this.#recent(this.#sessions.get(root)!, f))
-        for (const { id } of f) {
-          this.#sessions.delete(id);
-          this.#names.delete(id);
-          this.#loaded.delete(id);
-          this.#store.forget(id);
-        }
+      if (!this.#recent(this.#sessions.get(root)!, f)) for (const { id } of f) this.#forget(id);
+  }
+  #forget(id: string): void {
+    this.#sessions.delete(id);
+    this.#names.delete(id);
+    this.#loaded.delete(id);
+    this.#store.forget(id);
+  }
+  #up(): void {
+    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+  }
+  /** Keeps what runs in the background. A helper is a session of its own, so it is not one of these. */
+  #leave(l: Left): void {
+    if (l.kind !== 'subagent' && l.status === 'running') this.#left.set(l.id, l);
+    else this.#left.delete(l.id);
+  }
+  #leftBy(family: Session[]): Left[] {
+    return [...this.#left.values()].filter((l) => family.some((s) => s.id === l.sessionID));
   }
   #repo(s: Session): string {
     return clean(this.#projects.get(s.project) ?? basename(s.dir), 80);
@@ -1464,6 +1505,10 @@ export class OpenCode implements Backend {
               : end === 'succeeded' && fresh
                 ? 'done'
                 : 'idle';
+      const left = this.#leftBy(family).map((l) => ({
+        id: l.id,
+        text: clean(l.command ?? l.title ?? `something (${l.kind})`, 300),
+      }));
       const about = ask?.detail[0] ?? ask?.changes[0]?.file;
       const now = ask
         ? `${ask.title}${about ? `: ${about}` : ''}`
@@ -1500,6 +1545,7 @@ export class OpenCode implements Backend {
         branch: s.branch,
         status,
         now: clean(now, 400),
+        left,
         tokens: t.n,
         cached: t.c,
         started: s.created,
@@ -1519,15 +1565,19 @@ export class OpenCode implements Backend {
     }
     // Who is at work or needs you goes first, and then whoever did something last.
     const rank = (j: Job): number => (j.status === 'done' || j.status === 'idle' ? 1 : 0);
-    const kept = new Set([...jobs].sort((a, b) => rank(a) - rank(b) || b.updated - a.updated).slice(0, MOST));
+    const kept = new Set([...jobs].sort((a, b) => rank(a) - rank(b) || b.updated - a.updated).slice(0, MOST_JOBS));
     this.#store.state.jobs = jobs.filter((j) => kept.has(j));
     this.#store.changed();
   }
 
   async history(id: string): Promise<void> {
     const s = this.#sessions.get(id);
-    if (!s || this.#loaded.has(id)) return;
-    this.#loaded.add(id);
+    if (!s) return;
+    let got = this.#loaded.get(id);
+    if (!got) this.#loaded.set(id, (got = this.#readIn(id, s)));
+    return got;
+  }
+  async #readIn(id: string, s: Session): Promise<void> {
     try {
       const { data } = await this.#latest(id);
       if (!s.running) {
@@ -1593,7 +1643,7 @@ export class OpenCode implements Backend {
     return steps;
   }
   async archive(query: string, repo: string, after: string): Promise<{ jobs: Archived[]; next: string }> {
-    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+    this.#up();
     const what: Record<string, string> = after
       ? { cursor: after }
       : {
@@ -1716,7 +1766,7 @@ export class OpenCode implements Backend {
     return String(data.find((m) => m.type === 'user')?.text ?? '');
   }
   async act(a: Action): Promise<string | void> {
-    if (this.#store.state.links.opencode !== 'up') throw new Refused('OpenCode is not connected right now.');
+    this.#up();
     if (a.type === 'start') return this.#begin(a);
     if (a.type === 'unarchive') {
       await this.#api('PATCH', `/api/session/${encodeURIComponent(a.id)}`, { archived: false }).catch((e) => {
@@ -1753,13 +1803,25 @@ export class OpenCode implements Backend {
         if (s.giving?.slow) s.giving.drop = true;
         await this.#halt(s, busy, ids);
         break;
+      case 'stop-command': {
+        const left = this.#leftBy(family).find((l) => l.id === a.command);
+        if (!left) throw new Refused('That is no longer running.');
+        await this.#cancel(left);
+        this.#store.line(s.id, 'note', `Stopped by you: ${clean(left.command ?? left.title, 300)}`);
+        break;
+      }
       case 'archive':
         if (busy.length || s.giving) throw new Refused('It is still working. Stop it first.');
+        if (this.#leftBy(family).length) await this.#halt(s, busy, ids); // or it would go on where nobody sees it
         await this.#api('PATCH', path, { archived: true });
         s.archived = true;
         break;
       case 'seen':
-        if (s.broke) s.broke.seen = true;
+        if (s.broke) {
+          s.broke.seen = true;
+          this.#noted.set(s.id, Math.max(Date.now(), s.updated));
+          if (this.#file) keep(this.#file, { since: this.#since, seen: [...this.#noted].slice(-200) });
+        }
         if (s.idle) {
           await this.#api('POST', `${path}/view`, { idle: s.idle });
           s.viewed = s.idle;
@@ -1816,9 +1878,12 @@ export class OpenCode implements Backend {
   async #halt(s: Session, busy: Session[], ids: string[]): Promise<void> {
     const interrupt = (list: Session[]): Promise<unknown> =>
       Promise.all(list.map((x) => this.#api('POST', `/api/session/${x.id}/interrupt`)));
-    if (busy.some((x) => x !== s)) {
-      // Stopping a helper wakes the job that asked for it, which would then call the model again. Hold it, and keep stopping until nothing starts.
+    const left = this.#leftBy(this.#family(s.id));
+    if (left.length || busy.some((x) => x !== s)) {
+      // Stopping a helper wakes the job that asked for it, and so does a command in the background when it ends. Then it would
+      // call the model again. Hold it, and keep stopping until nothing starts.
       if (this.#store.state.canPause) await this.#hold(ids, s.dir);
+      await Promise.all(left.map((l) => this.#cancel(l)));
       for (let quiet = 0, round = 0; quiet < 3 && round < 40; round++) {
         const live = this.#family(s.id).filter((x) => x.running);
         quiet = live.length ? 0 : quiet + 1;
@@ -1831,6 +1896,11 @@ export class OpenCode implements Backend {
         this.#family(s.id).map((x) => x.id),
         s.dir,
       );
+  }
+  /** Ends something in the background. Quietly, because word of it would set the job going again. */
+  async #cancel(l: Left): Promise<void> {
+    await this.#api('POST', `/api/experimental/job/${encodeURIComponent(l.id)}/cancel?quiet=true`);
+    this.#left.delete(l.id);
   }
   async #hold(ids: string[], dir: string): Promise<void> {
     for (const id of (await this.#rpc('hold', ids, dir)).output.held) this.#held.add(id);
@@ -1982,6 +2052,7 @@ export class OpenCode implements Backend {
     for (let before = now().giving; before; before = now().giving)
       if (!(await ready(before.over)))
         throw new Refused('The command before this one is still getting ready. Try again in a moment.');
+    await this.#guarded(now());
     now().broke = null;
     if (!command) {
       await this.#api('POST', `/api/session/${s.id}/prompt`, { text, ...more }, 60_000);
@@ -2023,6 +2094,24 @@ export class OpenCode implements Backend {
     if (await ready(given)) return;
     mine.slow = true;
     this.#publish();
+  }
+  /**
+   * "Allow always" in an app of OpenCode itself is kept for the whole project, and would also count for a plan or a review. The
+   * plugin sees to it that it doesn't. Without that, a job with such limits is not given anything to do.
+   */
+  async #guarded(s: Session): Promise<void> {
+    if (!s.place || s.place === 'room') return;
+    // OpenCode loads plugins per folder, so this asks the one in the folder of the job.
+    if (this.#guards && (await this.#rpc('list', null, s.dir).catch(() => null))?.output.guards) return;
+    const { data } = await this.#api<{ data: { action: string; resource: string }[] }>(
+      'GET',
+      `/api/permission/saved?projectID=${encodeURIComponent(s.project)}`,
+    );
+    const free = data.filter((r) => fits(r.action, 'shell')).map((r) => `"${clean(r.resource, 60)}"`);
+    if (free.length)
+      throw new Refused(
+        `In OpenCode, ${free.slice(0, 3).join(', ')}${free.length > 3 ? ` and ${free.length - 3} more` : ''} is always allowed in this project, and that would count here too. Copy the newer plugin of Fixer's Booth to OpenCode, then try again.`,
+      );
   }
   /** Stops what a command started after all. That can be a helper, which only shows a little later. */
   async #drop(now: () => Session): Promise<void> {
@@ -2074,8 +2163,9 @@ export class OpenCode implements Backend {
     try {
       await this.#give(this.#sessions.get(data.id)!, text, command, files.length ? { files } : {});
     } catch (e) {
-      // Nothing was started, so there is no job either.
-      if (command) await this.#api('DELETE', `/api/session/${data.id}`).catch(() => {});
+      // Nothing was started, so there is no job either. Without an answer, it may have started after all.
+      if (command || e instanceof Refused || (e as { status?: number }).status)
+        await this.#api('DELETE', `/api/session/${data.id}`).catch(() => {});
       throw e;
     }
     return data.id;

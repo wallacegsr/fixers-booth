@@ -16,7 +16,7 @@ import { FOLDER, type Run } from './git.ts';
 import { Refused, clean, printed } from './store.ts';
 
 /** Something in a project that listens for visitors. */
-export interface App {
+interface App {
   port: number;
   name: string;
 }
@@ -141,7 +141,7 @@ export function found(out: string): Apps & { here: string } {
  * It tries each address of the container. The name "localhost" is not enough: Vite then listens on ::1, while Node, when it connects, only
  * asks for 127.0.0.1 if the container has no IPv6 to the outside.
  */
-export const RELAY = `const n=require("net"),c=require("crypto"),[,key,bind]=process.argv;process.title="booth-relay";
+const RELAY = `const n=require("net"),c=require("crypto"),[,key,bind]=process.argv;process.title="booth-relay";
 const h=x=>c.createHash("sha256").update(x).digest();let open=0,t;
 const where=()=>["127.0.0.1","::1",...Object.values(require("os").networkInterfaces()).flat().filter(x=>!x.internal&&!x.scopeid).map(x=>x.address)];
 const rest=()=>{clearTimeout(t);if(!open)t=setTimeout(()=>process.exit(),6e5)};
@@ -169,7 +169,7 @@ interface Relay {
   key: string;
 }
 
-export interface PreviewConfig {
+interface PreviewConfig {
   /** Where the browser opens apps. */
   url: URL;
   port: number;

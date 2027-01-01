@@ -66,8 +66,9 @@ folder as `~/.config/opencode/plugins/booth-hold.js`, where `~` is the home of t
 OpenCode runs as. A container's console often opens as another user.
 
 OpenCode picks it up without a restart, also when you replace it with a newer one. Without
-it everything else works, but there is no Pause button and there are no usage bars for
-ChatGPT and Copilot.
+it there is no Pause button, there are no usage bars for ChatGPT and Copilot, and
+[**Allow always** in OpenCode](security.md#what-agents-may-do) can keep you from starting a
+plan or a review. Everything else works.
 
 ## Open it
 
@@ -88,11 +89,11 @@ Pull the new image and start the container again:
 - **With Portainer**: open your stack, choose **Update the stack**, and turn on
   **Re-pull image and redeploy**.
 
-If **Usage** then says that the plugin needs an update,
-[copy that file](#add-the-plugin-to-opencode) to OpenCode again too.
+The version you have is at the bottom of **Settings**, with a link to what changed in each.
+If that says so, [copy the plugin](#add-the-plugin-to-opencode) to OpenCode again too.
 
-`latest` is the newest build of `main`. Every build also has a tag of its own, such as
-`sha-ef5c6ca`, if you would rather stay on one.
+`latest` is the newest version. If you would rather stay on one, use its number, such as
+`0.28.0`.
 
 ## Change the model server of Hermes
 
@@ -226,6 +227,8 @@ address you open. Treat `BOOTH_ALERT_URL` like a password.
 | `BOOTH_ALERT_SECONDS` | `60` | How long nobody may have touched the page before an alert is sent. At least 30 |
 | `BOOTH_PREVIEW_URL` | | The second address, for [showing a running app](previews.md#show-the-running-app) |
 | `BOOTH_PREVIEW_PORT` | `8701` | The port behind that address |
+| `BOOTH_CHECK_SECONDS` | `30` | How often it compares with OpenCode, in case a message got lost |
+| `BOOTH_HOST`, `BOOTH_PORT` | `127.0.0.1`, or `0.0.0.0` in the image, and `8700` | Where it listens. If you change the port in Docker, change it in the compose file too |
 | `BOOTH_DEMO` | | `true` for made-up data and no sign-in |
 
 Any of these can be read from a file instead, for example

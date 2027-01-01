@@ -50,6 +50,11 @@ const HEADERS = {
 };
 const accepts = (req: IncomingMessage): string[] => String(req.headers['accept-encoding'] ?? '').split(/\s*,\s*/);
 const DAY = 86_400_000;
+/** How many pages can be open at the same time. */
+const TABS = 12;
+/** How long a request can take to arrive. Photos over a slow line need a while, but only from someone who is signed in. */
+const SLOW = 300_000;
+const STRANGER = 30_000;
 const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
 
 class Bad extends Error {
@@ -173,7 +178,7 @@ const reads = (v: unknown, least = 2000): number => {
 export type Asked =
   Action | BoardAction | GitAction | AppAction | PlaceAction | SupplyAction | MoveAction | { type: 'alert-test' };
 /** Turns a request body into one of the known actions, or refuses it. */
-export function parseAction(b: any): Asked {
+function parseAction(b: any): Asked {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Bad(400, 'Not understood.');
   switch (b.type) {
     case 'pause':
@@ -185,6 +190,8 @@ export function parseAction(b: any): Asked {
     case 'unarchive':
       if (b.id === 'hermes') throw new Bad(400, 'Hermes cannot be archived.');
       return { type: b.type, id: target(b.id) };
+    case 'stop-command':
+      return { type: 'stop-command', id: target(b.id), command: askID(b.command) };
     case 'new':
       return { type: 'new', id: 'hermes' };
     case 'continue':
@@ -385,8 +392,10 @@ const summary = (all: FileChange[]): object => ({
 });
 
 /** What the page can ask for besides the live updates. */
-export interface Desk {
-  /** Returns the text of a message that was taken back. */
+interface Desk {
+  /** Of this app itself. */
+  version: string;
+  /** Returns the text of a message that was taken back, or the ID of a job that was started. */
   act(a: Asked, alive: () => boolean): Promise<string | void>;
   git: GitDesk;
   /** What runs in a project, and what can be started there. */
@@ -548,6 +557,8 @@ export function serve(
   const server = createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
     for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
     if (secure) res.setHeader('strict-transport-security', 'max-age=31536000');
+    const late = setTimeout(() => req.complete || req.destroy(), STRANGER);
+    req.on('close', () => clearTimeout(late));
     try {
       let url: URL;
       try {
@@ -584,10 +595,12 @@ export function serve(
         throw new Bad(403, 'That request came from another site.');
 
       if (path === '/api/me' && req.method === 'GET')
-        return json(res, 200, { name: config.name, in: signedIn(req), demo: config.demo });
+        return json(res, 200, {
+          name: config.name,
+          demo: config.demo,
+          ...(signedIn(req) ? { in: true, version: desk.version, full: streams.size >= TABS } : { in: false }),
+        });
       if (path === '/api/login' && req.method === 'POST') {
-        if (req.headers['x-booth-key'] === undefined)
-          throw new Bad(409, "Fixer's Booth was updated. Reload this page, then sign in."); // a page from before the update has no use for the keys
         const { password } = await body(req, 2000);
         const from = visitor(req.socket.remoteAddress ?? '', String(req.headers['x-forwarded-for'] ?? ''));
         const mine = browser(req);
@@ -621,6 +634,7 @@ export function serve(
       }
       const live = path === '/api/stream' ? url.searchParams.get('key') || '-' : '';
       if (!signedIn(req, live)) throw new Bad(401, 'Please sign in.');
+      clearTimeout(late);
       if (path === '/api/logout' && req.method === 'POST') {
         const key = token(req);
         sessions.delete(key);
@@ -723,7 +737,7 @@ export function serve(
       if (path === '/api/models' && req.method === 'GET') return json(res, 200, await desk.models());
       if (path === '/api/offers' && req.method === 'GET') return json(res, 200, { offers: await desk.offers() });
       if (path === '/api/stream' && req.method === 'GET') {
-        if (streams.size >= 12) throw new Bad(429, "Fixer's Booth is open in too many tabs.");
+        if (streams.size >= TABS) throw new Bad(429, "Fixer's Booth is open in too many tabs.");
         streams.set(res, token(req));
         store.pages = streams.size;
         desk.watched();
@@ -750,9 +764,7 @@ export function serve(
         const send = (event: string, data: string): void => write(`event: ${event}\ndata: ${data}\n\n`);
         send('state', store.all());
         send('cards', store.cards);
-        // A page from before 0.13.0 that is still open expects everything each time.
-        const parts = url.searchParams.has('parts');
-        const off = store.subscribe((event, data) => send(event, event === 'state' && !parts ? store.all() : data));
+        const off = store.subscribe(send);
         const beat = setInterval(() => {
           if (signedIn(req, live)) write(': still here\n\n');
           else res.end();
@@ -776,7 +788,7 @@ export function serve(
     }
   });
   server.headersTimeout = 10_000;
-  server.requestTimeout = 30_000;
+  server.requestTimeout = SLOW;
   server.maxHeadersCount = 60;
   server.maxConnections = 1000;
   return server;

@@ -38,7 +38,7 @@ any time; then a bar stays away or stops moving.
 
 Fixer's Booth never calls a model. It reads status from OpenCode and Hermes and passes on
 what you press. The usage bars, History, Settings and everything under Projects cost no
-tokens. Eight things to know:
+tokens. Good to know:
 
 - A cheaper model or a lower effort saves the most. Pick one for Hermes and for each place
   under **Settings**. **Usage** shows what each model used.
@@ -56,6 +56,9 @@ tokens. Eight things to know:
   picture or a PDF that depends on the model. A large file costs less in the project folder:
   name it in your request, and the agent reads only the parts it needs.
 - A file you name with `@` costs nothing by itself. What the agent reads of it does.
+- A command that an agent leaves running in the background, such as a server, costs nothing
+  while it runs. When it ends by itself, OpenCode tells the agent, and that is a new request.
+  If you [stop it here](your-agents.md#steering-it), it isn't.
 - `/goal`, a command of OpenCode, lets a job go on until its goal is met, so it can use a lot.
   **Stop** ends it.
 - Extra instructions are part of the conversation, so they cost what they would cost

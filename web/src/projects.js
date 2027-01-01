@@ -160,6 +160,9 @@ export function createProjects(root, { send, sure, refresh, look, patch, onJob, 
         onclick: () => {
           open = open === name ? '' : name;
           render();
+          // Low on a small screen, it would open out of sight.
+          const { bottom } = r.inside.getBoundingClientRect();
+          if (open && bottom > root.getBoundingClientRect().bottom) r.node.scrollIntoView({ block: 'start' });
         },
       },
       r.name,

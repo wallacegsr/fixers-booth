@@ -215,7 +215,6 @@ export class HermesLink implements Backend {
   /** The conversations that are being deleted. */
   #going = new Set<string>();
   #nameless = 0;
-  #stopped = new Set<string>();
   #earlier = new Map<string, string>();
   /** Steps that can be opened: the conversation they are in and, once they are done, how their output starts. */
   #steps = new Map<string, { session: string; start: string | null }>();
@@ -267,7 +266,10 @@ export class HermesLink implements Backend {
       console.log(text);
     }
   }
+  #checking = false;
   async #check(): Promise<void> {
+    if (this.#checking) return;
+    this.#checking = true;
     const links = this.#store.state.links;
     const was = links.hermes;
     try {
@@ -283,6 +285,8 @@ export class HermesLink implements Backend {
     } catch (e) {
       this.#say((e as { status?: number }).status === 401 ? KEY : `Hermes is not reachable: ${(e as Error).message}`);
       links.hermes = 'down';
+    } finally {
+      this.#checking = false;
     }
     if (was !== links.hermes) this.#store.changed();
   }
@@ -528,8 +532,9 @@ export class HermesLink implements Backend {
           this.#follow(id, { text, files: [], joined: false, extra: this.#extra() }).catch(lost);
           this.#tell();
         }
-      } catch {
-        lost();
+      } catch (e) {
+        if (((e as { status?: number }).status ?? 500) < 500) lost();
+        else this.#earlier.set(id, text); // the next look asks again
       }
     }
   }
@@ -537,9 +542,7 @@ export class HermesLink implements Backend {
     if (!this.#runs.has(id)) return this.#over(id, 'stopped');
     const path = `/v1/runs/${encodeURIComponent(id)}`;
     if (this.#first() !== id && (await this.#withdraw(id).catch(() => false))) return; // it was still waiting its turn
-    this.#stopped.add(id);
     await this.#api('POST', path + '/stop').catch((e) => {
-      this.#stopped.delete(id);
       if (e.status !== 409) throw e;
     });
   }
@@ -581,20 +584,24 @@ export class HermesLink implements Backend {
             0,
           );
           if (r.ok)
-            for await (const { event, data } of sse(r)) {
-              heard = Date.now();
-              let e: any;
-              try {
-                e = JSON.parse(data);
-              } catch {
-                continue;
+            try {
+              for await (const { event, data } of sse(r)) {
+                heard = Date.now();
+                let e: any;
+                try {
+                  e = JSON.parse(data);
+                } catch {
+                  continue;
+                }
+                const type = String(e.event ?? event);
+                end =
+                  type === 'run.failed' && LOCKED.test(String(e.error?.message ?? e.error))
+                    ? 'locked'
+                    : this.#apply(id, type, e) || end;
+                if (end) break;
               }
-              const type = String(e.event ?? event);
-              end =
-                type === 'run.failed' && LOCKED.test(String(e.error?.message ?? e.error))
-                  ? 'locked'
-                  : this.#apply(id, type, e) || end;
-              if (end) break;
+            } finally {
+              heard = Date.now();
             }
           if (!end) {
             const run = await this.#api<Run>('GET', `/v1/runs/${encodeURIComponent(id)}`);
@@ -625,7 +632,6 @@ export class HermesLink implements Backend {
       }
     } finally {
       this.#runs.delete(id);
-      this.#stopped.delete(id);
       this.#unsaid.delete(id);
       this.#tell();
     }
@@ -995,14 +1001,12 @@ export class HermesLink implements Backend {
       return shown(sent.text, sent.files);
     }
     if (a.type === 'stop') {
+      let wrong: unknown;
       for (const id of this.#runs.keys())
-        if (!this.#stopped.has(id)) {
-          this.#stopped.add(id);
-          await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/stop`).catch((e) => {
-            this.#stopped.delete(id);
-            if (e.status !== 409) throw e;
-          });
-        }
+        await this.#api('POST', `/v1/runs/${encodeURIComponent(id)}/stop`).catch((e) => {
+          if (e.status !== 409) wrong ??= e; // the others still have to hear it
+        });
+      if (wrong) throw wrong;
       return;
     }
     if (a.type === 'approve' || a.type === 'deny' || a.type === 'reply') {

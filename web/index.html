@@ -32,7 +32,7 @@
       <button type="button" id="gauge"><b id="total">0</b> tokens</button>
       <p id="demo" hidden>Demo<span class="full"> with made-up data</span></p>
       <div id="places" role="group" aria-label="Place"><button type="button" data-place="street" aria-pressed="false"><img src="plan.svg" alt="" width="24" height="24">Plan</button><button type="button" data-place="room" aria-pressed="false"><img src="build.svg" alt="" width="24" height="24">Build</button><button type="button" data-place="alley" aria-pressed="false"><img src="review.svg" alt="" width="24" height="24">Review</button><button type="button" data-place="board" aria-pressed="false">Board</button><button type="button" data-place="projects" aria-pressed="false">Projects</button></div>
-      <p id="alert" role="status" hidden><button type="button" title="Go to who is waiting"></button></p>
+      <p id="alert" hidden><button type="button" title="Go to who is waiting"></button></p>
       <button type="button" id="usage" title="How much of your subscriptions is used. Click for details" hidden></button>
     </header>
     <p id="tip" aria-hidden="true" hidden></p>
@@ -58,7 +58,7 @@
 
     <form id="fresh" hidden>
       <div class="over-box"><h2 id="fresh-title">New job</h2><button type="button" class="mini" id="job-add" title="Pictures, text, code, PDF, Word, Excel and PowerPoint (Ctrl+U)">+ Add files</button></div>
-      <textarea id="job" rows="5" maxlength="20000" aria-label="What should be done?"></textarea>
+      <textarea id="job" rows="5" maxlength="20000"></textarea>
       <div class="attached" id="job-files" hidden></div>
       <p class="hint" id="job-hint"></p>
       <label class="pick" id="along-row" hidden><input type="checkbox" id="along"><span>Send the conversation along<small id="along-hint"></small></span></label>
@@ -101,6 +101,7 @@
     </section>
     <p id="note" role="alert" hidden></p>
   </aside>
+  <p class="aloud" id="needs" role="status"></p>
 </main>
 <dialog class="box" id="usage-box" aria-label="Usage"></dialog>
 <dialog class="box reader" id="history-box" aria-label="History"></dialog>
@@ -116,7 +117,7 @@
       <label class="pick"><input type="checkbox" id="together"><span>All jobs in every place<small>Otherwise each place shows its own, and the street shows everyone</small></span></label>
     </div>
   </section>
-  <button type="button" class="act" id="leave">Sign out</button>
+  <div class="row"><button type="button" class="act" id="leave">Sign out</button><a class="hint" id="version" href="https://github.com/wallacegsr/fixers-booth/releases" target="_blank" rel="noopener noreferrer" title="What is new in each version"></a></div>
 </dialog>
 <dialog id="sure" aria-labelledby="sure-what" aria-describedby="sure-why"><h2 id="sure-what"></h2><p id="sure-why"></p><div class="row"><button type="button" class="act stop" value="yes"></button><button type="button" class="act" value="">Cancel</button></div></dialog>
 <script src="app.js"></script>

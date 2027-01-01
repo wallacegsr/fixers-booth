@@ -454,6 +454,43 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     booth = await open();
     assert.equal(await asked(mine, test), 'for the review');
   });
+  test('what you always allow in OpenCode does not count for plans and reviews', async () => {
+    await start('run mkdir kept-1');
+    const { id } = await booth.is('run mkdir kept-1', 'done');
+    const { projectID } = (await rig.api('GET', `/api/session/${id}`)).data;
+    const saved = async () => (await rig.api('GET', `/api/permission/saved?projectID=${projectID}`)).data;
+    await start('run mkdir kept-2', 'alley');
+    const asked = await booth.is('run mkdir kept-2', 'needs');
+    await rig.api('POST', `/api/session/${asked.id}/permission/${asked.ask.id}/reply`, { decision: 'always' });
+    await booth.is('run mkdir kept-2', 'done');
+    const [free] = await saved();
+    try {
+      assert.deepEqual([free.action, free.resource], ['shell', 'mkdir *']);
+      for (const [text, place] of [
+        ['run mkdir kept-3', 'alley'],
+        ['run mkdir kept-4', 'street'],
+        ['delegate run mkdir kept-5', 'alley'],
+      ]) {
+        await start(text, place);
+        const j = await booth.is(text, 'needs');
+        assert.deepEqual(j.ask.detail, [text.slice(text.indexOf('mkdir'))]);
+        await booth.act({ type: 'stop', id: j.id });
+        await until(() => ['idle', 'done'].includes(booth.job(text).status), 'the end');
+      }
+      await start('run ls kept-1', 'alley');
+      await booth.is('run ls kept-1', 'done'); // what only reads still goes by itself
+      await start('run mkdir kept-6');
+      await booth.is('run mkdir kept-6', 'done');
+      assert.deepEqual(
+        readdirSync(rig.work + '/demo-shop').filter((n) => n.startsWith('kept')),
+        ['kept-1', 'kept-2', 'kept-6'],
+      );
+    } finally {
+      for (const { id: one } of await saved()) await rig.api('DELETE', `/api/permission/saved/${one}`);
+      for (const n of [1, 2, 6]) rmSync(file(`kept-${n}`), { recursive: true, force: true });
+    }
+  });
+
   test('a review searches and loops unasked, unless there are secrets in that folder', async () => {
     const lines = [
       'for f in src/a.ts src/b.ts; do cat "$f"; done',
@@ -506,6 +543,40 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     }
   });
 });
+
+test(
+  'without the plugin, nothing is planned or reviewed where OpenCode always allows a command',
+  { skip: missing },
+  async () => {
+    const rig = await openCodeRig({ settings: { plugins: [] } });
+    const b = await startBridge({ OPENCODE_URL: rig.url, OPENCODE_PASSWORD: rig.password, BOOTH_WORKSPACE: rig.work });
+    const start = (text, place, repo = 'demo-shop') => b.act({ type: 'start', repo, text, place });
+    try {
+      await b.login();
+      await b.watch();
+      await until(() => b.state.links.opencode === 'up', 'OpenCode');
+      assert.equal(b.state.canPause, false);
+      await start('run mkdir one', 'alley');
+      const { id, ask } = await b.is('run mkdir one', 'needs');
+      await rig.api('POST', `/api/session/${id}/permission/${ask.id}/reply`, { decision: 'always' });
+      await b.is('run mkdir one', 'done');
+      for (const place of ['alley', 'street'])
+        await assert.rejects(
+          start('run mkdir two', place),
+          /409 In OpenCode, "mkdir \*" is always allowed in this project/,
+        );
+      await assert.rejects(b.act({ type: 'say', id, text: 'run mkdir two', when: 'now' }), /Copy the newer plugin/);
+      assert.equal(b.job('run mkdir two'), undefined, 'no empty job stays behind');
+      await start('say build it', 'room');
+      await b.is('say build it', 'done');
+      await start('say look at it', 'alley', 'demo-api');
+      await b.is('say look at it', 'done');
+    } finally {
+      await b.stop();
+      await rig.stop();
+    }
+  },
+);
 
 test('the kind of work is not said twice', () => {
   const of = (title, place = 'room') => titleOf({ title, place });

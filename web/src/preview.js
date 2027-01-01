@@ -217,6 +217,9 @@ export function createPreview(root, { list, read, look, act, onOpen, onBack }) {
       what.shown = 0;
       view.replaceChildren();
       say(e.message);
+      clearTimeout(timer);
+      timer = setTimeout(check, 10_000);
+      return;
     }
     void check();
   }
