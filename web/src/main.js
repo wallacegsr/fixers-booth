@@ -214,6 +214,10 @@ function open(me) {
       else if (to.path) void preview.pictures(id, to.path, to.near);
       else preview.app(repo, to.port, to.page);
     },
+    files: (at, q) => ask('/api/files', { ...at, q }).then((r) => r.files),
+    commands: (at) => ask('/api/commands', at).then((r) => r.commands),
+    folded: saved('folded'),
+    onFolded: (on) => save('folded', on),
     changes: (id) => call('/api/changes?id=' + encodeURIComponent(id)),
     patch: (id, file) =>
       call(`/api/changes?id=${encodeURIComponent(id)}&file=${encodeURIComponent(file)}`).then((r) => r.patch),

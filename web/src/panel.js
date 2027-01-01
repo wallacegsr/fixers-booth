@@ -7,6 +7,7 @@ import { PLACES, kindOf, modelName, titleOf } from './places.js';
 import { createOffer } from './proposals.js';
 import { createReview, message } from './review.js';
 import { ORDER } from './seats.js';
+import { createSuggest } from './suggest.js';
 
 export const count = (n) =>
   n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(n < 10_000 ? 1 : 0) + 'k' : String(n);
@@ -57,6 +58,10 @@ export function createPanel(
     fold,
     onFold,
     output,
+    files: filesIn,
+    commands,
+    folded,
+    onFolded,
     changes: listOf,
     patch,
   },
@@ -172,6 +177,23 @@ export function createPanel(
     button: $('job-add'),
     strip: $('job-files'),
     warn: (t) => warn(t),
+  });
+  /** Only OpenCode says which files and commands there are. */
+  const suggest = createSuggest({
+    box: input,
+    button: $('say-add'),
+    at: () => (chosen === 'hermes' || hidden ? null : { id: chosen }),
+    files: filesIn,
+    commands,
+    pick: files.pick,
+  });
+  const jobSuggest = createSuggest({
+    box: $('job'),
+    button: $('job-add'),
+    at: () => (via() === 'hermes' || hidden ? null : { repo: $('repo').value }),
+    files: filesIn,
+    commands,
+    pick: jobFiles.pick,
   });
   let told = 0;
   function tell(text) {
@@ -455,6 +477,19 @@ export function createPanel(
         ),
       ),
     );
+    // Folded away, the list still says who needs you and who is at work.
+    section('tally', folded && rows.map((r) => r.status), () => {
+      if (!folded) return [];
+      const n = (s) => rows.filter((r) => r.status === s).length;
+      return ['needs', 'error', 'working', 'paused', 'done']
+        .filter(n)
+        .slice(0, 2)
+        .map((s) =>
+          el('i', { 'data-status': s }, `${n(s)} ${s === 'needs' && n(s) > 1 ? 'need you' : STATUS[s].toLowerCase()}`),
+        );
+    });
+    $('list').hidden = folded;
+    $('fold').setAttribute('aria-expanded', String(!folded));
     fresh.hidden = view !== 'new';
     detail.hidden = view === 'new';
     const way = view === 'new' ? 'Back' : 'New job';
@@ -604,6 +639,7 @@ export function createPanel(
     when.hidden = !live;
     ask(input, live ? 'Add instructions' : chosen === 'hermes' ? 'Ask Hermes' : 'Give it more to do');
     $('send').disabled = !up;
+    suggest.again();
   }
   /** What was taken back is ready to be changed, after what you were writing already. */
   const takeBack = (id, w) =>
@@ -676,6 +712,7 @@ export function createPanel(
     $('fresh-title').textContent = card ? 'Card' : plan ? HAND_ON[plan.place].title : 'New job';
     jobFiles.use(slot());
     $('job-add').hidden = !!live;
+    jobSuggest.again();
     $('job-hint').textContent =
       card?.files && !live && !jobFiles.any()
         ? 'The files that went along last time are not kept. Add them again if needed.'
@@ -853,6 +890,11 @@ export function createPanel(
       $('repo').focus();
     }
   }
+  $('fold').addEventListener('click', () => {
+    folded = !folded;
+    onFolded(folded);
+    render();
+  });
   $('new').addEventListener('click', () => {
     note.hidden = true;
     if (view === 'new') return close();
@@ -893,8 +935,8 @@ export function createPanel(
       if (!(at.at > Date.now())) return warn('Pick a time that is still to come.');
       return void run(
         card
-          ? { type: 'card-edit', card: card.id, text, repo, place, timing: at, along }
-          : { type: 'card-add', text, repo, to: 'todo', place, timing: at, ...origin },
+          ? { type: 'card-edit', card: card.id, text, repo, place, timing: at, along, typed: true }
+          : { type: 'card-add', text, repo, to: 'todo', place, timing: at, typed: true, ...origin },
         () => {
           if (!card) drafts.delete(slot());
           close();
@@ -906,7 +948,7 @@ export function createPanel(
       return void run(
         to === 'hermes'
           ? { type: 'say', id: 'hermes', text, when: 'next', files: sent }
-          : { type: 'card-add', text, repo, to, place, files: sent, ...origin },
+          : { type: 'card-add', text, repo, to, place, files: sent, typed: true, ...origin },
         () => {
           drafts.delete(slot());
           jobFiles.clear(slot());
@@ -927,7 +969,8 @@ export function createPanel(
         (place && place !== c.place) ||
         (c.from && along !== c.along) ||
         'timing' in over);
-    if (changed && !(await run({ type: 'card-edit', card: c.id, text, repo, place, along, ...over }))) return;
+    if (changed && !(await run({ type: 'card-edit', card: c.id, text, repo, place, along, typed: true, ...over })))
+      return;
     if (to === 'todo' && c.lane === 'todo') return close();
     if (await moveCard(c, to, '', { repo, place, again: to === c.lane, files: sent })) {
       jobFiles.clear('card ' + c.id);
@@ -946,7 +989,7 @@ export function createPanel(
       if (along.length) warn('Write what to do with the files first.');
       return;
     }
-    void run({ type: 'say', id, text, when: how(), files: along }, () => {
+    void run({ type: 'say', id, text, when: how(), files: along, typed: true }, () => {
       drafts.delete(id);
       files.clear(id);
       back = -1;

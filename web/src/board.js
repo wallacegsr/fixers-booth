@@ -35,7 +35,7 @@ export function createBoard(root, { send, onOpen, onEdit, sure }) {
   const addQuick = () => {
     const text = quick.value.trim();
     if (text)
-      void send({ type: 'card-add', text, repo: '', to: 'todo' }, () => {
+      void send({ type: 'card-add', text, repo: '', to: 'todo', typed: true }, () => {
         quick.value = '';
       });
   };

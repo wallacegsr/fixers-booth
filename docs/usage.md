@@ -55,6 +55,9 @@ tokens. Eight things to know:
   the rest of the conversation. For text, the page says about how many tokens it takes. For a
   picture or a PDF that depends on the model. A large file costs less in the project folder:
   name it in your request, and the agent reads only the parts it needs.
+- A file you name with `@` costs nothing by itself. What the agent reads of it does.
+- `/goal`, a command of OpenCode, lets a job go on until its goal is met, so it can use a lot.
+  **Stop** ends it.
 - Extra instructions are part of the conversation, so they cost what they would cost
   anywhere else.
 - Pausing costs nothing, but after a long pause the provider may have dropped its prompt

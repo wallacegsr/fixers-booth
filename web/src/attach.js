@@ -107,7 +107,7 @@ async function ready(file) {
   return { name, uri: await asData(text, 'text/plain'), read: text.length, note: note + tokens(text) };
 }
 
-/** "box" is where the prompt is written, "button" adds files and "strip" shows them. */
+/** "box" is where the prompt is written and "strip" shows the files. Without "button" in sight, nothing can be added. */
 export function createFiles({ box, button, strip, warn }) {
   const all = new Map(); // by draft, because each agent has a draft of its own
   let key = '';
@@ -185,7 +185,6 @@ export function createFiles({ box, button, strip, warn }) {
     },
   });
   button.after(input);
-  button.addEventListener('click', () => input.click());
   box.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() !== 'u' || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || button.hidden) return;
     e.preventDefault();
@@ -231,6 +230,8 @@ export function createFiles({ box, button, strip, warn }) {
       await busy;
       return list().map(({ name, uri }) => ({ name, uri }));
     },
+    /** Lets you pick files. */
+    pick: () => input.click(),
     any: () => list().length > 0,
     clear: (k) => keep(k, []),
     hide(on) {

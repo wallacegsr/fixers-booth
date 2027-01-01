@@ -59,8 +59,10 @@ for "jobs for OpenCode, as job blocks".
   where you type, and one you take back returns to it, so you can change it. Its files
   don't come back with it.
 - **Send files along**, such as a screenshot of what went wrong, a log or a Word document.
-  Press **+ Add files** or Ctrl+U, paste them, or drop them on the page. See
+  Press **+ Add** or Ctrl+U, paste them, or drop them on the page. See
   [which files](#files-you-can-send-along).
+- **Name a file, or run a command**, by typing `@` or `/`. See
+  [how that works](#files-and-commands-of-a-project).
 - **Approve something once, deny it, or deny it with a reason** so the job carries on
   another way. You see the whole command, or the lines that would change in a file. There
   is no "always allow".
@@ -70,6 +72,9 @@ for "jobs for OpenCode, as job blocks".
   line, or walk there with the arrow keys and press Enter. Your comments wait until you
   press **Send**, and go to the job as one message with the lines they are about. They are
   kept in the page only, so send them before you close it.
+- **Press Agents** at the top of the panel to fold the list away, which leaves more room for
+  the activity. It still says who needs you and how many are working. Press it again to
+  bring the list back.
 - **Hide details** hides all titles, text and commands when someone is looking over your
   shoulder. **Show details** brings them back.
 - **Open in OpenCode** and **Open in Hermes**, a link on each job, take you to their own
@@ -92,6 +97,26 @@ needs.
 
 OpenCode and Hermes can't read other files this way, such as `.doc` and `.zip`. The page says
 so when you add one. Save a document as `.docx` or PDF, or put the file in the project folder.
+
+## Files and commands of a project
+
+These work with OpenCode, in a new job, on a card and in the box below a job. **+ Add** has
+them too, which is handy on a phone.
+
+- **`@` finds a file.** Type a part of its name and pick one with the arrow keys and Enter, or
+  click it. Pick a folder to look inside. Only the path goes into your text. The agent opens
+  the file itself and reads what it needs, which suits large files and small models.
+- **`/` runs a command**, when it comes first in your text. The list has the commands that
+  come with OpenCode, such as `/review`, and [your own](https://opencode.ai/docs/commands/)
+  from your settings or the project. What you write behind it goes along, so
+  `/review main` compares with the branch `main`. A card with a command can wait on the
+  board or start on a schedule.
+
+A job keeps to the rules of its place, so in Plan and Review the agent still can't edit
+files. But a command can have shell lines of its own that run
+[without asking you](security.md#what-agents-may-do). It can also use another model than the
+one you picked. The activity shows a command the way you typed it, and after a restart of
+Fixer's Booth as the whole text that OpenCode made of it.
 
 ## The activity window
 

@@ -44,6 +44,8 @@ interface Card {
   along: boolean;
   /** Which job that Hermes proposed this is. */
   mark: string;
+  /** Whether a person wrote the text, so a command in it counts. */
+  typed: boolean;
 }
 /** How late a card may still start, for example because the agent had to come back first. After that it is skipped. */
 const LATE = 3_600_000;
@@ -56,6 +58,7 @@ function saved(v: any): Card['timing'] {
   const time = Number.isInteger(v.time) && v.time >= 0 && v.time < 1440 ? v.time : minutes(Number(v.at), v.zone);
   return { to: v.to, at: Number(v.at), every, zone: v.zone, time, last: typeof v.last === 'string' ? v.last : '' };
 }
+const words = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const LANES = new Set<string>(['todo', 'hermes', 'opencode', 'done']);
 const LIVE = new Set<CardStatus>(['queued', 'working', 'needs', 'paused']);
 const NAME = { hermes: 'Hermes', opencode: 'OpenCode' };
@@ -154,6 +157,7 @@ export class Board {
             from: s(c.from),
             along: c.along === true,
             mark: s(c.mark),
+            typed: c.typed === true,
           }));
         this.#gone = new Map(data.gone ?? []);
         for (const c of this.#cards)
@@ -307,6 +311,7 @@ export class Board {
           from: j.from,
           along: !!j.from,
           mark: '',
+          typed: false,
         },
         lane,
       );
@@ -347,7 +352,7 @@ export class Board {
       c.text = ((await this.#agents.opencode?.prompt?.(c.ref)) ?? '').slice(0, PROMPT);
     return c.text;
   }
-  #add(text: string, repo: string, place: Place | '' = '', from = '', along = false): Card {
+  #add(text: string, repo: string, place: Place | '' = '', from = '', along = false, typed = false): Card {
     if (this.#cards.length >= MOST) throw new Refused('The board is full. Clear some finished cards first.');
     const c: Card = {
       id: 'c_' + randomBytes(8).toString('hex'),
@@ -366,6 +371,7 @@ export class Board {
       from,
       along,
       mark: '',
+      typed,
     };
     this.#place(c, 'todo');
     return c;
@@ -407,6 +413,7 @@ export class Board {
               files,
               from: c.from,
               along: c.along,
+              typed: c.typed,
             }
           : {
               type: 'say',
@@ -496,7 +503,7 @@ export class Board {
   /** Starts a card that repeats: it stays where it is, and each time gets a card of its own. */
   async #copy(c: Card, to: Agent, before = '', files: Sent[] = []): Promise<void> {
     if (this.#running(c)) throw new Refused('The last one is still running.');
-    const run = this.#add(c.text, c.repo, c.place, c.from, c.along);
+    const run = this.#add(c.text, c.repo, c.place, c.from, c.along, c.typed);
     if (c.timing) c.timing.last = run.id;
     try {
       await this.#launch(run, to, before, files);
@@ -529,14 +536,15 @@ export class Board {
   async act(a: BoardAction): Promise<void> {
     switch (a.type) {
       case 'card-add': {
+        const make = (): Card => this.#add(a.text, a.repo, a.place, a.from, a.along, a.typed);
         if ((a.to === 'hermes' || a.to === 'opencode') && !a.timing) {
           this.#ready(a.to, a.repo);
-          await this.#launch(this.#add(a.text, a.repo, a.place, a.from, a.along), a.to, '', a.files);
+          await this.#launch(make(), a.to, '', a.files);
         } else {
           if (a.files?.length) throw new Refused(WAITING);
           if (a.mark && this.#cards.some((c) => c.mark === a.mark)) break; // pressed twice, or in two windows
           const timing = a.timing ? this.#timed(a.timing, a.repo) : null;
-          Object.assign(this.#add(a.text, a.repo, a.place, a.from, a.along), { timing, mark: a.mark ?? '' });
+          Object.assign(make(), { timing, mark: a.mark ?? '' });
         }
         break;
       }
@@ -545,6 +553,8 @@ export class Board {
         if (LIVE.has(c.status)) throw new Refused('That prompt is already being worked on.');
         const timing = a.timing && this.#timed(a.timing, a.repo);
         if (a.text !== c.text) {
+          // Other spaces alone don't make a text of an agent yours.
+          if (words(a.text) !== words(c.text)) c.typed = a.typed === true;
           c.text = a.text;
           c.title = titleOf(a.text);
         }

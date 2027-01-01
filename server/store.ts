@@ -419,10 +419,26 @@ export type Action =
   | { type: 'approve'; id: string; ask: string }
   | { type: 'deny'; id: string; ask: string; why: string }
   | { type: 'reply'; id: string; ask: string; answer: Record<string, string | number | boolean | string[]> }
-  | { type: 'say'; id: string; text: string; when: 'now' | 'next'; files?: Sent[] }
+  | { type: 'say'; id: string; text: string; when: 'now' | 'next'; files?: Sent[]; typed?: boolean }
   /** Takes back a message that has not been read yet. */
   | { type: 'unsay'; id: string; message: string }
-  | { type: 'start'; repo: string; text: string; place: Place; files?: Sent[]; from?: string; along?: boolean };
+  | {
+      type: 'start';
+      repo: string;
+      text: string;
+      place: Place;
+      files?: Sent[];
+      from?: string;
+      along?: boolean;
+      /** A person wrote this. Only then can it be a command of OpenCode, because those can do things without asking. */
+      typed?: boolean;
+    };
+/** Where files and commands are looked up: for a job, or for a project. */
+export type Spot = { id: string } | { repo: string };
+export interface Command {
+  name: string;
+  about: string;
+}
 export type PlaceAction = {
   type: 'place';
   place: Slot;
@@ -461,6 +477,7 @@ export type BoardAction =
       along?: boolean;
       /** Tells a job that Hermes proposed from others, so it goes on the board once. */
       mark?: string;
+      typed?: boolean;
     }
   /** Without a timing it stays as it was, and null takes it away. */
   | {
@@ -471,6 +488,7 @@ export type BoardAction =
       place: Place | '';
       timing?: Timing | null;
       along?: boolean;
+      typed?: boolean;
     }
   | {
       type: 'card-move';
@@ -502,6 +520,9 @@ export interface Backend {
   /** The files a job changed, or with a name what changed in that file. */
   changes?(id: string): Promise<FileChange[]>;
   patch?(id: string, file: string): Promise<string>;
+  /** Files and folders that fit what was typed, and the commands there are. */
+  files?(at: Spot, query: string): Promise<string[]>;
+  commands?(at: Spot): Promise<Command[]>;
   /** What each model used in the last days. */
   spent?(days: number): Promise<Spent[]>;
   plans?(): Promise<string>;

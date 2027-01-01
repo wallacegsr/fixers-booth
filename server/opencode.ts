@@ -24,6 +24,7 @@ import {
   type Action,
   type Ask,
   type Backend,
+  type Command,
   type Field,
   type FileChange,
   type Job,
@@ -34,6 +35,7 @@ import {
   type Place,
   type Plan,
   type Spent,
+  type Spot,
   type Store,
   type SupplyAction,
 } from './store.ts';
@@ -100,6 +102,11 @@ interface Session {
   /** Questions that are being answered here. */
   judging: Set<string>;
   waiting: Map<string, string>;
+  /** The command that is being given, as it was typed. */
+  typed: string;
+  giving?: Promise<unknown>;
+  /** The ones that were given, by message. OpenCode makes a longer text of them and only keeps that. Those without a message are "alone". */
+  given: Map<string, { t: number; text: string; alone?: boolean }>;
   tools: Map<string, string>;
   /** The whole command of each shell step that has not ended yet, and the folder it names, if any. By message and step: some providers number their steps anew in every message. */
   /** What the shell was given, for each call. */
@@ -211,6 +218,11 @@ const said = (m: { text?: string; files?: { name?: string; mime?: string; descri
   const names = others.map((f) => before(f.name ?? 'a file'));
   const text = pictured(String(m.text ?? ''), pictures.length, names, !!earlier);
   return earlier?.description ? `${text}\n[${earlier.description}]` : text;
+};
+/** The same for a message of a job. A command shows the way you typed it, not the longer text OpenCode made of it. */
+const asked = (s: Session, id: string, m: Parameters<typeof said>[0]): string => {
+  const given = s.given.get(id);
+  return said(given ? { ...m, text: given.text } : m);
 };
 /** Only what you sent along ends up here, never an address OpenCode would have to open. */
 const attached = (files: Sent[] = []): { files?: object[] } => {
@@ -433,7 +445,7 @@ export class OpenCode implements Backend {
         const list = (what: string): Promise<any[]> =>
           this.#api<{ data: any[] }>('GET', `/api/session/${id}/${what}`).then((r) => r.data);
         const [asks, forms, inbox] = await Promise.all([list('permission'), list('form'), list('inbox')]);
-        for (const i of inbox) if (i.type === 'user') s.waiting.set(i.id, said(i.payload));
+        for (const i of inbox) if (i.type === 'user') s.waiting.set(i.id, asked(s, i.id, i.payload));
         if (asks.length)
           for (const m of await list('message?type=assistant&limit=3&order=desc'))
             for (const c of m.content ?? [])
@@ -833,6 +845,8 @@ export class OpenCode implements Backend {
       asks: new Map(),
       judging: new Set(),
       waiting: new Map(),
+      typed: '',
+      given: new Map(),
       tools: new Map(),
       commands: new Map(),
       checked: 0,
@@ -1073,7 +1087,10 @@ export class OpenCode implements Backend {
         s.tokens = data.tokens;
         break;
       case 'session.inbox.enqueued':
-        if (data.item.type === 'user') s.waiting.set(data.inboxID, said(data.item.payload));
+        if (data.item.type !== 'user') break;
+        if (s.typed) s.given.set(data.inboxID, { t: Date.now(), text: s.typed });
+        s.typed = '';
+        s.waiting.set(data.inboxID, asked(s, data.inboxID, data.item.payload));
         break;
       case 'session.inbox.delivered': {
         const text = s.waiting.get(data.inboxID);
@@ -1391,13 +1408,13 @@ export class OpenCode implements Backend {
       if (!s.running) {
         // A job that was stopped can still have messages that wait for its next start.
         const inbox = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/inbox`);
-        s.waiting = new Map(inbox.data.filter((i) => i.type === 'user').map((i) => [i.id, said(i.payload)]));
+        s.waiting = new Map(inbox.data.filter((i) => i.type === 'user').map((i) => [i.id, asked(s, i.id, i.payload)]));
         this.#publish();
       }
       const steps: Line[] = [];
       for (const m of data.reverse()) {
         const t = m.time.created;
-        if (m.type === 'user') steps.push({ t, kind: 'you', text: clean(said(m), LONG) });
+        if (m.type === 'user') steps.push({ t, kind: 'you', text: clean(asked(s, m.id, m), LONG) });
         else if (m.type === 'assistant')
           for (const c of m.content ?? []) {
             if (c.type === 'text') steps.push({ t, kind: 'agent', text: clean(c.text, LONG) });
@@ -1415,6 +1432,11 @@ export class OpenCode implements Backend {
           }
         if (m.error) steps.push({ t, kind: 'error', text: clean(m.error.message, 400) });
       }
+      for (const { t, text, alone } of s.given.values())
+        if (alone) {
+          const next = steps.findIndex((l) => l.t > t);
+          steps.splice(next < 0 ? steps.length : next, 0, { t, kind: 'you', text: clean(text, LONG) });
+        }
       this.#store.setLines(id, steps);
     } catch (e) {
       this.#loaded.delete(id);
@@ -1565,12 +1587,10 @@ export class OpenCode implements Backend {
         break;
       }
       case 'say':
-        await this.#api(
-          'POST',
-          `${path}/prompt`,
-          { text: a.text, delivery: a.when === 'next' ? 'queue' : 'steer', ...attached(a.files) },
-          30_000,
-        );
+        await this.#give(s, a.text, a.typed ? await this.#meant(s.dir, a.text) : null, {
+          delivery: a.when === 'next' ? 'queue' : 'steer',
+          ...attached(a.files),
+        });
         break;
       case 'unsay': {
         const text = s.waiting.get(a.message);
@@ -1651,9 +1671,110 @@ export class OpenCode implements Backend {
     const built = (placeIn(data.metadata) || (data.agent === 'plan' ? 'street' : 'room')) === 'room';
     return handover([...first.flatMap(turns), ...all], request, first.length > 0, built);
   }
-  async #begin({ repo, text, place, files: sent, from = '', along }: Action & { type: 'start' }): Promise<string> {
-    if (!this.#store.state.repos.includes(repo)) throw new Refused('Pick a project from the list.');
-    const directory = `${this.#config.workspace}/${repo}`;
+  #spot(at: Spot): string {
+    if ('id' in at) return this.folder(at.id);
+    if (!this.#store.state.repos.includes(at.repo)) throw new Refused('Pick a project from the list.');
+    return `${this.#config.workspace}/${at.repo}`;
+  }
+  /** Files and folders that fit what was typed, or what is in a folder. A folder ends with a slash. */
+  async files(at: Spot, typed: string): Promise<string[]> {
+    const query = typed.replace(/^\.?\/+/, '');
+    if (query.split('/').includes('..')) return [];
+    const inside = !query || query.endsWith('/');
+    const { data } = await this.#api<{ data: { path: string; type: string }[] }>(
+      'GET',
+      `/api/fs/${inside ? `list?path=${encodeURIComponent(query || '.')}` : `find?limit=50&query=${encodeURIComponent(query)}`}&${this.#at(this.#spot(at))}`,
+    ).catch((e) => {
+      if (e.status === 404) return { data: [] }; // no such folder
+      throw e;
+    });
+    const all = data
+      .map((f) => (f.type === 'directory' ? f.path.replace(/\/*$/, '/') : f.path))
+      .filter((p) => p !== '.git/' && !/[\u0000-\u001f]/.test(p) && !p.startsWith('../'));
+    const last = (p: string): string => p.slice(p.slice(0, -1).lastIndexOf('/') + 1);
+    const order = (p: string): number => Number(last(p).startsWith('.')) * 2 + Number(!p.endsWith('/'));
+    if (inside) return all.sort((a, b) => order(a) - order(b) || a.localeCompare(b)).slice(0, 100);
+    // OpenCode also finds what only looks a bit like it. That is left out, or it would be in the way of an ordinary word.
+    const want = query.toLowerCase();
+    const exact = all.filter((p) => p.toLowerCase().includes(want));
+    const loose = (p: string): boolean => {
+      let n = 0;
+      for (const c of p.toLowerCase()) if (c === want[n]) n++;
+      return n === want.length;
+    };
+    return (exact.length ? exact : all.filter(loose)).slice(0, 12);
+  }
+  /** The commands of OpenCode, of the project and of MCP servers. There are always some, so none means that it is not ready yet. */
+  async commands(at: Spot): Promise<Command[]> {
+    return this.#commands(this.#spot(at));
+  }
+  async #commands(dir: string): Promise<Command[]> {
+    for (let i = 0; ; i++) {
+      const { data } = await this.#api<{ data: { name: string; description?: string }[] }>(
+        'GET',
+        `/api/command?${this.#at(dir)}`,
+      );
+      if (data.length || i > 12)
+        return data
+          .filter((c) => /^\S{1,200}$/.test(c.name))
+          .map((c) => ({ name: c.name, about: clean(c.description ?? '', 200) }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  /** Reads "/name and the rest" as a command, if there is one of that name. Any other text, such as a path, stays as it is. */
+  async #meant(dir: string, asked: string): Promise<{ name: string; text: string } | null> {
+    const [, name = '', text = ''] = /^\s*\/(\S+)\s*([\s\S]*)$/.exec(asked) ?? [];
+    if (!name) return null;
+    if (!(await this.#commands(dir)).some((c) => c.name === name)) {
+      if (!text && /^[a-z][\w:-]*$/i.test(name)) throw new Refused(`OpenCode has no command /${name} in this project.`);
+      return null;
+    }
+    // OpenCode puts the text in the command first, and then starts every line between these signs without asking.
+    if (/!["']*`/.test(text))
+      throw new Refused(
+        'What is between !` and ` would run right away, without asking you. Take it out of the text first.',
+      );
+    return { name, text };
+  }
+  /** Gives a job its prompt, or a command that OpenCode turns into one. */
+  async #give(s: Session, text: string, command: { name: string; text: string } | null, more: object): Promise<void> {
+    await s.giving;
+    this.#unsaid(s);
+    if (!command) {
+      await this.#api('POST', `/api/session/${s.id}/prompt`, { text, ...more }, 60_000);
+      return;
+    }
+    s.typed = text;
+    const given = this.#api('POST', `/api/session/${s.id}/command`, { ...command, ...more }, 60_000);
+    s.giving = given.catch(() => {});
+    try {
+      await given;
+    } catch (e) {
+      s.typed = '';
+      const { why } = e as { why?: string };
+      throw why ? new Refused(`/${command.name} did not work: ${clean(why, 300)}`) : e;
+    }
+    setTimeout(() => this.#unsaid(s), 1000).unref();
+  }
+  /** Some commands start a helper or set a goal, and no message comes of it. Then this shows what was typed. */
+  #unsaid(s: Session): void {
+    if (!s.typed) return;
+    s.given.set(`alone ${s.given.size}`, { t: Date.now(), text: s.typed, alone: true });
+    this.#store.line(s.id, 'you', s.typed);
+    s.typed = '';
+  }
+  async #begin({
+    repo,
+    text,
+    place,
+    files: sent,
+    from = '',
+    along,
+    typed,
+  }: Action & { type: 'start' }): Promise<string> {
+    const directory = this.#spot({ repo });
+    const command = typed ? await this.#meant(directory, text) : null;
     const pick = this.#store.state.places[place];
     const earlier = from && along ? await this.#earlier(from, text) : [];
     // Giving it a title saves the model call OpenCode would otherwise make to think of one.
@@ -1669,7 +1790,7 @@ export class OpenCode implements Backend {
     });
     if (!this.#sessions.has(data.id)) this.#add(data);
     const files = [...(attached(sent).files ?? []), ...earlier];
-    await this.#api('POST', `/api/session/${data.id}/prompt`, { text, ...(files.length ? { files } : {}) }, 60_000);
+    await this.#give(this.#sessions.get(data.id)!, text, command, files.length ? { files } : {});
     return data.id;
   }
 }

@@ -436,7 +436,47 @@ button:disabled {
   padding: 12px 14px 8px;
 }
 #listbar h2 {
+  flex: 1;
+  min-width: 0;
   font-size: 19px;
+}
+#fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  text-align: left;
+}
+/* an arrow that points down when the list is open */
+#fold::before {
+  content: '';
+  flex: none;
+  border: 5px solid transparent;
+  border-left: 7px solid var(--dim);
+  border-right: 0;
+}
+#fold[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+#fold:hover::before {
+  border-left-color: var(--text);
+}
+#tally {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+#tally i {
+  font-style: normal;
+  color: var(--c);
+}
+#listbar:has([aria-expanded='false']) {
+  border-bottom: 1px solid var(--line);
 }
 #list {
   container-type: inline-size;
@@ -825,6 +865,45 @@ textarea {
 }
 .over-box .mini {
   flex: none;
+}
+/* ---- what can be added while you write */
+.suggest {
+  position: fixed;
+  z-index: 20;
+  overflow-y: auto;
+  background: #0a0616;
+  border: 1px solid var(--cyan);
+}
+.suggest [role='option'] {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 38px;
+  padding: 8px 11px;
+  cursor: pointer;
+}
+.suggest [aria-selected='true'] {
+  background: #46348a;
+}
+.suggest b {
+  flex: none;
+  max-width: 100%;
+  font: 500 14px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+.suggest span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  color: var(--dim);
+}
+.suggest p {
+  padding: 9px 11px;
+  font-size: 15px;
+  color: var(--dim);
 }
 .attached {
   display: flex;

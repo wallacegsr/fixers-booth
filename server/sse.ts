@@ -12,12 +12,17 @@ async function whole(response: Response, most = 32_000_000): Promise<string> {
   }
   return Buffer.concat(parts).toString('utf8');
 }
-/** What a server answered. An error has the status with it, for those who can do something about it. */
+/** What a server answered. An error has the status and the reason with it, for those who can do something about it. */
 export async function answer<T>(response: Response, who: string, to: string): Promise<T> {
   const text = await whole(response);
-  if (!response.ok)
-    throw Object.assign(new Error(`${who} answered ${response.status} to ${to}`), { status: response.status });
-  return (text ? JSON.parse(text) : null) as T;
+  if (response.ok) return (text ? JSON.parse(text) : null) as T;
+  let why = '';
+  try {
+    why = String(JSON.parse(text).message ?? '');
+  } catch {
+    /* it gave no reason */
+  }
+  throw Object.assign(new Error(`${who} answered ${response.status} to ${to}`), { status: response.status, why });
 }
 /** Reads a server-sent event stream. Ends when the connection does. */
 export async function* sse(response: Response): AsyncGenerator<{ event: string; data: string }> {

@@ -39,6 +39,8 @@ Each job is a person at a desk, and the lights around them show how it's going.
 - **Lets you steer.** Approve a command once or deny it with a reason, add
   instructions, a screenshot or a document, comment on the lines a job changed, and pause,
   resume or stop one job or all of them.
+- **Helps you write.** Type `@` to name a file in the project and `/` to run a command of
+  OpenCode.
 - **Shows what they made.** Open the screenshots an agent names, and the app it works on,
   next to its answer.
 - **Tells you when you're needed**, in your browser, or on your phone through ntfy or Home

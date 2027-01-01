@@ -9,6 +9,7 @@ import {
   type Ask,
   type Backend,
   type BoardAction,
+  type Command,
   type FileChange,
   type Job,
   type Models,
@@ -16,6 +17,7 @@ import {
   type Place,
   type Project,
   type Spent,
+  type Spot,
   type Status,
   type Line,
   type Store,
@@ -247,6 +249,16 @@ const TALKS: [string, number, number, [Line['kind'], string][]][] = [
   ],
 ];
 
+const FILES = [
+  'CHANGELOG.md',
+  'README.md',
+  'package.json',
+  'src/cart/coupon.ts',
+  'src/cart/total.ts',
+  'src/server.ts',
+  'src/settings.ts',
+  'test/cart.test.ts',
+];
 export class Demo implements Backend {
   #store: Store;
   #timer: NodeJS.Timeout | null = null;
@@ -344,6 +356,19 @@ export class Demo implements Backend {
   }
   #tool(id: string, text: string): void {
     this.#store.line(id, 'tool', text, Date.now(), text);
+  }
+  async files(_: Spot, query: string): Promise<string[]> {
+    const q = query.toLowerCase();
+    if (q && !q.endsWith('/')) return FILES.filter((f) => f.toLowerCase().includes(q));
+    const inside = FILES.filter((f) => f.startsWith(q)).map((f) => f.slice(q.length).replace(/\/.*/, '/'));
+    return [...new Set(inside)].map((f) => q + f).sort((a, b) => Number(b.endsWith('/')) - Number(a.endsWith('/')));
+  }
+  async commands(): Promise<Command[]> {
+    return [
+      { name: 'changelog', about: 'Add what changed to CHANGELOG.md' },
+      { name: 'init', about: 'guided AGENTS.md setup' },
+      { name: 'review', about: 'review changes [commit|branch|pr], defaults to uncommitted' },
+    ];
   }
   async output(_: string, ref: string): Promise<string> {
     return pretend(ref);

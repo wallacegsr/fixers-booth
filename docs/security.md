@@ -76,6 +76,12 @@ Please report security problems [privately](../SECURITY.md).
   means well. To contain one that doesn't, limit what the container itself can reach.
 - A Git or Claude sign-in in the OpenCode container can be used by the agents that run
   there. Give a token [only the repositories you need](install.md#let-git-sign-in).
+- A [command of OpenCode](your-agents.md#files-and-commands-of-a-project) can hold shell
+  lines, which look like `` !`git diff` ``. OpenCode runs those right away, without asking you,
+  in every place. Commands can come with a project, so look in its `.opencode/commands`
+  folder before you use one that somebody else wrote. Fixer's Booth refuses such lines in
+  what you type behind a command. What an agent wrote, such as a job that Hermes proposed,
+  never runs as a command unless you change its text.
 
 ## Previews
 

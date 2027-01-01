@@ -94,6 +94,7 @@ async function act(a: Asked, alive: () => boolean): Promise<string | void> {
       files: a.files,
       from: a.from,
       along: a.along,
+      typed: a.typed,
     });
   if (a.type === 'say' && a.id === HERMES && /^\s*\/(new|reset)\s*$/i.test(a.text)) a = { type: 'new', id: HERMES };
   const got = await pick(a.id).act(a);
@@ -116,6 +117,8 @@ const server = serve(config, store, {
     if (!pictures) throw new Refused('OpenCode is not set up.');
     return pictures.read(path);
   },
+  files: async (at, query) => (await opencode?.files?.(at, query)) ?? [],
+  commands: async (at) => (await opencode?.commands?.(at)) ?? [],
   spent: async (days) => (await opencode?.spent?.(days)) ?? [],
   plans: async () => (await opencode?.plans?.()) ?? '',
   watched: () => opencode?.watched?.(),

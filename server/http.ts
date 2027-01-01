@@ -19,6 +19,7 @@ import {
   Refused,
   type Action,
   type BoardAction,
+  type Command,
   type FileChange,
   type Output,
   type Lane,
@@ -29,6 +30,7 @@ import {
   type MoveAction,
   type SupplyAction,
   type Spent,
+  type Spot,
   type Store,
   type Talk,
   type TalkText,
@@ -194,6 +196,7 @@ export function parseAction(b: any): Asked {
         text: text(b.text, PROMPT, 'The message'),
         when: b.when === 'next' ? 'next' : 'now',
         files: files(b.files),
+        typed: b.typed === true,
       };
     case 'unsay':
       return { type: 'unsay', id: target(b.id), message: askID(b.message) };
@@ -209,6 +212,7 @@ export function parseAction(b: any): Asked {
         from: origin(b.from),
         along: b.along === true,
         mark: mark(b.mark),
+        typed: b.typed === true,
       };
     case 'card-edit':
       return {
@@ -219,6 +223,7 @@ export function parseAction(b: any): Asked {
         place: maybe(b.place),
         timing: timing(b.timing),
         along: b.along === undefined ? undefined : b.along === true,
+        typed: b.typed === true,
       };
     case 'card-move':
       return {
@@ -289,6 +294,7 @@ export function parseAction(b: any): Asked {
         files: files(b.files),
         from: origin(b.from),
         along: b.along === true,
+        typed: b.typed === true,
       };
     case 'place':
       return {
@@ -397,6 +403,8 @@ export interface Desk {
   output(id: string, ref: string): Promise<Output>;
   changes(id: string): Promise<FileChange[]>;
   patch(id: string, file: string): Promise<string>;
+  files(at: Spot, query: string): Promise<string[]>;
+  commands(at: Spot): Promise<Command[]>;
   talks(): Promise<Talk[]>;
   talk(id: string): Promise<TalkText>;
 }
@@ -660,6 +668,12 @@ export function serve(
           200,
           file === null ? summary(await desk.changes(id)) : { patch: await desk.patch(id, word(file, 400)) },
         );
+      }
+      if ((path === '/api/files' || path === '/api/commands') && req.method === 'GET') {
+        const id = url.searchParams.get('id');
+        const at = id ? { id: target(id) } : { repo: folder(url.searchParams.get('repo')) };
+        if (path === '/api/commands') return json(res, 200, { commands: await desk.commands(at) });
+        return json(res, 200, { files: await desk.files(at, (url.searchParams.get('q') ?? '').slice(0, 200)) });
       }
       if (path === '/api/talks' && req.method === 'GET') return json(res, 200, { talks: await desk.talks() });
       if (path === '/api/talk' && req.method === 'GET')
