@@ -25,7 +25,7 @@ const when = (t) => {
     : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
-export function createHistory(box, { list, read, output, run, sure, count, onBoard, onDone }) {
+export function createHistory(box, { list, read, output, run, sure, count, onBoard, onDone, offer }) {
   let state = null;
   let hidden = false;
   let talks = [];
@@ -83,7 +83,7 @@ export function createHistory(box, { list, read, output, run, sure, count, onBoa
   const problem = el('p', { class: 'hint warn', role: 'alert', hidden: true });
   dialog(box, 'History');
   box.append(problem, el('div', { class: 'two' }, el('div', { class: 'finder' }, find, names), body));
-  const log = createLog(text, bar, { say, start: '', output, onBoard });
+  const log = createLog(text, bar, { say, start: '', output, onBoard, offer });
   const warn = (t) => {
     problem.textContent = t;
     problem.hidden = !t;
@@ -281,6 +281,7 @@ export function createHistory(box, { list, read, output, run, sure, count, onBoa
       state = next;
       const now = next.hermes.status + next.links.hermes;
       if (box.open && now !== stood) drawTalk();
+      if (box.open) log.again();
       stood = now;
     },
     hide(on) {

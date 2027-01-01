@@ -1,9 +1,10 @@
 // The side panel: who is here, what the chosen one is doing, and what you can tell them.
 import { createChanges, named } from './changes.js';
 import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, sendOnEnter, readable, soon } from './dom.js';
-import { createLog, join } from './log.js';
+import { LONG, createLog, join } from './log.js';
 import { createPictures } from './pictures.js';
 import { PLACES, kindOf, modelName, titleOf } from './places.js';
+import { createOffer } from './proposals.js';
 import { createReview, message } from './review.js';
 import { ORDER } from './seats.js';
 
@@ -101,7 +102,7 @@ export function createPanel(
       ? {
           id: 'hermes',
           code: 'HERMES',
-          title: 'Takes requests and hands out jobs',
+          title: 'Takes requests and splits up the work',
           repo: '',
           branch: '',
           helpers: 0,
@@ -113,8 +114,25 @@ export function createPanel(
       : state.jobs.find((j) => j.id === chosen);
   const link = () => state.links[chosen === 'hermes' ? 'hermes' : 'opencode'];
 
+  /** What Hermes proposes, for an activity window. "before" runs when a card is opened from there. */
+  const offers = (before) =>
+    createOffer({
+      get: () => state,
+      open: (c) => {
+        before?.();
+        void edit(c);
+      },
+      async put(jobs) {
+        // The last one goes first, because each new card goes on top.
+        for (const { text, repo, place, mark } of jobs.toReversed())
+          if (!(await run({ type: 'card-add', text, repo, to: 'todo', place, mark }, null, true))) return;
+        tell(`${jobs.length > 1 ? `${jobs.length} cards added` : 'Added'} to the board, under To do.`);
+      },
+    });
+  const offer = offers();
   const log = createLog($('log'), $('logbar'), {
     say,
+    offer: () => chosen === 'hermes' && offer,
     start: fold,
     onFold,
     output: (ref) => output(chosen, ref),
@@ -442,6 +460,7 @@ export function createPanel(
     const way = view === 'new' ? 'Back' : 'New job';
     if ($('new').textContent !== way) $('new').textContent = way;
     if (view === 'new') return renderNew();
+    log.again();
     const a = agent();
     const up = link() === 'up';
     const live = ['working', 'needs', 'paused'].includes(a.status);
@@ -676,11 +695,13 @@ export function createPanel(
       : {
           opencode: '',
           hermes:
-            'Hermes plans the work and starts OpenCode jobs when it needs them.' +
+            (state.links.opencode === 'off'
+              ? ''
+              : 'Good for a big or vague idea: Hermes splits it into jobs for OpenCode, and you put those on the board.') +
             (plan || card?.from ? ' It only gets the text above.' : ''),
           todo: 'Waits on the board. Nothing is sent to an agent.',
         }[to];
-    $('where').hidden = to !== 'opencode';
+    $('where').hidden = to === 'hermes';
     for (const box of $('where').querySelectorAll('input')) box.disabled = !!live;
     const p = PLACES[where()];
     $('where-hint').textContent = `${p.hint} Uses ${modelName(state.places[where()])}.`;
@@ -788,7 +809,7 @@ export function createPanel(
     renderNew();
     fresh.scrollTop = 0;
     fresh.scrollIntoView({ block: 'nearest' });
-    if (text.length >= 16_000 && text.endsWith('…'))
+    if (text.length >= LONG && text.endsWith('…'))
       warn('This is too long to show whole. All of it goes along with the conversation.');
   }
   function close() {
@@ -859,7 +880,7 @@ export function createPanel(
     const text = $('job').value.trim();
     const to = via();
     const repo = $('repo').value;
-    const place = to === 'opencode' ? where() : '';
+    const place = to === 'hermes' ? '' : where();
     const along = $('along').checked;
     const origin = plan ? { from: plan.id, along } : {};
     if ($('begin').disabled) return;
@@ -892,7 +913,8 @@ export function createPanel(
           const from = plan && state.jobs.find((j) => j.id === plan.id);
           close();
           if (to === 'hermes') choose('hermes');
-          else if (place) tell(`Started in ${PLACES[place].name}.`);
+          else if (to === 'opencode') tell(`Started in ${PLACES[place].name}.`);
+          else tell('Added to the board, under To do.');
           if (place && from?.status === 'done') void act({ type: 'seen', id: from.id }).catch(() => {});
         },
       );
@@ -985,5 +1007,6 @@ export function createPanel(
     run,
     tell,
     warn,
+    offers,
   };
 }

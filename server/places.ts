@@ -67,8 +67,12 @@ export function readOnly(own: Rule[]): Rule[] {
   ];
 }
 
-/** Tells Hermes which models to name for the jobs it starts in OpenCode itself. Empty when none was picked. */
-export function handOver(places: Snapshot['places']): string {
+/**
+ * Asks Hermes to propose jobs for OpenCode in its answer instead of starting them. What "opencode run" starts can't ask
+ * you anything: questions are dropped and approvals refused. The page turns each block into a card, see proposals.js.
+ * Hermes also hears which models to name, for when you do tell it to start one.
+ */
+export function handOver(places: Snapshot['places'], repos: string[]): string {
   const line = (work: string, c: Choice | null, more = ''): string =>
     c ? `\n- ${work}: ${c.provider}/${c.id}${c.variant && '#' + c.variant}${more}` : '';
   const lines =
@@ -76,8 +80,21 @@ export function handOver(places: Snapshot['places']): string {
     line('Building, fixing and testing', places.room) +
     line('Reviews', places.alley);
   return (
-    lines &&
-    `When you start a job in OpenCode, choose its model by the kind of work, unless you are asked for another one. With "opencode run" that is --model, and --agent for the agent.${lines}`
+    `When the user wants work on a software project planned, split up or done by OpenCode, propose the jobs in your answer and do not start them: the user does that. Only start one yourself, for example with "opencode run", when the user says that you should start it yourself.
+
+Write each job as a block like this, in the order they should be done. One is enough for small work. Use four backticks, because a job can have code in it:
+
+\`\`\`\`job
+project: folder-name
+kind: plan
+title: A few words
+Everything OpenCode needs to know. It does not see this conversation.
+\`\`\`\`
+
+kind is "plan" when choices are still open (OpenCode then asks the user), "build" when it is clear what to make, or "review" to check existing work. The user turns a finished plan into a build and a build into a review with one click, so never propose those as separate jobs for the same work.` +
+    (repos.length ? `\nProjects: ${repos.slice(0, 40).join(', ')}. Give a new project a new folder name.` : '') +
+    (lines &&
+      `\n\nIf you do start a job yourself, choose its model by the kind of work, unless you are asked for another one. With "opencode run" that is --model, and --agent for the agent.${lines}`)
   );
 }
 

@@ -2,14 +2,19 @@
 // touching them, so text you are selecting stays selected.
 import { byTouch, copyButton, diff, el, readable } from './dom.js';
 import { folders, format, pictured, unsigned } from './format.js';
+import { proposal } from './proposals.js';
 
 const MOST = 140;
 const TALL = 12;
+/** An answer that is longer than this was cut off there. */
+export const LONG = 16_000;
 const lines = (n) => `${n} line${n === 1 ? '' : 's'}`;
-/** Splits an answer into text and fenced code. */
+const isJob = (code) => code.lang.toLowerCase() === 'job';
+/** Splits an answer into text and fenced code. A job that Hermes proposes can have code of its own in it, whatever its fence. */
 export function split(text) {
   const parts = [];
   let code = null;
+  let inner = false;
   let rest = [];
   const flush = () => {
     const t = rest.join('\n');
@@ -25,10 +30,11 @@ export function split(text) {
       if (m[2]) rest.push((m[1] + m[2]).trimEnd());
       flush();
       code = { fence: m[3], lang, body: [], set };
-    } else if (code && m && !m[2] && m[3].startsWith(code.fence) && !lang && set <= code.set + 3) {
+    } else if (code && !inner && m && !m[2] && m[3].startsWith(code.fence) && !lang && set <= code.set + 3) {
       parts.push({ code: code.body.join('\n'), lang: code.lang });
       code = null;
     } else if (code) {
+      if (m && isJob(code) && m[3].startsWith(code.fence) && !lang.includes('`')) inner = !!lang;
       // Code under an item of a list is set in as far as the item.
       const from = Math.min(code.set, line.length - line.trimStart().length);
       code.body.push(line.slice(from));
@@ -66,7 +72,7 @@ export function put(all, l) {
   return all;
 }
 
-export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee, app, output }) {
+export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee, app, output, offer }) {
   let all = [];
   let empty = '';
   let hidden = false;
@@ -199,19 +205,36 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee
       shots: pictured(l.text),
       open: (to) => onSee({ ...to, near: folders(l.text) }),
     };
+    const code = (title, text, copy, all = text, ...more) =>
+      el(
+        'div',
+        { class: more.length ? 'block job' : 'block' },
+        el('div', { class: 'tools' }, copyButton(copy, all)),
+        folding('code', true, title, text && lines(text.split('\n').length), text && el('pre', {}, text)),
+        ...more,
+      );
+    const offers = offer?.();
+    const jobs = [];
     const body =
       l.kind === 'agent' && !hidden
-        ? split(l.text).map((p) =>
-            p.code === undefined
-              ? block(p.text, true, 30, (t) => format(t, see), unsigned)
-              : el(
-                  'div',
-                  { class: 'block' },
-                  el('div', { class: 'tools' }, copyButton('Copy code', p.code)),
-                  folding('code', true, p.lang || 'code', lines(p.code.split('\n').length), el('pre', {}, p.code)),
-                ),
-          )
+        ? split(l.text).map((p, i, parts) => {
+            if (p.code === undefined) return block(p.text, true, 30, (t) => format(t, see), unsigned);
+            const j = offers && isJob(p) && proposal(p.code);
+            if (!j) return code(p.lang || 'code', p.code, 'Copy code');
+            const cut = i === parts.length - 1 && l.text.length >= LONG && l.text.endsWith('…');
+            if (!cut) jobs.push(j);
+            return code(
+              j.title,
+              j.body,
+              'Copy prompt',
+              j.text,
+              cut
+                ? el('p', { class: 'offer' }, 'The rest of this job is missing. Ask Hermes for it again, on its own.')
+                : offers.one(j),
+            );
+          })
         : [block(l.text, false, TALL)];
+    if (jobs.length > 1) body.push(offers.all(jobs));
     log.append(el('div', { class: 'msg ' + l.kind }, tools(l.text, l.kind === 'you'), ...body));
   }
   const tools = (text, card) =>
@@ -299,6 +322,10 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee
       copyAll.hidden = on;
       rebuild();
       down();
+    },
+    /** Something else changed, such as the board. */
+    again() {
+      for (const row of log.querySelectorAll('.offer')) row.again?.();
     },
     asked: () => all.filter((l) => l.kind === 'you').map((l) => l.text),
   };

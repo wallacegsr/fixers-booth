@@ -1148,6 +1148,28 @@ textarea {
   flex: 0 1 auto;
   overflow-wrap: anywhere;
 }
+.offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 10px;
+  font: 14px/1.4 var(--sans);
+  color: var(--dim);
+}
+:is(#log, .log) .job pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.job > .offer {
+  background: #120b26;
+  border-left: 2px solid var(--cyan);
+}
+.offer .act {
+  flex: none;
+  min-height: 34px;
+  margin-left: auto;
+}
 :is(#log, .log) pre {
   margin: 0;
   padding: 4px 10px 9px;

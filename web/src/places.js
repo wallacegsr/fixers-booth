@@ -244,11 +244,7 @@ export function createModels(box, { load, set, offers }) {
                 el('p', { class: 'hint' }, `${money(m.price[0])} in and ${money(m.price[1])} out per million tokens`),
               id === 'hermes' &&
                 both &&
-                el(
-                  'p',
-                  { class: 'hint' },
-                  'Hermes is asked to use the models below for the jobs it hands to OpenCode.',
-                ),
+                el('p', { class: 'hint' }, 'The jobs that Hermes proposes for OpenCode get the models below.'),
             ),
           );
         }),

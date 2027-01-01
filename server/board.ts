@@ -41,6 +41,8 @@ interface Card {
   /** The plan or review it carries out, and whether what was said there goes along. */
   from: string;
   along: boolean;
+  /** Which job that Hermes proposed this is. */
+  mark: string;
 }
 /** How late a card may still start, for example because the agent had to come back first. After that it is skipped. */
 const LATE = 3_600_000;
@@ -150,6 +152,7 @@ export class Board {
             pictures: Number(c.pictures) || 0,
             from: s(c.from),
             along: c.along === true,
+            mark: s(c.mark),
           }));
         this.#gone = new Map(data.gone ?? []);
         for (const c of this.#cards)
@@ -212,6 +215,7 @@ export class Board {
         pictures: c.pictures,
         from: c.from,
         along: c.along,
+        mark: c.mark,
         busy: this.#busy.has(c.id),
       })),
     });
@@ -301,6 +305,7 @@ export class Board {
           pictures: 0,
           from: j.from,
           along: !!j.from,
+          mark: '',
         },
         lane,
       );
@@ -359,6 +364,7 @@ export class Board {
       pictures: 0,
       from,
       along,
+      mark: '',
     };
     this.#place(c, 'todo');
     return c;
@@ -527,8 +533,9 @@ export class Board {
           await this.#launch(this.#add(a.text, a.repo, a.place, a.from, a.along), a.to, '', a.pictures);
         } else {
           if (a.pictures?.length) throw new Refused(WAITING);
+          if (a.mark && this.#cards.some((c) => c.mark === a.mark)) break; // pressed twice, or in two windows
           const timing = a.timing ? this.#timed(a.timing, a.repo) : null;
-          this.#add(a.text, a.repo, a.place, a.from, a.along).timing = timing;
+          Object.assign(this.#add(a.text, a.repo, a.place, a.from, a.along), { timing, mark: a.mark ?? '' });
         }
         break;
       }

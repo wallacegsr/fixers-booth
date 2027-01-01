@@ -96,6 +96,11 @@ const place = (v: unknown): Place => {
   return v as Place;
 };
 const maybe = (v: unknown): Place | '' => (v ? place(v) : '');
+const mark = (v: unknown): string => {
+  if (!v) return '';
+  if (typeof v !== 'string' || !/^[a-z0-9]{1,16}$/.test(v)) throw new Bad(400, 'Unknown mark.');
+  return v;
+};
 const YEAR = 366 * DAY;
 /** When a card starts by itself. Not given is something else than null, which takes it away. */
 const timing = (v: any): Timing | null | undefined => {
@@ -206,6 +211,7 @@ export function parseAction(b: any): Asked {
         pictures: pictures(b.pictures),
         from: origin(b.from),
         along: b.along === true,
+        mark: mark(b.mark),
       };
     case 'card-edit':
       return {

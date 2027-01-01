@@ -563,6 +563,34 @@ test('its model can be picked, and goes along with every request', async () => {
   assert.equal(none, null);
   assert.match(trouble, /too old/);
 });
+test('a long answer is there as a whole, and says so when it is not', async () => {
+  await say('answer ' + 'word '.repeat(3000) + 'end');
+  await until(async () => (await last()).endsWith('word end'), 'the whole answer');
+  await say('answer ' + 'word '.repeat(3300) + 'end');
+  await until(async () => (await last()).endsWith('…'), 'the start of the answer');
+  assert.equal((await last()).length, 16_000);
+  await me('idle');
+});
+test('with OpenCode next to it, Hermes is asked to propose jobs', async () => {
+  const both = {
+    HERMES_URL: hermes.url,
+    HERMES_KEY: 'stub-key',
+    OPENCODE_URL: 'http://127.0.0.1:9',
+    OPENCODE_PASSWORD: 'x',
+  };
+  const other = await startBridge(both);
+  try {
+    await other.login();
+    await other.watch();
+    await until(() => other.state.links.hermes === 'up', 'Hermes');
+    await other.act({ type: 'say', id: 'hermes', text: 'split this up', when: 'next' });
+    const { input, instructions } = hermes.calls.findLast((c) => c.path === '/v1/runs').body;
+    assert.equal(input, 'split this up', 'what you wrote stays as it is');
+    assert.match(instructions, /propose the jobs in your answer/);
+  } finally {
+    await other.stop();
+  }
+});
 test('Hermes can be pointed at another model server, once that works', async () => {
   const saved = () => hermes.calls.filter((c) => ['/api/model/set', '/api/config'].includes(c.path));
   const move = async (a) =>

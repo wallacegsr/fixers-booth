@@ -466,6 +466,8 @@ export type BoardAction =
       /** The plan or review this carries out, and whether what was said there goes along. */
       from?: string;
       along?: boolean;
+      /** Tells a job that Hermes proposed from others, so it goes on the board once. */
+      mark?: string;
     }
   /** Without a timing it stays as it was, and null takes it away. */
   | {

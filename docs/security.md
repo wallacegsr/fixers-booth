@@ -132,7 +132,8 @@ Please report security problems [privately](../SECURITY.md).
   [what was said before](places.md#from-a-plan-to-a-build-to-a-review), with its pictures,
   to the model of the new job. If that is from another provider, it gets to see it too. The
   form has a tick box to leave it out.
-- The names of the models you picked for the three places go along with what you ask Hermes.
+- With both agents connected, the names of your projects and of the models you picked go
+  along with what you ask Hermes, so the provider of its model sees them too.
 - Things that look like keys or passwords are masked, but don't rely on that to catch
   everything.
 - Pictures you send go to the agent and are not kept here. The page draws each one again

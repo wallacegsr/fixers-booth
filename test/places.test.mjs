@@ -41,11 +41,15 @@ test('planning and reviewing: never looser than your own rules', () => {
   assert.equal(asks([shell('*', 'deny'), all], 'ls'), 'ask', 'a later general rule replaces the earlier ones');
 });
 
-test('Hermes hears which models were picked, and nothing when none were', () => {
+test('Hermes is asked to propose jobs, and hears which models were picked', () => {
   const none = { hermes: null, street: null, room: null, alley: null };
   const one = (provider, id, variant = '') => ({ provider, id, variant, name: id });
-  assert.equal(handOver({ ...none, hermes: one('custom', 'qwen4:32b') }), '');
-  const said = handOver({ ...none, street: one('claude-agent', 'opus', 'high'), room: one('ollama', 'qwen4:32b') });
+  const plain = handOver({ ...none, hermes: one('custom', 'qwen4:32b') }, []);
+  assert.match(plain, /propose the jobs in your answer and do not start them/);
+  assert.ok(!/qwen4|--model|Projects:/.test(plain));
+  assert.match(handOver(none, ['a', 'b']), /Projects: a, b\. /);
+  assert.ok(handOver(none, Array(100).fill('x'.repeat(20))).length < 2000, 'many projects are not all named');
+  const said = handOver({ ...none, street: one('claude-agent', 'opus', 'high'), room: one('ollama', 'qwen4:32b') }, []);
   assert.match(said, /Plans.*: claude-agent\/opus#high, with the agent "plan"\n/);
   assert.match(said, /Building.*: ollama\/qwen4:32b$/);
   assert.ok(!said.includes('Reviews'));
@@ -362,6 +366,17 @@ describe('places with a real OpenCode that allows everything', { skip: missing }
     assert.equal(c.place, 'street');
     await until(() => booth.job('say from a card')?.place === 'street', 'the place of the job');
     assert.equal(booth.card('Planned elsewhere').place, 'street');
+    // One that Hermes proposed has it from the start, so moving it is enough.
+    await booth.act({
+      ...{ type: 'card-add', text: 'say what Hermes proposed', repo: 'demo-api', to: 'todo' },
+      ...{ place: 'street', mark: 'abc123' },
+    });
+    c = await booth.lane('say what Hermes proposed', 'todo', '');
+    assert.deepEqual([c.place, c.mark], ['street', 'abc123']);
+    await booth.act({ type: 'card-move', card: c.id, to: 'opencode' });
+    c = await booth.lane('say what Hermes proposed', 'done', 'done');
+    assert.equal(c.mark, 'abc123', 'so it is not proposed again');
+    assert.equal(booth.job('say what Hermes proposed').place, 'street');
   });
   test('only known places and models are accepted', async () => {
     for (const bad of [

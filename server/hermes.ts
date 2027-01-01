@@ -652,7 +652,7 @@ export class HermesLink implements Backend {
   }
   #apply(id: string, type: string, e: any): string {
     const say = (kind: 'agent' | 'tool' | 'note' | 'error', text: unknown, ref = ''): void =>
-      this.#store.line(HERMES, kind, clean(text), Date.now(), ref);
+      this.#store.line(HERMES, kind, clean(text, LONG), Date.now(), ref);
     const step = typeof e.tool_call_id === 'string' && e.tool_call_id.length <= 200 ? e.tool_call_id : '';
     // Hermes suggests commands that only work in its own apps.
     const full = (text: unknown): void => {
@@ -925,9 +925,9 @@ export class HermesLink implements Backend {
     return sent.joined ? '' : run.run_id;
   }
   #extra(): Extra {
-    const { places, links } = this.#store.state;
+    const { places, links, repos } = this.#store.state;
     const m = places.hermes;
-    const instructions = links.opencode === 'off' ? '' : handOver(places);
+    const instructions = links.opencode === 'off' ? '' : handOver(places, repos);
     return {
       ...(m && { model: m.id, provider: m.provider }),
       ...(m?.variant && { model_options: { reasoning_effort: m.variant } }),

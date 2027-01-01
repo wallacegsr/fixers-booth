@@ -45,6 +45,8 @@ Each job is a person at a desk, and the lights around them show how it's going.
   Assistant.
 - **Keeps planning, building and small jobs apart**, each in a place of its own with
   its own model.
+- **Turns an idea into jobs.** Hermes splits it up, you put the jobs on the board and start
+  them in OpenCode when you like.
 - **Has a board.** Write prompts down for later and drag them to an agent when it's time,
   or let them start by themselves, once or every day.
 - **Looks after your projects.** Clone, branch, commit the files you pick, and push,

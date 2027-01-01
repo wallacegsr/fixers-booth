@@ -119,6 +119,31 @@ describe('the board with Hermes', () => {
     await booth.act({ type: 'stop', id: 'hermes' });
     await booth.lane('wait through it', 'hermes', 'stopped');
   });
+  test('a job that Hermes proposed goes on the board once, also after a restart', async () => {
+    const put = (text, mark) =>
+      booth.act({ type: 'card-add', text, repo: 'new-site', to: 'todo', place: 'room', mark });
+    const all = () => booth.board.cards.filter((c) => c.mark).map((c) => [c.title, c.repo, c.place, c.mark]);
+    const one = ['Proposed one', 'new-site', 'room', 'm1'];
+    await Promise.all([put('Proposed one\n\nDo it.', 'm1'), put('Proposed one\n\nDo it.', 'm1')]);
+    await booth.lane('Proposed one', 'todo', '');
+    await booth.stop();
+    booth = await open(env());
+    assert.deepEqual(all(), [one]);
+    await put('Proposed one\n\nDo it.', 'm1');
+    await put('Proposed two', 'm2');
+    await booth.lane('Proposed two', 'todo', '');
+    assert.deepEqual(all(), [['Proposed two', 'new-site', 'room', 'm2'], one]);
+    for (const c of booth.board.cards.filter((x) => x.mark)) await booth.act({ type: 'card-remove', card: c.id });
+    await until(() => !all().length, 'the cards to go');
+    await put('Proposed one', 'm1');
+    await booth.act({ type: 'card-remove', card: (await booth.lane('Proposed one', 'todo', '')).id });
+    for (const mark of ['A', 'a b', 'x'.repeat(17), 5])
+      assert.equal(
+        (await booth.post('/api/act', { type: 'card-add', text: 'x', repo: '', to: 'todo', mark })).status,
+        400,
+      );
+    await until(() => booth.state.links.hermes === 'up', 'Hermes');
+  });
   test('a card starts at its time, once, and not before', async () => {
     const at = Date.now() + 1500;
     const timing = { to: 'hermes', at, every: '', zone: 'Europe/Amsterdam' };

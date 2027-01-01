@@ -141,6 +141,30 @@ const PROJECT: Project = {
   at: 0,
   trouble: '',
 };
+/** Jobs that Hermes proposes, in the form that places.ts asks for. */
+const JOBS = `The shop needs the API first, so start with the plan. The page at the till can wait until that is built.
+
+\`\`\`\`job
+project: demo-api
+kind: plan
+title: Gift cards in the API
+Work out how the API stores gift cards and takes money off them. Two orders at the same time must not spend the same euro twice.
+
+Ask me how long a card stays valid.
+\`\`\`\`
+
+\`\`\`\`job
+project: demo-shop
+kind: build
+title: Pay with a gift card at the till
+Add a field for the code of a gift card to the till, below the total. Show what is left on the card, and let people pay the rest another way. Use the gift card calls of demo-api.
+
+Check it with:
+
+\`\`\`sh
+npm test
+\`\`\`
+\`\`\`\``;
 /** Cards that wait on the demo board. The last one starts by itself. */
 export function ideas(): BoardAction[] {
   const at = new Date();
@@ -148,17 +172,21 @@ export function ideas(): BoardAction[] {
   const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
   return (
     [
-      ['Write release notes for the last two weeks', 'demo-docs'],
-      ['Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.', 'demo-app'],
-      ['Add a dark theme to the settings page', ''],
-      ['Check for outdated packages and list what changed in them', 'demo-shop'],
+      ['Write release notes for the last two weeks', 'demo-docs', 'room'],
+      [
+        'Find out why the login page loads slowly.\nMeasure first, then suggest the smallest fix.',
+        'demo-app',
+        'street',
+      ],
+      ['Add a dark theme to the settings page', '', ''],
+      ['Check for outdated packages and list what changed in them', 'demo-shop', 'room'],
     ] as const
-  ).map(([text, repo], i) => ({
+  ).map(([text, repo, place], i) => ({
     type: 'card-add',
     text,
     repo,
     to: 'todo',
-    place: i === 3 ? 'room' : '',
+    place,
     timing: i === 3 ? { to: 'opencode', at: at.getTime(), every: 'weekday', zone: timeZone } : null,
   }));
 }
@@ -303,6 +331,8 @@ export class Demo implements Backend {
       'agent',
       'I split that into two jobs. MOTH has the rate limit and KITE has the rounding bug.',
     );
+    this.#store.line('hermes', 'you', 'Next, people should be able to pay with a gift card. Split that up.');
+    this.#store.line('hermes', 'agent', JOBS);
     this.#timer = setInterval(() => this.#tick(), 1800);
     this.#store.changed();
   }

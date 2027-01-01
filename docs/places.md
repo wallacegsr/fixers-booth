@@ -100,9 +100,10 @@ you start or ask from then on.
   tries the server first, and nothing changes if it can't be reached or refuses the key.
   This needs [a few lines in your compose file](install.md#change-the-model-server-of-hermes)
   once.
-- **Jobs that Hermes hands to OpenCode** should use the models of the three places too, so
-  Hermes is told which ones you picked. That is a request, not a rule: a small model may
-  forget it. The details of each job show the model it really uses.
+- **Jobs that Hermes proposes** get the model of their place when you start them. For a job
+  you tell Hermes to start itself, it's told which models you picked. That is a request, not
+  a rule: a small model may forget it. The details of each job show the model it really
+  uses.
 
 ## Adding models to OpenCode
 

@@ -244,6 +244,7 @@ function open(me) {
     set: act,
     offers: () => call('/api/offers').then((r) => r.offers),
   });
+  const offers = panel.offers(() => $('history-box').close());
   history ??= createHistory($('history-box'), {
     list: () => call('/api/talks').then((r) => r.talks),
     read: (id) => ask('/api/talk', { id }),
@@ -257,6 +258,7 @@ function open(me) {
         () => panel.tell('Added to the board, under To do.'),
         true,
       ),
+    offer: () => offers,
     onDone: () => {
       panel.choose('hermes', true);
       if (!byTouch()) panel.focus();
@@ -316,6 +318,7 @@ function open(me) {
     Object.assign(state, data);
     board.update(state);
     panel.update(state);
+    history.update(state);
   });
   stream.addEventListener('error', async () => {
     if (!online && stream.readyState !== EventSource.CLOSED) return;

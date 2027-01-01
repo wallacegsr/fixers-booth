@@ -1,6 +1,7 @@
 # Working with your agents
 
 - [Starting a job](#starting-a-job)
+- [From a big idea to jobs](#from-a-big-idea-to-jobs)
 - [Steering it](#steering-it)
 - [The activity window](#the-activity-window)
 - [The board](#the-board)
@@ -9,13 +10,45 @@
 
 ## Starting a job
 
-Start a job through Hermes, or straight in OpenCode in a project you pick, to plan, build
-or review. [The three places](places.md#what-each-place-is-for) explains those, and how to
+Press **New job** and pick who gets it:
+
+- **OpenCode** for work you can describe yourself, in a project you pick, to plan, build or
+  review.
+- **Hermes** for questions, and for a [big or vague idea](#from-a-big-idea-to-jobs).
+- **Nobody yet** to keep it on [the board](#the-board) for later.
+
+[The three places](places.md#what-each-place-is-for) explains those, and how to
 pick a model for each and for Hermes.
 
 Start a **New conversation** with Hermes, or send `/new`. Hermes then no longer sees what was
 said before, and the old conversation stays under [History](#history). After a restart you
 are back in the conversation you were in. Its other slash commands only work in its own apps.
+
+## From a big idea to jobs
+
+Tell Hermes what you want, such as "People should be able to pay with a gift card. Split
+that up." It answers with jobs for OpenCode, each with a project, a kind of work and a
+complete prompt. Nothing has started yet.
+
+![Two jobs that Hermes proposes](images/jobs.jpg)
+
+1. **Read them.** Ask Hermes to change what you don't like. It then proposes them again.
+2. **Put them on the board**, one by one or all at once. They wait under To do, the first
+   one on top. One that is there already isn't added twice.
+3. **Drag one to OpenCode** to start it. A plan starts as a plan, a build as a build. Run one
+   build at a time in a project, because two would change the same files.
+4. **Carry on with the buttons**: [**Build this**, **Review this** and **Back to
+   Build**](places.md#from-a-plan-to-a-build-to-a-review).
+5. **Commit** under [Projects](projects.md) when you are happy with it.
+
+For a project that doesn't exist yet, Hermes makes up a name. Make a folder with that name
+under **Projects** first, and the card finds it.
+
+Hermes is asked not to start jobs itself, because those can't ask you anything: OpenCode
+drops their questions and refuses what needs your approval. If you do want that, for example
+when you are away, tell Hermes to start OpenCode itself. That only works if Hermes can
+reach your OpenCode. A small model may forget to propose jobs in the right form. Then ask
+for "jobs for OpenCode, as job blocks".
 
 ## Steering it
 
@@ -79,8 +112,8 @@ OpenCode and Done.
 
 - **To do** is for prompts nobody has yet. Nothing is sent until you move them.
 - **Drag a card to Hermes or OpenCode** to give it that prompt. OpenCode needs a project,
-  and asks for one if the card has none. The job goes to Build unless you
-  pick another kind of work on the card, with ⋯.
+  and asks for one if the card has none. The card says if it is a plan, a build or a review.
+  One that doesn't say becomes a build. Change it with ⋯.
 - **Drag work that is under way** to the other agent and it is stopped first, after asking
   you. Only the prompt goes along, so the other agent starts from the beginning. Changes
   already made stay in the project.

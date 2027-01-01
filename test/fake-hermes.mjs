@@ -276,13 +276,18 @@ export async function fakeHermes(key) {
             tool_call_id: `call_${run.id}`,
             preview: text.slice(0, 497) + '...',
           });
+          const answer = /show code/.test(run.input)
+            ? CODE
+            : /^answer /.test(run.input)
+              ? run.input.slice(7)
+              : 'All done.';
           said.set(run.session, [
             ...(said.get(run.session) ?? []),
             { role: 'user', content: run.input, timestamp: Date.now() / 1000 },
-            { role: 'assistant', content: 'All done.', timestamp: Date.now() / 1000 },
+            { role: 'assistant', content: answer, timestamp: Date.now() / 1000 },
           ]);
           end(run, 'completed', {
-            output: /show code/.test(run.input) ? CODE : 'All done.',
+            output: answer,
             usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
           });
         }
