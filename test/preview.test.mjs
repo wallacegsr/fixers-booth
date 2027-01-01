@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { Pictures, picture } from '../server/pictures.ts';
 import { FIND, Preview, found } from '../server/preview.ts';
-import { PNG, startBridge, until } from './bridge.mjs';
+import { PNG, startBridge, until, sleep } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
 /** Runs commands here, the way OpenCode does in its container. */
@@ -198,7 +198,11 @@ const s = http.createServer((q, r) => {
   const raw = { '/zero': 'HTTP/1.1 000 x', '/switch': 'HTTP/1.1 101 x\\r\\nupgrade: x\\r\\nconnection: Upgrade', '/junk': 'junk' }[q.url];
   if (raw) return q.socket.write(raw + '\\r\\n\\r\\n');
   if (q.url === '/news') return r.writeHead(200, { 'content-type': 'text/event-stream' }).flushHeaders();
-  if (q.url === '/early') return r.writeHead(413, { connection: 'close' }).end('too large');
+  if (q.url === '/early') {
+    // Hanging up in the same moment can take the answer along, whoever asks.
+    q.socket.write('HTTP/1.1 413 x\\r\\nconnection: close\\r\\ncontent-length: 9\\r\\n\\r\\ntoo large');
+    return setTimeout(() => q.socket.destroy(), 200);
+  }
   let body = '';
   q.on('data', (d) => (body += d)).on('end', () => {
     r.setHeader('set-cookie', ['mine=1; Domain=example.com; Path=/', 'booth=stolen; Path=/']);
@@ -409,6 +413,7 @@ describe('a running app', () => {
     news.destroy();
     const early = await ask('/early', { cookie }, 'POST', 'x'.repeat(300_000));
     assert.deepEqual([early.status, early.text], [413, 'too large']);
+    await sleep(300); // until the app has hung up
     const removed = await ask('/x', { cookie, 'transfer-encoding': 'chunked' }, 'DELETE', 'which one');
     assert.equal(JSON.parse(removed.text).body, 'which one');
     assert.equal(removed.headers['cache-control'], 'no-store');
