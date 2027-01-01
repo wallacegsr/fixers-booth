@@ -682,7 +682,7 @@ export class HermesLink implements Backend {
           const s = this.#steps.get(step);
           if (s) s.start = String(e.preview ?? '').slice(0, 1000);
         }
-        if (e.error) say('error', clean(e.preview, 400) || 'That did not work');
+        if (e.error) say('error', clean(e.preview, 400) || 'That did not work', this.#steps.has(step) ? step : '');
         this.#show('working', 'Thinking');
         break;
       case 'message.interim':

@@ -161,6 +161,14 @@ test('a failure is shown until it is seen', async () => {
   await booth.act({ type: 'seen', id: 'hermes' });
   await me('idle');
 });
+test('a step that failed is not an error of the whole request', async () => {
+  await say('broken step');
+  await until(async () => (await last()) === 'All done.', 'the answer');
+  const lines = await booth.lines('hermes');
+  const bad = lines.findLast((l) => l.kind === 'error');
+  assert.equal(bad.ref, lines.findLast((l) => l.kind === 'tool').ref);
+  assert.equal(booth.state.hermes.status, 'idle');
+});
 test('a restart in the middle of a reply does not lock the conversation', async () => {
   await say('wait again');
   await me('working');

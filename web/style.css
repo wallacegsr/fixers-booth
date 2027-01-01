@@ -1104,6 +1104,17 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.bad {
+  flex: none;
+  font-size: inherit;
+  color: #ff9aa9;
+}
+.bad:empty {
+  display: none;
+}
+:is(#log, .log) li > .bad {
+  margin-left: 10px;
+}
 .steps[open] > summary span {
   visibility: hidden;
 }
@@ -1587,6 +1598,10 @@ textarea {
   overflow: auto;
   padding: 6px 10px 9px;
   color: var(--text);
+}
+:is(#log, .log) li:has(.bad) pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 :is(#changes, .changes) {
   flex: none;

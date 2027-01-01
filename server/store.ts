@@ -168,7 +168,7 @@ export interface Line {
   t: number;
   kind: 'you' | 'agent' | 'tool' | 'note' | 'error';
   text: string;
-  /** Set on steps whose output can be asked for. */
+  /** Set on steps whose output can be asked for. An error with one says why that step failed. */
   ref?: string;
 }
 export interface Snapshot {

@@ -557,6 +557,40 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
     }
   });
 
+  test('a step that failed says so itself, and does not look like an error of the job', async () => {
+    const batch = [
+      ['shell', { command: 'sleep 1; echo made > late.txt', description: 'Make a file' }],
+      ['read', { path: 'late.txt' }],
+      ['read', '{"path": '],
+      ['read', { path: 'README.md' }],
+    ];
+    await start(`both ${JSON.stringify(batch)}`);
+    const j = await until(() => booth.state.jobs.find((x) => x.title.startsWith('both') && x.status === 'done'), 'it');
+    const short = (list) => list.filter((l) => l.kind === 'tool' || l.kind === 'error');
+    const live = short(await booth.lines(j.id));
+    const steps = live.filter((l) => l.kind === 'tool');
+    const why = (text, list = live) => {
+      const { ref } = list.find((l) => l.kind === 'tool' && l.text === text);
+      return list.filter((l) => l.kind === 'error' && l.ref === ref).map((l) => l.text);
+    };
+    assert.equal(steps.length, 4);
+    assert.equal(live.length, 6, 'two of them failed');
+    assert.match(why('Reading late.txt').join(), /^File not found: .*late\.txt/);
+    assert.equal(why('Reading a file').length, 1, 'one that never started is there too');
+    assert.deepEqual(why('Reading README.md'), []);
+    const again = await startBridge(env());
+    try {
+      await again.login();
+      await again.watch();
+      await until(() => again.state.links.opencode === 'up', 'OpenCode');
+      const read = short(await again.lines(j.id));
+      for (const text of ['Reading late.txt', 'Reading a file', 'Reading README.md'])
+        assert.deepEqual(why(text, read), why(text), 'the same after a restart');
+    } finally {
+      await again.stop();
+    }
+  });
+
   test('works with Git in the OpenCode container, without the model', async () => {
     const calls = rig.model.calls.length;
     const get = async (path) => {

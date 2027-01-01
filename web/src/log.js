@@ -53,6 +53,19 @@ export function join(read, late) {
   ];
 }
 
+/**
+ * Adds a line, and why a step failed right after that step: steps that run side by side can fail in any order.
+ * If the step is no longer there, its failure is left out as well.
+ */
+export function put(all, l) {
+  if (l.kind !== 'error' || !l.ref) all.push(l);
+  else {
+    const i = all.findLastIndex((s) => s.kind === 'tool' && s.ref === l.ref);
+    if (i >= 0 && all[i + 1]?.ref !== l.ref) all.splice(i + 1, 0, l);
+  }
+  return all;
+}
+
 export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee, app, output }) {
   let all = [];
   let empty = '';
@@ -87,9 +100,10 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee
       ? folding('long', open, name(text.split('\n')[0]).slice(0, 120), n > 1 ? lines(n) : 'Long', show(text))
       : show(text);
   };
-  /** One step. Opening it asks for what it printed. */
-  const step = (l) =>
-    el(
+  /** One step. Opening it asks for what it printed, or why it failed. */
+  const rows = new WeakMap();
+  const step = (l) => {
+    const row = el(
       'li',
       { class: l.kind },
       l.ref && !hidden
@@ -101,6 +115,9 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee
           )
         : say(l.text),
     );
+    rows.set(l, row);
+    return row;
+  };
   async function reveal(node, l) {
     if (!node.open || node.dataset.done !== undefined) return;
     const body = node.lastElementChild;
@@ -135,13 +152,30 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee
     if (node.isConnected && node.open) node.scrollIntoView({ block: 'nearest' });
     place();
   }
+  function count(node) {
+    const n = node.steps.filter((s) => s.kind === 'tool').length;
+    const bad = node.steps.length - n;
+    node.querySelector('b').textContent = `${n} step${n === 1 ? '' : 's'}`;
+    node.querySelector('.bad').textContent = bad ? `${bad} failed` : '';
+  }
   function add(l) {
     const last = log.lastElementChild;
+    if (l.kind === 'error' && l.ref) {
+      const row = rows.get(all[all.indexOf(l) - 1]);
+      if (!row) return;
+      const node = row.closest('.msg');
+      put(node.steps, l);
+      count(node);
+      (row.querySelector('summary') ?? row).append(
+        el('small', { class: 'bad', title: hidden ? '' : l.text }, 'failed'),
+      );
+      return;
+    }
     if (l.kind === 'tool' && last?.steps) {
       last.steps.push(l);
       last.querySelector('ol').append(step(l));
-      last.querySelector('b').textContent = `${last.steps.length} steps`;
       last.querySelector('summary span').textContent = say(l.text);
+      count(last);
       return;
     }
     if (l.kind === 'tool') {
@@ -151,10 +185,11 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee
         folding('steps', false, '1 step', say(l.text), el('ol', {}, step(l))),
       );
       node.steps = [l];
+      node.querySelector('b').after(el('small', { class: 'bad' }));
       node.prepend(tools(() => node.steps.map((s) => s.text).join('\n')));
       node.querySelector('summary').addEventListener('click', () => {
-        const only = node.querySelector('.out');
-        if (only && node.steps.length === 1 && !only.closest('.steps').open) only.open = true;
+        const [only, more] = node.querySelectorAll('.out');
+        if (only && !more && !only.closest('.steps').open) only.open = true;
       });
       log.append(node);
       return;
@@ -242,7 +277,7 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee
 
   return {
     show(list, whenEmpty) {
-      all = [...list];
+      all = list.reduce(put, []);
       empty = whenEmpty;
       pinned = true;
       rebuild();
@@ -250,7 +285,7 @@ export function createLog(log, bar, { say, start, onBoard, onFold, onType, onSee
     },
     add(line) {
       if (!all.length) log.replaceChildren();
-      all.push(line);
+      put(all, line);
       add(line);
       while (all.length > MOST && log.children.length > 1 && !selecting()) {
         const first = log.firstElementChild;

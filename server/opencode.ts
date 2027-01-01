@@ -264,6 +264,8 @@ const VERB: Record<string, string> = {
   subagent: 'Wants to start a helper',
 };
 
+const SILENT = 'It failed without saying why.';
+
 /** How often Claude Code is asked how much is used, while a page is open. */
 const ASK_EVERY = 300_000;
 
@@ -1108,11 +1110,16 @@ export class OpenCode implements Backend {
         s.tools.delete(data.id);
         s.commands.delete(`${data.assistantMessageID}/${data.id}`);
         break;
-      case 'session.tool.failed':
+      case 'session.tool.failed': {
+        const ref = `${data.assistantMessageID}/${data.id}`;
+        // One whose input made no sense fails before it starts.
+        if (own && !this.#store.lines(id).some((l) => l.ref === ref))
+          say('tool', clean(describe(s.tools.get(data.id) ?? 'a tool', {}), 300), ref);
         s.tools.delete(data.id);
-        s.commands.delete(`${data.assistantMessageID}/${data.id}`);
-        say('error', clean(data.error?.message, 400));
+        s.commands.delete(ref);
+        say('error', clean(data.error?.message, 400) || SILENT, ref);
         break;
+      }
       case 'session.text.ended':
         say('agent', data.text);
         break;
@@ -1377,14 +1384,15 @@ export class OpenCode implements Backend {
           for (const c of m.content ?? []) {
             if (c.type === 'text') steps.push({ t, kind: 'agent', text: clean(c.text, LONG) });
             else if (c.type === 'tool') {
+              const ref = `${m.id}/${c.id}`;
               steps.push({
                 t,
                 kind: 'tool',
                 text: clean(describe(c.name, typeof c.state.input === 'object' ? c.state.input : {}, s.dir), 300),
-                ref: `${m.id}/${c.id}`,
+                ref,
               });
               if (c.state.status === 'error')
-                steps.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) });
+                steps.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) || SILENT, ref });
             }
           }
         if (m.error) steps.push({ t, kind: 'error', text: clean(m.error.message, 400) });
@@ -1408,7 +1416,7 @@ export class OpenCode implements Backend {
     });
     const state = data.content?.find((c: any) => c.type === 'tool' && c.id === ref.slice(at + 1))?.state;
     if (!state) throw new Refused('That step is no longer there.');
-    if (state.status === 'error') return printed(String(state.error?.message ?? '')) || 'It failed without saying why.';
+    if (state.status === 'error') return printed(String(state.error?.message ?? '')) || SILENT;
     if (state.status !== 'completed') throw new Refused('Still running. Open this again when it is done.');
     const edits = (state.metadata?.files ?? [])
       .map((f: any) => (typeof f?.patch === 'string' ? hunks(f.patch) : ''))

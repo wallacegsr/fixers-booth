@@ -272,7 +272,7 @@ export async function fakeHermes(key) {
           emit(run, 'tool.completed', {
             tool: 'terminal',
             duration: 0.1,
-            error: false,
+            error: /broken/.test(run.input),
             tool_call_id: `call_${run.id}`,
             preview: text.slice(0, 497) + '...',
           });

@@ -6,6 +6,7 @@
 //   loop <n>          n shell calls one after another
 //   delegate <text>   start a subagent with that prompt
 //   slow <seconds>    trickle a reply out
+//   both [[..], ..]   several tools at the same time, as [name, input]
 //   fail              refuse the request
 //   ask <text>        ask the person a question with two choices
 //   tool <name> <json> call any tool
@@ -25,11 +26,11 @@ export function fakeModel({ headers, same }) {
       typeof m.content === 'string' ? m.content : (m.content ?? []).map((p) => p.text ?? '').join('\n');
     const isTitle = !body.tools?.length;
     const at = body.messages.findLastIndex(
-      (m) => m.role === 'user' && /^\s*(say|run|swap|loop|delegate|slow|fail|ask|tool)\b/m.test(text(m)),
+      (m) => m.role === 'user' && /^\s*(say|run|swap|loop|delegate|slow|fail|ask|tool|both)\b/m.test(text(m)),
     );
     const ask = at < 0 ? '' : text(body.messages[at]);
     const [, verb = 'say', rest = 'ok'] =
-      ask.match(/^\s*(say|run|swap|loop|delegate|slow|fail|ask|tool)\b[ :]*(.*)$/m) ?? [];
+      ask.match(/^\s*(say|run|swap|loop|delegate|slow|fail|ask|tool|both)\b[ :]*(.*)$/m) ?? [];
     const done = body.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
     calls.push({
       rest,
@@ -56,20 +57,19 @@ export function fakeModel({ headers, same }) {
       );
       res.end('data: [DONE]\n\n');
     };
-    const call = (name, args) => {
+    const callAll = (list) => {
       send({
         role: 'assistant',
-        tool_calls: [
-          {
-            index: 0,
-            id: same ?? 'call_' + calls.length,
-            type: 'function',
-            function: { name, arguments: JSON.stringify(args) },
-          },
-        ],
+        tool_calls: list.map(([name, args], index) => ({
+          index,
+          id: `${same ?? 'call_' + calls.length}${index ? `_${index}` : ''}`,
+          type: 'function',
+          function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) },
+        })),
       });
       end('tool_calls');
     };
+    const call = (name, args) => callAll([[name, args]]);
     if (isTitle) {
       send({ role: 'assistant', content: 'Sample title' });
       end('stop');
@@ -109,6 +109,7 @@ export function fakeModel({ headers, same }) {
       const [, name, args] = rest.match(/^(\S+) (.*)$/);
       return call(name, JSON.parse(args));
     }
+    if (verb === 'both' && !done) return callAll(JSON.parse(rest));
     if (verb === 'slow') {
       send({ role: 'assistant', content: '' });
       for (let i = 0; i < Number(rest) * 4 && !res.destroyed; i++) {

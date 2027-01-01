@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 globalThis.matchMedia = () => ({ matches: false });
-const { join, split } = await import('../web/src/log.js');
+const { join, put, split } = await import('../web/src/log.js');
 
 test('an answer is split into text and code', () => {
   assert.deepEqual(split('Do this:\n\n```sh\nnpm test\n```\n\nThen that.'), [
@@ -35,6 +35,18 @@ test('an answer is split into text and code', () => {
     { code: 'npm test', lang: 'sh' },
     { text: '2. Done' },
   ]);
+});
+
+test('why a step failed stays with that step', () => {
+  const step = (ref) => ({ kind: 'tool', ref, text: ref });
+  const why = (ref) => ({ kind: 'error', ref, text: `no ${ref}` });
+  const said = (list) => list.reduce(put, []).map((l) => l.text);
+  assert.deepEqual(said([step('a'), step('b'), step('c'), why('c'), why('a')]), ['a', 'no a', 'b', 'c', 'no c']);
+  assert.deepEqual(said([step('a'), why('a'), step('a')]), ['a', 'no a', 'a'], 'a name that is used again');
+  assert.deepEqual(said([step('a'), step('a'), why('a')]), ['a', 'a', 'no a']);
+  assert.deepEqual(said([step('a'), why('a'), why('a')]), ['a', 'no a'], 'once is enough');
+  assert.deepEqual(said([why('a'), step('b')]), ['b'], 'its step is no longer there');
+  assert.deepEqual(said([step('a'), { kind: 'error', text: 'stopped' }]), ['a', 'stopped'], 'this is about the job');
 });
 
 test('lines that arrive while the log is being read are neither lost nor doubled', () => {

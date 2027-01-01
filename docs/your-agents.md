@@ -56,10 +56,14 @@ and new output does not disturb text you are selecting. Steps, code and long tex
 away, one by one or with **Collapse all**. Drag the left edge of the panel to make it
 wider.
 
-Open a step to see what the command printed, or the lines an edit changed. Above the
-activity, **Changed files** lists everything an OpenCode job changed so far, with the lines
-in each file. Fixer's Booth asks your agents for this when you look at it and doesn't save
-it. Very long output shows its start and end.
+Open a step to see what the command printed, or the lines an edit changed. A step marked
+**failed** says why when you open it. That's often harmless: the agent sees it too, and
+usually tries again or goes another way. An error that stops the job has a red line of its
+own.
+
+Above the activity, **Changed files** lists everything an OpenCode job changed so far, with
+the lines in each file. Fixer's Booth asks your agents for this when you look at it and
+doesn't save it. Very long output shows its start and end.
 
 The name of a screenshot in an answer is a link that [opens it](previews.md), next to the
 answer.
