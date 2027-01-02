@@ -8,7 +8,7 @@ import { PASSWORD, startBridge, until } from './bridge.mjs';
 import { visitor } from '../server/http.ts';
 import { hint } from '../server/git.ts';
 import { sse } from '../server/sse.ts';
-import { exact, hunks, printed } from '../server/store.ts';
+import { clean, exact, hunks, printed, tidy } from '../server/store.ts';
 
 let booth;
 before(async () => {
@@ -318,6 +318,54 @@ test('masking a key in a change moves no lines', () => {
   const from = Date.now();
   assert.ok(hunks('@@ -1 +1 @@\n' + '+-----BEGIN PRIVATE KEY-----\n'.repeat(9000)).length <= 60_000);
   assert.ok(Date.now() - from < 1500, 'and quickly');
+});
+test('text that only mentions a key keeps what follows, and a key without its end stays hidden', () => {
+  // In pieces, so nothing that looks for keys in this code stops here.
+  const [begin, end] = ['BEGIN', 'END'].map((w) => '-----' + w + ' PRIVATE' + ' KEY-----');
+  const plan = (head) => `One "${head}" to the next.\n\n**Then** the rest of the plan.`;
+  assert.equal(clean(plan(begin)), plan('[hidden]'));
+  assert.equal(clean(`${plan(begin)}\n\n${plan(begin)}`), `${plan('[hidden]')}\n\n${plan('[hidden]')}`);
+  const body = Array.from({ length: 20 }, () => 'aB3+'.repeat(16));
+  const whole = [begin, ...body, 'aB3=', end].join('\n');
+  assert.equal(clean(`${plan(begin)}\n${whole}\nbye`, 9000), `${plan('[hidden]')}\n[hidden]\nbye`);
+  for (const [how, before, after] of [
+    ['plain', '', '\n'],
+    ['from Windows', '', '\r\n'],
+    ['escaped', '', '\\n'],
+    ['on one line', '', ' '],
+    ['numbered', '  12\t', '\n'],
+    ['found by grep', 'a.pem:12:', '\n'],
+    ['indented', '    ', '\n'],
+    ['in code', '"', '\\n" +\n'],
+  ]) {
+    const text = [begin, ...body].map((l) => before + l).join(after);
+    assert.ok(!clean(text, 9000).includes('aB3+'), how);
+    assert.ok(!hunks('@@ -1 +1 @@\n+' + text.replaceAll('\n', '\n+')).includes('aB3+'), how + ', in a change');
+  }
+  const locked = [
+    begin,
+    'Proc-Type: 4,ENCRYPTED',
+    'DEK-Info: AES-128-CBC,0A1B',
+    '',
+    ...body,
+    'aB3=',
+    '',
+    'So much for that.',
+  ];
+  assert.equal(clean(locked.join('\n')), '[hidden]\n\nSo much for that.');
+  const from = Date.now();
+  for (const more of ['a', '+', '1', ' ', '\n', '\nab', 'a'.repeat(39) + ' ', begin + ' ', begin + '\n', '-----END '])
+    clean(begin + '\n' + more.repeat(400_000 / more.length) + '!', Infinity);
+  assert.ok(Date.now() - from < 1500, `took ${Date.now() - from} ms`);
+});
+test('whether something was masked does not depend on the words in it', () => {
+  assert.deepEqual(tidy('TOKEN=made-up-value x', 99), { text: 'TOKEN=[hidden] x', masked: true });
+  assert.deepEqual(tidy('It says TOKEN=[hidden] x', 99), { text: 'It says TOKEN=[hidden] x', masked: false });
+  assert.deepEqual(
+    tidy('12345678 TOKEN=made-up-value', 9),
+    { text: '12345678…', masked: false },
+    'that part is cut off',
+  );
 });
 test('what you approve is shown as it is', () => {
   const show = (text) => exact(text, 200).text;

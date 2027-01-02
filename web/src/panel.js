@@ -2,7 +2,7 @@
 import { createFiles } from './attach.js';
 import { createChanges, named } from './changes.js';
 import { EVERY, LIVE, STATUS, byTouch, copyButton, diff, el, put, sendOnEnter, readable, soon } from './dom.js';
-import { LONG, createLog, join } from './log.js';
+import { createLog, join, lacks } from './log.js';
 import { PLACES, alsoThere, building, createSwap, kindOf, modelName, titleOf } from './places.js';
 import { createOffer } from './proposals.js';
 import { createReview, message } from './review.js';
@@ -936,7 +936,7 @@ export function createPanel(
   };
   const slot = () => (card ? 'card ' + card.id : plan ? `plan ${plan.id} ${plan.ended}` : 'new');
   /** The last thing an agent said: a plan, what was built, or what a review found. */
-  const answer = (id) => (logs.get(id) ?? []).findLast((l) => l.kind === 'agent')?.text ?? '';
+  const answer = (id) => (logs.get(id) ?? []).findLast((l) => l.kind === 'agent');
   const via = () => fresh.querySelector('[name=via]:checked').value;
   function renderNew() {
     for (const k of ['hermes', 'opencode'])
@@ -1092,13 +1092,13 @@ export function createPanel(
   /** Hands on what a job ended with: a new job with that in it, and what was said before it unless you leave that out. You see it first and can still change it. */
   function build(a) {
     const on = handOn(a);
-    const text = on.button === TAKE_OVER.button ? '' : answer(a.id);
+    const said = on.button === TAKE_OVER.button ? null : answer(a.id);
     card = null;
     plan = a;
     view = 'new';
     setTime(null);
     note.hidden = true;
-    $('job').value = drafts.get(slot()) ?? `${on.start(titleOf(a), changes.now())}\n\n${text}`.trim();
+    $('job').value = drafts.get(slot()) ?? `${on.start(titleOf(a), changes.now())}\n\n${said?.text ?? ''}`.trim();
     fresh.querySelector('[value=opencode]').checked = true;
     $('along').checked = true;
     aim(on.to);
@@ -1107,8 +1107,8 @@ export function createPanel(
     renderNew();
     fresh.scrollTop = 0;
     fresh.scrollIntoView({ block: 'nearest' });
-    if (text.length >= LONG && text.endsWith('…'))
-      warn('This is too long to show whole. All of it goes along with the conversation.');
+    const why = lacks(said);
+    if (why) warn(why);
   }
   function close() {
     card = plan = null;

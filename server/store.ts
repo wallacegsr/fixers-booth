@@ -194,6 +194,8 @@ export interface Line {
   text: string;
   /** Set on steps whose output can be asked for. An error with one says why that step failed. */
   ref?: string;
+  /** Set on an answer of OpenCode in which something that looked like a key or password was masked. */
+  masked?: boolean;
 }
 export interface Snapshot {
   name: string;
@@ -235,7 +237,12 @@ const TOKENS = [
 ];
 /** A signed web token. It is only looked for near the start of a word: trying again at every place in a long one takes minutes. */
 const JWT = /(?<![\w-])([\w-]{0,40}?)eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}/g;
-const PRIVATE = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+/**
+ * A private key, up to its last line. Without that line, because the text was cut or only mentions a key, it goes as far as
+ * what follows looks like one. Otherwise everything after such a mention would be gone.
+ */
+const PRIVATE =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END [A-Z ]*PRIVATE KEY-----|[A-Za-z0-9+/=\\]*(?:[ \t][A-Za-z0-9+/=\\]{16,})*(?:["'+,; \t]*(?:\r?\n[+-]?[ \t]*)?\r?\n(?:[^\n]*[A-Za-z0-9+/=]{40}[^\n]*|[+-]?[ \t]*(?:Proc-Type|DEK-Info):[^\n]*|[+-]?[ \t]*(?:\d+[:|\t ][ \t]?)?[A-Za-z0-9+/=]+[ \t]*(?=\r?\n|$)))*)/g;
 /** What follows "password=", "token:" and the like. */
 const NAMED =
   /(?<=(?:password|passwd|passphrase|[_-]pass|secret|token|(?:api|access|private|secret)[_-]?key|authorization)["']?\s{0,20}[=:]\s{0,20}["']?)(?:Bearer\s+|Basic\s+)?[^\s"',;]{6,}/gi;
@@ -243,12 +250,20 @@ const NAMED =
 const LOGIN = /(:\/\/[^\s/:@]{1,100}:)[^\s/@]{3,200}(?=@)/g;
 const HIDDEN = '[hidden]';
 const tokens = (s: string): string => TOKENS.reduce((t, r) => t.replace(r, HIDDEN), s).replace(JWT, `$1${HIDDEN}`);
+const mask = (s: string): string =>
+  tokens(s).replace(PRIVATE, HIDDEN).replace(LOGIN, `$1${HIDDEN}`).replace(NAMED, HIDDEN);
 /** Shortens text, drops control characters and masks anything that looks like a credential. */
 export function clean(text: unknown, max = 2000): string {
+  return tidy(text, max).text;
+}
+/** The same, and whether something was masked in what is left. The text can also say "[hidden]" by itself. */
+export function tidy(text: unknown, max: number): { text: string; masked: boolean } {
   let s = typeof text === 'string' ? text : text == null ? '' : String(text);
   s = s.slice(0, max * 2).replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '');
-  s = tokens(s).replace(PRIVATE, HIDDEN).replace(LOGIN, `$1${HIDDEN}`).replace(NAMED, HIDDEN);
-  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+  const safe = mask(s);
+  const masked = safe !== s;
+  s = safe.length > max ? safe.slice(0, max - 1) + '…' : safe;
+  return { text: s, masked: masked && s.includes(HIDDEN) };
 }
 /**
  * Something you are asked to approve. What is shown has to be what will happen, so nothing is dropped: characters you could
@@ -390,10 +405,17 @@ export class Store {
   /** News about one request to Hermes, for the board. "next" is set when it goes on as another request. */
   onRun: (ref: string, status: CardStatus, next: string) => void = () => {};
   line(id: string, kind: Line['kind'], text: string, t = Date.now(), ref = ''): void {
-    const body = clean(text, kind === 'agent' || kind === 'you' ? LONG : 2000).trim();
+    const { text: all, masked } = tidy(text, kind === 'agent' || kind === 'you' ? LONG : 2000);
+    const body = all.trim();
     if (!body) return;
     const list = this.#lines.get(id) ?? [];
-    const line: Line = { t, kind, text: body, ...(ref ? { ref } : {}) };
+    const line: Line = {
+      t,
+      kind,
+      text: body,
+      ...(ref ? { ref } : {}),
+      ...(masked && kind === 'agent' ? { masked } : {}),
+    };
     list.push(line);
     while (list.length > 80 || (list.length > 1 && list.reduce((n, l) => n + l.text.length, 0) > MOST_TEXT))
       list.shift();

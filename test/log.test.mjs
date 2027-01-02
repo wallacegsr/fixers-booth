@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 globalThis.matchMedia = () => ({ matches: false });
-const { join, put, split } = await import('../web/src/log.js');
+const { LONG, join, lacks, put, split } = await import('../web/src/log.js');
 
 test('an answer is split into text and code', () => {
   assert.deepEqual(split('Do this:\n\n```sh\nnpm test\n```\n\nThen that.'), [
@@ -47,6 +47,16 @@ test('why a step failed stays with that step', () => {
   assert.deepEqual(said([step('a'), why('a'), why('a')]), ['a', 'no a'], 'once is enough');
   assert.deepEqual(said([why('a'), step('b')]), ['b'], 'its step is no longer there');
   assert.deepEqual(said([step('a'), { kind: 'error', text: 'stopped' }]), ['a', 'stopped'], 'this is about the job');
+});
+
+test('before an answer is handed on, the page says what is missing in it', () => {
+  const long = 'x'.repeat(LONG - 1) + '…';
+  assert.equal(lacks({ text: 'All of it.' }), '');
+  assert.equal(lacks({ text: 'It shows [hidden] then.' }), '', 'those are its own words');
+  assert.equal(lacks(null), '');
+  assert.match(lacks({ text: 'TOKEN=[hidden]', masked: true }), /^Where it says \[hidden\]/);
+  assert.match(lacks({ text: long }), /^This is too long to show whole\.[^[]*$/);
+  assert.match(lacks({ text: long, masked: true }), /^This is too long .* Where it says \[hidden\]/);
 });
 
 test('lines that arrive while the log is being read are neither lost nor doubled', () => {

@@ -22,6 +22,7 @@ import {
   exact,
   hunks,
   printed,
+  tidy,
   waits,
   type Action,
   MOST_JOBS,
@@ -1639,8 +1640,10 @@ export class OpenCode implements Backend {
       if (m.type === 'user') steps.push({ t, kind: 'you', text: clean(asked(s, m.id, m), LONG) });
       else if (m.type === 'assistant')
         for (const c of m.content ?? []) {
-          if (c.type === 'text') steps.push({ t, kind: 'agent', text: clean(c.text, LONG) });
-          else if (c.type === 'tool') {
+          if (c.type === 'text') {
+            const { text, masked } = tidy(c.text, LONG);
+            steps.push({ t, kind: 'agent', text, ...(masked ? { masked } : {}) });
+          } else if (c.type === 'tool') {
             const ref = `${m.id}/${c.id}`;
             steps.push({
               t,

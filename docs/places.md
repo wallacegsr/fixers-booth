@@ -63,6 +63,9 @@ of the conversation or the oldest round is left out, and the new job says so. Pi
 stay behind when OpenCode knows that the next model can't see them. Untick **Send the
 conversation along** to send only the text you see.
 
+Whatever looks like a key or password is replaced by `[hidden]`, in that answer and in what
+goes along. The page says so before you start, and the new job is told too.
+
 Once it has started, the button leads to the new job, such as **Open the build**. When the
 first one gets a new answer, you can hand that on as well.
 

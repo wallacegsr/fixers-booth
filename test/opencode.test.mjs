@@ -507,6 +507,8 @@ describe('with a real OpenCode and a scripted model', { skip: missing }, () => {
     const j = await until(() => booth.state.jobs.find((x) => x.title.startsWith('say the key')), 'the job');
     await until(async () => (await booth.lines(j.id)).length === 2, 'the answer');
     assert.ok(!JSON.stringify([booth.seen, await booth.lines(j.id)]).includes('ghp_abc'));
+    const said = (await booth.lines(j.id)).find((l) => l.kind === 'agent');
+    assert.deepEqual([said.text, said.masked], ['the key is [hidden] ok', true]);
     assert.ok(!booth.output().includes('hello there'), 'what agents write is not logged');
   });
 

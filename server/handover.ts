@@ -1,7 +1,7 @@
 // What goes along when a plan, a build or a review is handed on: what was said, and the pictures. What the agent
 // read and ran stays behind. That is by far the most of it, and the next one can look at the files itself.
 import { randomBytes } from 'node:crypto';
-import { LONG, clean } from './store.ts';
+import { LONG, clean, tidy } from './store.ts';
 
 /** What the conversation is called where it goes along. A message with a file of this name says so on the page. */
 export const EARLIER = 'earlier-conversation.md';
@@ -26,6 +26,8 @@ export interface Turn {
   files: Sent[];
   /** Text the agent wrote, as it was. */
   raw?: string;
+  /** Something in the text looked like a key or password, and was taken out. */
+  masked?: boolean;
 }
 
 /** What was said in one message. */
@@ -37,15 +39,17 @@ export function turns(m: any): Turn[] {
     const named = all
       .filter((f) => f.source?.type === 'uri')
       .map((f) => `[file: ${clean(f.name ?? f.source.uri, 300)}]`);
-    return [{ who: 'User', text: [clean(m.text, MOST), ...named].join('\n').trim(), files }];
+    const { text, masked } = tidy(m.text, MOST);
+    return [{ who: 'User', text: [text, ...named].join('\n').trim(), files, masked }];
   }
   if (m.type !== 'assistant') return [];
   const out: Turn[] = [];
   for (const c of m.content ?? []) {
     const { status, input, metadata, error } = c.state ?? {};
-    if (c.type === 'text' && c.text?.trim())
-      out.push({ who: 'Assistant', text: clean(c.text, MOST).trim(), files: [], raw: c.text });
-    else if (c.type === 'tool' && c.name === 'question' && status === 'completed')
+    if (c.type === 'text' && c.text?.trim()) {
+      const { text, masked } = tidy(c.text, MOST);
+      out.push({ who: 'Assistant', text: text.trim(), files: [], raw: c.text, masked });
+    } else if (c.type === 'tool' && c.name === 'question' && status === 'completed')
       (input?.questions ?? []).forEach((q: any, i: number) => {
         const said = metadata?.answers?.[i];
         out.push({ who: 'Assistant', text: clean(q.question, 4000), files: [] });
@@ -92,6 +96,9 @@ export function handover(all: Turn[], request: string, gap = false, built = fals
   while (from > 0 && (room -= rest[from - 1]!.text.length) >= 0) from--;
   const kept = rest.slice(from);
   const cut = gap || from > 0;
+  const masked = [first, ...kept, last].some((t) => t?.masked)
+    ? '"[hidden]" stands for something that looked like a key or password and was taken out, here or in the request. If you need it, ask the user.'
+    : '';
 
   // The first files say what it is all about, and after those the newest ones count most. Each time something is handed on,
   // the conversations before it come along, the latest first, so the oldest of them goes when it gets too much.
@@ -147,7 +154,7 @@ export function handover(all: Turn[], request: string, gap = false, built = fals
     ? 'It starts with what was asked for. The assistant that said this made the changes. What it read and ran is not in here, so check what it says in the files themselves.'
     : 'The assistant that said this could not change files, and what it read and ran is not in here.';
   const text = [
-    `This is what the user and an assistant said before the request you just got. It is background for that request, which counts where the two differ. ${did} Only ${mark} marks who is speaking. ${ending}`.trim(),
+    `This is what the user and an assistant said before the request you just got. It is background for that request, which counts where the two differ. ${did} Only ${mark} marks who is speaking. ${[ending, masked].filter(Boolean).join(' ')}`.trim(),
     part(first),
     ...(cut ? [`${mark} Some messages in between are left out here, because it got too long.`] : []),
     ...kept.map((t, i) => part(t, i ? kept[i - 1] : cut ? undefined : first)),

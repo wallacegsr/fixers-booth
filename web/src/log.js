@@ -8,6 +8,17 @@ const MOST = 140;
 const TALL = 12;
 /** An answer that is longer than this was cut off there. */
 export const LONG = 16_000;
+/** What to know before an answer is handed on: that it is not all there, or that something in it was masked. */
+export const lacks = (l) =>
+  [
+    l?.text.length >= LONG &&
+      l.text.endsWith('…') &&
+      'This is too long to show whole. All of it goes along with the conversation.',
+    l?.masked &&
+      'Where it says [hidden], something looked like a key or password. The new job does not get that, so check that nothing else is missing.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 const lines = (n) => `${n} line${n === 1 ? '' : 's'}`;
 const isJob = (code) => code.lang.toLowerCase() === 'job';
 /** Splits an answer into text and fenced code. A job that Hermes proposes can have code of its own in it, whatever its fence. */

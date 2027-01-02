@@ -90,6 +90,18 @@ test('a changed answer goes along too, and then the request counts', () => {
   assert.match(read(hand([user('Plan'), agent(text(long))], long.slice(0, 15_999) + '…')), / the end/);
 });
 
+test('who gets it knows that something was taken out', () => {
+  const told = /"\[hidden\]" stands for something that looked like a key or password/;
+  const plan = (key) => `Put TOKEN=${key} in .env.\n\nThen restart.`;
+  const go = (said, answer, request) => read(hand([user(said), agent(text(answer))], request));
+  const same = go('Plan it', plan('made-up-value'), 'Build it:\n\n' + plan('[hidden]'));
+  assert.match(same, /last answer is not repeated here/);
+  assert.match(same, told);
+  assert.match(go('Plan it', plan('made-up-value'), 'Only restart.'), told, 'also when you changed it');
+  assert.match(go('Use TOKEN=made-up-value', 'Done', 'Done'), told, 'also in what you said');
+  assert.ok(!told.test(go('Plan it', plan('[hidden]'), plan('[hidden]'))), 'the answer itself says so');
+});
+
 test('a long conversation keeps its start and its end', () => {
   const talk = [user('The very first', picture())];
   for (let i = 0; i < 40; i++) talk.push(user('Question ' + i), agent(text(`Answer ${i} ` + 'x'.repeat(4000))));
