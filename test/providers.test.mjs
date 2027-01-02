@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { after, before, describe, test } from 'node:test';
-import { parse, put } from '../server/providers.ts';
+import { parse, put, supply } from '../server/providers.ts';
 import { startBridge, until } from './bridge.mjs';
 import { openCodeRig } from './rig.mjs';
 
@@ -49,6 +49,32 @@ test('settings that are empty, on one line or in another shape', () => {
   for (const was of ['', '[]', '{"a":[]}', '{"a":1}', '{"a":{"b":2}', '{"a":{"b":2}} and more', 'model: x'])
     assert.throws(() => put(was, ['a', 'b'], 1), undefined, was);
   assert.throws(() => put('{}', ['a', '__proto__', 'c'], 1));
+});
+
+test('which providers the settings of OpenCode allow, also with many stars in a rule', async () => {
+  const id = 'made-up-' + 'a'.repeat(30);
+  /** Adds a key where OpenCode has these rules, each as [what it covers, what it does]. */
+  const add = (...rules) => {
+    const policies = rules.map(([resource, effect]) => ({ action: 'provider.use', resource, effect }));
+    const api = async (method, path) => {
+      if (path.startsWith('/api/config')) return [{ info: { policies } }];
+      if (path.startsWith('/api/model')) return { data: [{ id: 'one', providerID: id }] };
+      return { data: [{ id, name: 'Made up', methods: [{ type: 'key' }], connections: [] }] };
+    };
+    return supply({ api, at: '' }, { from: 'key', provider: id, key: 'made-up' });
+  };
+  const no = /only allow certain providers/;
+  const yes = /^OpenCode has 1 model from Made up/;
+  assert.match(await add(), yes);
+  await assert.rejects(add(['*', 'deny']), no);
+  assert.match(await add(['*', 'deny'], ['made-?p-*', 'allow']), yes, 'the last one that fits counts');
+  await assert.rejects(add(['*', 'deny'], ['made.up.*', 'allow']), no, 'a dot is only a dot');
+  await assert.rejects(add(['*', 'deny'], ['made-up', 'allow']), no, 'a rule is about the whole ID');
+  await assert.rejects(add(['*a'.repeat(11), 'deny']), no);
+  const from = performance.now();
+  await assert.rejects(add(['*', 'deny'], ['*a'.repeat(12) + '*b', 'allow']), no);
+  const took = performance.now() - from;
+  assert.ok(took < 500, `took ${took} ms`);
 });
 
 /** Answers the way Ollama does, or like any server that speaks the OpenAI language. */

@@ -48,7 +48,12 @@ const plain = (s) =>
   });
 /** Every tag and text in XML. Names come without what is in front of the colon, because makers differ in that. */
 const pieces = (xml) => xml.matchAll(/<(\/?)(?:[\w.-]+:)?([\w.-]+)(?![\w.-])([^<>]*?)(\/?)>|[^<]+/g);
-const attr = (s, name) => plain(s?.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] ?? '');
+/** What an attribute of a tag says. "want" is its name, or a pattern for the whole name. */
+function attr(s, want) {
+  for (const [, name, value] of s?.matchAll(/\s([^\s="]+)="([^"]*)"/g) ?? [])
+    if (typeof want === 'string' ? name === want : want.test(name)) return plain(value);
+  return '';
+}
 
 /** What a part of the file refers to, such as the sheets of a workbook: by ID, each with where it is and what it is. */
 async function links(read, path) {
@@ -84,7 +89,7 @@ function prose(xml) {
     else if (name === 't') on = !close && !empty;
     else if (name === 'pPr') about = !close && !empty;
     else if (about && name === 'pStyle') {
-      const style = attr(rest, '(?:\\w+:)?val');
+      const style = attr(rest, /^(?:\w+:)?val$/);
       const n = style.match(/^(?:Title|Heading ?([1-6]))$/i);
       if (n) sign = '#'.repeat(Number(n[1] ?? 1)) + ' ';
       else if (/^List(?:Bullet|Number)/.test(style)) sign = '- ';
@@ -112,7 +117,7 @@ async function slides(read, main) {
   const out = [];
   for (const [, , name, rest] of pieces(await read(main)))
     if (name === 'sldId') {
-      const text = prose(await read(to.get(attr(rest, '\\w+:id'))?.to));
+      const text = prose(await read(to.get(attr(rest, /^\w+:id$/))?.to));
       out.push(`## Slide ${out.length + 1}\n\n${text}`.trim());
     }
   return out.join('\n\n');
@@ -159,7 +164,7 @@ async function sheets(read, main) {
   const out = [];
   for (const [, , name, rest] of pieces(book))
     if (name === 'sheet') {
-      const text = table(await read(to.get(attr(rest, '\\w+:id'))?.to), { shared, styles, since1904 });
+      const text = table(await read(to.get(attr(rest, /^\w+:id$/))?.to), { shared, styles, since1904 });
       out.push(`## ${attr(rest, 'name')}\n\n${text || '(empty)'}`);
     }
   return out.join('\n\n');

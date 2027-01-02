@@ -22,7 +22,10 @@ export async function answer<T>(response: Response, who: string, to: string): Pr
   } catch {
     /* it gave no reason */
   }
-  throw Object.assign(new Error(`${who} answered ${response.status} to ${to}`), { status: response.status, why });
+  const error = new Error(`${who} answered ${response.status} to ${to}`) as Error & { status: number; why: string };
+  error.status = response.status;
+  error.why = why;
+  throw error;
 }
 /** Reads a server-sent event stream. Ends when the connection does. */
 export async function* sse(response: Response): AsyncGenerator<{ event: string; data: string }> {

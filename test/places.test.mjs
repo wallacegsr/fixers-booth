@@ -620,6 +620,8 @@ test('the kind of work is not said twice', () => {
   for (const t of ['Build:', 'Build: ', 'Build a theme', 'Rebuild: x']) assert.equal(of(t), t);
   assert.equal(of('Build: A new theme', 'street'), 'Build: A new theme');
   assert.equal(of('Review: A new theme', 'alley'), 'A new theme');
+  assert.equal(of('Review:  Review: A new theme', 'alley'), 'A new theme');
+  assert.equal(of('Build: A new theme', 'alley'), 'Build: A new theme');
   assert.equal(of('Review: A new theme'), 'Review: A new theme');
 });
 

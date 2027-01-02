@@ -36,11 +36,9 @@ export const kindOf = (place) =>
     el('img', { src: PLACES[place].icon, alt: '' }),
     el('span', {}, PLACES[place].what),
   );
+const SAID = { room: /^(?:Build: +)+(?=\S)/, alley: /^(?:Review: +)+(?=\S)/ };
 /** What was handed on starts with "Build:" or "Review:" in OpenCode, where nothing else tells the jobs apart. Here the kind stands next to it. */
-export const titleOf = (j) => {
-  const word = { room: 'Build', alley: 'Review' }[j.place];
-  return word ? j.title.replace(new RegExp(`^(?:${word}: +)+(?=\\S)`), '') : j.title;
-};
+export const titleOf = (j) => (SAID[j.place] ? j.title.replace(SAID[j.place], '') : j.title);
 /** Who is building in a project right now, other than one. Two at once can change the same files. */
 export const building = (jobs, repo, but) =>
   jobs.filter((j) => repo && j.repo === repo && j.place === 'room' && LIVE.has(j.status) && j.id !== but);

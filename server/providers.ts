@@ -2,6 +2,7 @@
 // A server goes into OpenCode's settings file, and everything else in that file stays as it is, comments too. A key goes
 // to OpenCode's own store for them. Neither is kept or logged here.
 import { isDeepStrictEqual } from 'node:util';
+import { fits } from './places.ts';
 import { Refused, type Offer, type SupplyAction } from './store.ts';
 
 interface Token {
@@ -105,15 +106,8 @@ const giveKey = ({ api, at }: Reach, id: string, key: string): Promise<void> =>
 /** Stops when OpenCode's settings don't allow a provider. The last rule that fits counts, and those of the settings read first come last. */
 async function allowed({ api, at }: Reach, id: string): Promise<void> {
   const all: any[] = await api('GET', `/api/config?${at}`).catch(() => []);
-  const fits = (rule: string): boolean =>
-    new RegExp(
-      `^${rule
-        .replace(/[^\w*?]/g, '\\$&')
-        .replaceAll('*', '.*')
-        .replaceAll('?', '.')}$`,
-    ).test(id);
   const rules = all.toReversed().flatMap((d) => d.info?.policies ?? []);
-  if (rules.findLast((p) => p.action === 'provider.use' && fits(p.resource))?.effect === 'deny')
+  if (rules.findLast((p) => p.action === 'provider.use' && fits(p.resource, id))?.effect === 'deny')
     throw new Refused(
       `Nothing was changed, because OpenCode's settings only allow certain providers. To allow this one, add { "action": "provider.use", "resource": "${id}", "effect": "allow" } at the end of "policies" there.`,
     );
@@ -287,13 +281,13 @@ async function addServer(reach: Reach, a: Extract<SupplyAction, { url: string }>
     );
   }
   // OpenCode only knows what a model could read at once. What the server allows is often less, and it does not say so.
-  const fits = (m: Found): boolean => (m.limit?.context ?? Infinity) <= a.reads;
-  const large = found.filter((m) => PLAIN.test(m.id) && !fits(m)).map((m) => m.id);
+  const within = (m: Found): boolean => (m.limit?.context ?? Infinity) <= a.reads;
+  const large = found.filter((m) => PLAIN.test(m.id) && !within(m)).map((m) => m.id);
   for (const m of large) text = change(text, ['models', m, 'limit', 'context'], a.reads);
   if (large.length) await write(text);
   for (let i = 0; i < 20 && large.length; i++) {
     await sleep(250);
-    if ((await modelsOf(reach, id)).filter((m) => large.includes(m.id) && fits(m)).length === large.length) break;
+    if ((await modelsOf(reach, id)).filter((m) => large.includes(m.id) && within(m)).length === large.length) break;
   }
   const more = listed
     ? ''

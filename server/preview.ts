@@ -482,10 +482,9 @@ export class Preview {
           const headers: Record<string, string | string[]> = {};
           for (const [k, x] of Object.entries(r.headers))
             if (x !== undefined && !HOP.has(k) && !NOT_BACK.has(k)) headers[k] = x;
-          const app = new RegExp(
-            `^https?://(?:localhost|127\\.0\\.0\\.1|\\[::1\\]|0\\.0\\.0\\.0):${v.port}(?=[/?#]|$)`,
-          );
-          if (typeof headers.location === 'string') headers.location = headers.location.replace(app, '') || '/';
+          if (typeof headers.location === 'string')
+            headers.location =
+              headers.location.replace(HERE, (all, port) => (port === String(v.port) ? '' : all)) || '/';
           if (r.headers['set-cookie']) headers['set-cookie'] = this.#bake(r.headers['set-cookie']);
           // The next app at this address could otherwise show up with files of this one.
           headers['cache-control'] = 'no-store';
@@ -581,6 +580,8 @@ const HOP = new Set([
 ]);
 /** Would keep the page from showing it, or say something about the whole server. */
 const NOT_BACK = new Set(['x-frame-options', 'strict-transport-security', 'alt-svc', 'clear-site-data']);
+/** How an app that runs here calls itself when it sends someone on, with the port it says. */
+const HERE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0):(\d+)(?=[/?#]|$)/;
 /** Cookies of Fixer's Booth. A browser sends those to every port of a host. */
 const OURS = /^[\s=]*(?:__Host-|__Secure-)?booth\b/i;
 /** The name and value of a cookie, the way a browser sends them back. */

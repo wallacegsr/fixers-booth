@@ -194,6 +194,7 @@ test('finds only what was started in the project, with /proc as Linux has it', a
 const APP = `const http = require('http'), c = require('crypto');
 const s = http.createServer((q, r) => {
   if (q.url === '/away') return r.writeHead(302, { location: 'http://localhost:' + s.address().port + '/dev/' }).end();
+  if (q.url.startsWith('/to?')) return r.writeHead(302, { location: decodeURIComponent(q.url.slice(4)) }).end();
   if (q.url === '/out') return r.writeHead(302, { location: 'https://example.com/x' }).end();
   const raw = { '/zero': 'HTTP/1.1 000 x', '/switch': 'HTTP/1.1 101 x\\r\\nupgrade: x\\r\\nconnection: Upgrade', '/junk': 'junk' }[q.url];
   if (raw) return q.socket.write(raw + '\\r\\n\\r\\n');
@@ -364,6 +365,20 @@ describe('a running app', () => {
     assert.equal(r.headers['content-security-policy'], "default-src 'self', frame-ancestors http://localhost:1");
     assert.equal((await ask('/away', { cookie })).headers.location, '/dev/');
     assert.equal((await ask('/out', { cookie })).headers.location, 'https://example.com/x');
+    const to = async (url) => (await ask('/to?' + encodeURIComponent(url), { cookie })).headers.location;
+    for (const host of ['localhost', '127.0.0.1', '[::1]', '0.0.0.0']) {
+      assert.equal(await to(`http://${host}:${port}`), '/', host);
+      assert.equal(await to(`https://${host}:${port}/a?b#c`), '/a?b#c', host);
+    }
+    for (const other of [
+      `http://localhost:${port - 1}/x`,
+      `http://localhost:${port}0/x`,
+      `http://localhost:${port}.example/x`,
+      `http://localhost:${port}@example.com/x`,
+      `http://example.com:${port}/x`,
+      `/x?to=http://localhost:${port}/y`,
+    ])
+      assert.equal(await to(other), other, 'that is not this app');
     assert.equal((await ask('/sw.js', { cookie, 'service-worker': 'script' })).status, 403);
   });
 

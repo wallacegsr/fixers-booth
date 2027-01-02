@@ -60,6 +60,16 @@ test('a Word document becomes text, with its headings, lists and tables', async 
   );
   assert.equal(text, '# Plan & <b> € 😀\n## Rules\n- one\na\tb\nc\n\n| x | y z |\nonce');
   assert.equal(
+    await word(
+      p('a', '<w:pStyle w:interval="Heading3" w:val="Heading2"/>') +
+        p('b', '<pStyle val="Heading4"/>') +
+        p('c', '<w:pStyle w:about="x w:val=" w:val="Title"/>') +
+        p('d', '<w:pStyle w:value="Title"/>'),
+    ),
+    '## a\n#### b\n# c\nd',
+    'only the whole name of an attribute counts',
+  );
+  assert.equal(
     await office(zip({ 'word/document.xml': '<w:document/>' }, 'word/document.xml')),
     '',
     'only pictures in it',
