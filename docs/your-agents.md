@@ -49,11 +49,15 @@ complete prompt. Nothing has started yet.
 For a project that doesn't exist yet, Hermes makes up a name. Make a folder with that name
 under **Projects** first, and the card finds it.
 
-Hermes is asked not to start jobs itself, because those can't ask you anything: OpenCode
-drops their questions and refuses what needs your approval. If you do want that, for example
-when you are away, tell Hermes to start OpenCode itself. That only works if Hermes can
-reach your OpenCode. A small model may forget to propose jobs in the right form. Then ask
-for "jobs for OpenCode, as job blocks".
+Asking to "start" or "make" a plan, build or review in OpenCode should get you a proposal
+too. If you ask for all three for the same work, Hermes should propose only the plan, because
+the buttons take it from there.
+
+Hermes is asked not to do that work itself, and not to start jobs either. Jobs it starts
+can't ask you anything: OpenCode drops their questions and refuses what needs your approval.
+If you do want that, for example when you are away, tell Hermes to run the job without you.
+That only works if Hermes can reach your OpenCode. A small model may forget all this. Then
+ask for "jobs for OpenCode, as job blocks".
 
 ## Steering it
 

@@ -80,7 +80,9 @@ export function handOver(places: Snapshot['places'], repos: string[]): string {
     line('Building, fixing and testing', places.room) +
     line('Reviews', places.alley);
   return (
-    `When the user wants work on a software project planned, split up or done by OpenCode, propose the jobs in your answer and do not start them: the user does that. Only start one yourself, for example with "opencode run", when the user says that you should start it yourself.
+    `When the user wants work on a software project planned, split up or done by OpenCode, propose the jobs in your answer and do not start them, for example with "opencode run": the user does that.
+
+Asking for a plan, build or review in OpenCode, or to "start" or "make" one, means: propose it. Do not do that work yourself. When the user wants all three for the same work, propose only the plan. Only start one yourself when the user says that you should run it without them.
 
 Write each job as a block like this, in the order they should be done. One is enough for small work. Use four backticks, because a job can have code in it:
 

@@ -43,7 +43,7 @@ tokens. Good to know:
 - A cheaper model or a lower effort saves the most. Pick one for Hermes and for each place
   under **Settings**. **Usage** shows what each model used.
 - With both agents connected, every request to Hermes also says how to propose jobs for
-  OpenCode, and which projects there are. That is about 250 tokens, and a hundred more once
+  OpenCode, and which projects there are. That is about 300 tokens, and a hundred more once
   you pick models for the places.
 - Hermes reads the whole conversation again with every request, so a long one costs more
   each time. Start a new one for a new subject.

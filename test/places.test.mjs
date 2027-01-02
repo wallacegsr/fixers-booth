@@ -56,6 +56,10 @@ test('Hermes is asked to propose jobs, and hears which models were picked', () =
   const one = (provider, id, variant = '') => ({ provider, id, variant, name: id });
   const plain = handOver({ ...none, hermes: one('custom', 'qwen4:32b') }, []);
   assert.match(plain, /propose the jobs in your answer and do not start them/);
+  assert.match(plain, /to "start" or "make" one, means: propose it\. Do not do that work yourself\./);
+  assert.match(plain, /all three for the same work, propose only the plan\./);
+  assert.equal(plain.match(/Only start one yourself/g).length, 1, 'one rule for when it may');
+  assert.match(plain, /Only start one yourself when the user says that you should run it without them\./);
   assert.ok(!/qwen4|--model|Projects:/.test(plain));
   assert.match(handOver(none, ['a', 'b']), /Projects: a, b\. /);
   assert.ok(handOver(none, Array(100).fill('x'.repeat(20))).length < 2000, 'many projects are not all named');
