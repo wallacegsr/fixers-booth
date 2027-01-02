@@ -59,8 +59,9 @@ What you both said before that answer goes along too: your request, its files, y
 answers to questions and why you denied something. That way a review also knows the plan.
 What the agent read and what its commands printed does not go along. That is most of what a
 job costs, so the new one reads the files it needs itself. When it gets too long, the middle
-of the conversation or the oldest round is left out, and the new job says so. Untick **Send
-the conversation along** to send only the text you see.
+of the conversation or the oldest round is left out, and the new job says so. Pictures also
+stay behind when OpenCode knows that the next model can't see them. Untick **Send the
+conversation along** to send only the text you see.
 
 Once it has started, the button leads to the new job, such as **Open the build**. When the
 first one gets a new answer, you can hand that on as well.

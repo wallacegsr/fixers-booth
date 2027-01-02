@@ -7,13 +7,15 @@
 //   delegate <text>   start a subagent with that prompt
 //   slow <seconds>    trickle a reply out
 //   both [[..], ..]   several tools at the same time, as [name, input]
-//   fail              refuse the request
+//   fail [with <text>] refuse the request, in those words
+// Models whose name is in "blind" refuse pictures, as a server does that was started without them.
 //   ask <text>        ask the person a question with two choices
 //   tool <name> <json> call any tool
 import { createServer } from 'node:http';
 
 export function fakeModel({ headers, same }) {
   const calls = [];
+  const blind = new Set();
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
@@ -38,10 +40,17 @@ export function fakeModel({ headers, same }) {
       tools: (body.tools ?? []).map((t) => t.function.name),
       messages: body.messages,
     });
-    if (verb === 'fail' && !isTitle) {
+    const pictures = body.messages.some(
+      (m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url'),
+    );
+    const no =
+      blind.has(body.model) && pictures
+        ? 'this server was started without image input (--vision), so it cannot read images'
+        : verb === 'fail' && !isTitle && (rest.match(/^with (.*)/)?.[1] ?? 'The fake model was told to fail.');
+    if (no) {
       res
         .writeHead(400, { 'content-type': 'application/json' })
-        .end(JSON.stringify({ error: { message: 'The fake model was told to fail.', type: 'invalid_request_error' } }));
+        .end(JSON.stringify({ error: { message: no, type: 'invalid_request_error' } }));
       return;
     }
     res.writeHead(200, { 'content-type': 'text/event-stream', ...headers });
@@ -124,6 +133,7 @@ export function fakeModel({ headers, same }) {
   });
   return {
     calls,
+    blind,
     listen: () => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port))),
     close: () => {
       server.closeAllConnections();

@@ -60,6 +60,11 @@ export interface Job {
   ask: Ask | null;
   /** How it last ended: succeeded, failed, interrupted, or empty while it runs. */
   end: string;
+  /**
+   * Why it can't go on as it is, when there is a way out: it got pictures that its model can't see, or OpenCode lost its
+   * place in the conversation with Claude.
+   */
+  snag: '' | 'pictures' | 'place';
   /** When it last changed files, as far as this app has seen. */
   edited: number;
   place: Place;
@@ -432,6 +437,8 @@ export type Action =
   | { type: 'stop-command'; id: string; command: string }
   /** OpenCode only: goes on with another model. */
   | { type: 'model'; id: string; model: Pick<Choice, 'provider' | 'id' | 'variant'> }
+  /** OpenCode only: tells it that the model of this job can't see pictures, and goes on without them. */
+  | { type: 'no-pictures'; id: string }
   /** OpenCode only: takes a job off the list, or puts it back. OpenCode keeps it in its own archive. */
   | { type: 'archive' | 'unarchive'; id: string }
   /** Hermes only: goes on in a new conversation. */

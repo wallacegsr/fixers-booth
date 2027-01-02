@@ -198,6 +198,9 @@ function parseAction(b: any): Asked {
     case 'model':
       if (b.id === 'hermes') throw new Bad(400, 'The model of Hermes is under Settings.');
       return { type: 'model', id: target(b.id), model: model(b.model) };
+    case 'no-pictures':
+      if (b.id === 'hermes') throw new Bad(400, 'The model of Hermes is under Settings.');
+      return { type: 'no-pictures', id: target(b.id) };
     case 'stop-command':
       return { type: 'stop-command', id: target(b.id), command: askID(b.command) };
     case 'new':

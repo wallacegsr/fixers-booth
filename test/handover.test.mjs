@@ -109,6 +109,24 @@ test('a long conversation keeps its start and its end', () => {
   assert.match(read(many), /a file that is not attached here/);
 });
 
+test('who cannot see pictures does not get them, and the page says so', () => {
+  const doc = { data: 'aGk=', mime: 'text/plain', source: { type: 'inline' }, name: 'notes.md' };
+  const go = (...messages) => handover(messages.flatMap(turns), 'go', false, true, true);
+  const h = go(user('Like this', picture(), doc), agent(text('Done')), user('', picture('iVBORw0KGgoA')));
+  assert.deepEqual(
+    h.map((f) => f.name),
+    [EARLIER, 'earlier-1-notes.md'],
+  );
+  assert.equal(h[0].description, "2 pictures left out, because this model can't see pictures.");
+  assert.equal(read(h).match(/\[a picture, left out because you can't see pictures\]/g).length, 2);
+  assert.match(read(h), /\[attached as earlier-1-notes\.md\]/);
+  const both = go(user('a', picture()), ...Array.from({ length: 14 }, () => user('b', { ...doc })));
+  assert.equal(
+    both[0].description,
+    "Too long to send whole. Left out: 2 files. 1 picture left out, because this model can't see pictures.",
+  );
+});
+
 test('who reviews a build knows what was asked for, and that the builder can be wrong', () => {
   const talk = [user('Build: a theme\n\nTen rooms.'), agent(text('I start.')), agent(text('All ten are there.'))];
   const all = (built) =>

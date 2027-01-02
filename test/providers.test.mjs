@@ -210,6 +210,11 @@ describe('adding models to a real OpenCode', { skip: missing }, () => {
     await booth.act({ type: 'place', place: 'room', model: null });
     const { data: d } = await rig.api('GET', '/api/integration/' + id);
     assert.equal(d.connections.length, 1, 'the wrong key is gone');
+    // Started again, that server may see pictures now.
+    const one = ['providers', id, 'models', 'local-one'];
+    writeFileSync(file, put(settings(), [...one, 'capabilities', 'input'], ['text']));
+    await add({ from: 'server', url: other.address, key: 'sk-of-my-own' });
+    assert.deepEqual(parse(settings()).providers[id].models, { 'local-one': { limit: { context: 64000 } } });
   });
   test('a server whose list OpenCode does not get by itself, as before 2.6', async () => {
     const id = odd.address.replace(/\W/g, '-');

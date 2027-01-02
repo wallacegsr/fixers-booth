@@ -9,7 +9,7 @@ import { isPicture, pictured, type Sent } from './attach.ts';
 import { picture } from './pictures.ts';
 import type { Task, Tasks } from './preview.ts';
 import { answer, sse } from './sse.ts';
-import { EARLIER, before, enough, handover, isEarlier, turns, type Carried, type Turn } from './handover.ts';
+import { EARLIER, before, enough, handover, isEarlier, isImage, turns, type Carried, type Turn } from './handover.ts';
 import { fits, readOnly, type Rule } from './places.ts';
 import { free, HUNT, hunt, reads, runs, type Reading, type Tree } from './reads.ts';
 import {
@@ -323,6 +323,15 @@ const GONE = 'OpenCode no longer has that job.';
 /** How many archived jobs are listed at a time. */
 const PAGE = 50;
 const CUT = 'OpenCode restarted while this was running';
+/** How servers say that a model can't see pictures, each in its own words. Not that one picture is too large or broken. */
+const BLIND =
+  /without image input|cannot (?:read|see|process) images\b|(?:image inputs?|images|vision) (?:is|are) not (?:supported|enabled)|not support (?:images|vision|image inputs?)\b|support image input|required for image input|not a (?:multimodal|vision) model|at most 0 image|unknown variant \W?image_url|image_url is only supported/i;
+/**
+ * OpenCode asks Claude Code to go on after a message that it keeps under another number, and does so again at each try. See
+ * https://github.com/anomalyco/opencode/issues/77217
+ */
+const LOST = /No message found with message\.uuid/;
+const FAILED = 'It stopped with an error';
 
 /** How often Claude Code is asked how much is used, while a page is open. */
 const ASK_EVERY = 300_000;
@@ -511,7 +520,7 @@ export class OpenCode implements Backend {
       // It started and never ended, so OpenCode was closed meanwhile. It doesn't say so itself.
       else if (!s.broke && (i.time.busy ?? 0) > s.idle && (was?.running || this.#late(s) || s.updated > this.#since))
         s.broke = { text: CUT, t: s.updated, seen: (this.#noted.get(s.id) ?? 0) >= (i.time.busy ?? 0) };
-      if (i.outcome === 'failed') s.error = was?.error || 'It stopped with an error';
+      if (i.outcome === 'failed') s.error = was?.error || FAILED;
     }
     await Promise.all(
       Object.keys(active.data).map(async (id) => {
@@ -748,10 +757,14 @@ export class OpenCode implements Backend {
     return providers.offers(this.#reach());
   }
   async supply(a: SupplyAction): Promise<string> {
+    return this.#settle((reach) => providers.supply(reach, a));
+  }
+  /** Changes the settings of OpenCode, one at a time. */
+  async #settle<T>(how: (reach: Parameters<typeof providers.supply>[0]) => Promise<T>): Promise<T> {
     const reach = this.#reach();
-    if (this.#supplying) throw new Refused('Models are being added already. Wait a moment.');
+    if (this.#supplying) throw new Refused("OpenCode's models are being changed already. Wait a moment.");
     this.#supplying = true;
-    return providers.supply(reach, a).finally(() => {
+    return how(reach).finally(() => {
       this.#supplying = false;
     });
   }
@@ -1321,7 +1334,7 @@ export class OpenCode implements Backend {
         break;
       case 'session.execution.failed':
         this.#ended(s, 'failed', created);
-        s.error = clean(data.error?.message, 400) || 'It stopped with an error';
+        s.error = clean(data.error?.message, 400) || FAILED;
         say('error', s.error);
         break;
       case 'session.execution.interrupted':
@@ -1555,6 +1568,14 @@ export class OpenCode implements Backend {
         waiting: waits(s.waiting),
         ask,
         end,
+        snag:
+          end !== 'failed' || s.broke
+            ? ''
+            : LOST.test(s.error)
+              ? 'place'
+              : BLIND.test(s.error) && s.model
+                ? 'pictures'
+                : '',
         edited: s.edited,
         place: this.#where(s),
         from: s.from,
@@ -1584,6 +1605,8 @@ export class OpenCode implements Backend {
         // A job that was stopped can still have messages that wait for its next start.
         const inbox = await this.#api<{ data: any[] }>('GET', `/api/session/${id}/inbox`);
         s.waiting = new Map(inbox.data.filter((i) => i.type === 'user').map((i) => [i.id, asked(s, i.id, i.payload)]));
+        // After a restart of this app, OpenCode only says that it failed.
+        if (s.error === FAILED) s.error = clean(data.findLast((m) => m.error)?.error.message, 400) || FAILED;
         this.#publish();
       }
       this.#store.setLines(id, this.#told(s, data));
@@ -1629,7 +1652,10 @@ export class OpenCode implements Backend {
               steps.push({ t, kind: 'error', text: clean(c.state.error?.message, 400) || SILENT, ref });
           }
         }
-      if (m.error) steps.push({ t, kind: 'error', text: clean(m.error.message, 400) });
+      // OpenCode keeps it with the answer that failed, and again with the end of the job.
+      const fault = clean(m.error?.message, 400);
+      const last = steps.at(-1);
+      if (fault && !(last?.kind === 'error' && last.text === fault)) steps.push({ t, kind: 'error', text: fault });
     }
     // What OpenCode knows nothing of.
     const more: Line[] = [...s.given.values()]
@@ -1820,6 +1846,13 @@ export class OpenCode implements Backend {
         this.#store.line(s.id, 'note', `You changed the model to ${m.name}${variant && ` (${variant})`}`);
         break;
       }
+      case 'no-pictures': {
+        const { model } = s;
+        if (busy.length || s.giving || !model) throw new Refused('It is working again already.');
+        await this.#settle((reach) => providers.textOnly(reach, model.providerID, model.id, this.#at(s.dir)));
+        await this.#give(s, 'Go on without the pictures.', null, { delivery: 'steer' });
+        break;
+      }
       case 'archive':
         if (busy.length || s.giving) throw new Refused('It is still working. Stop it first.');
         if (this.#leftBy(family).length) await this.#halt(s, busy, ids); // or it would go on where nobody sees it
@@ -1931,8 +1964,20 @@ export class OpenCode implements Backend {
     const who = (place === 'street' && all.find((w) => w.id === 'plan')) || all[0];
     return { ...(who ? { agent: who.id } : {}), permissions: readOnly(who?.permissions ?? []) };
   }
-  /** What was said in a job, to go along with the one that carries on. */
-  async #earlier(id: string, request: string): Promise<Carried[]> {
+  /** Whether the model of a place can't see pictures, as far as OpenCode knows. */
+  async #blind(dir: string, place: Place): Promise<boolean> {
+    const at = this.#at(dir);
+    const pick = this.#store.state.places[place];
+    const usual = async (): Promise<Ref | undefined> =>
+      (await this.#workers(dir)).find((w) => w.id === (place === 'street' ? 'plan' : 'build'))?.model ??
+      (await this.#api<{ data: any }>('GET', `/api/model/default?${at}`)).data;
+    const ref = pick ? { providerID: pick.provider, id: pick.id } : await usual();
+    const { data } = await this.#api<{ data: any[] }>('GET', `/api/model?${at}`);
+    const m = data.find((x) => x.providerID === ref?.providerID && x.id === ref?.id);
+    return !!m && !providers.sees(m);
+  }
+  /** What was said in a job, to go along with the one that carries on in this folder and place. */
+  async #earlier(id: string, request: string, dir: string, place: Place): Promise<Carried[]> {
     const gone = new Refused(
       'The conversation this came from is no longer in OpenCode. Untick "Send the conversation along" to start without it.',
     );
@@ -1960,7 +2005,10 @@ export class OpenCode implements Backend {
     }
     const first = next ? (await get('type=user&limit=1&order=asc')).data.filter((m) => !read.has(m.id)) : [];
     const built = (placeIn(data.metadata) || (data.agent === 'plan' ? 'street' : 'room')) === 'room';
-    return handover([...first.flatMap(turns), ...all], request, first.length > 0, built);
+    const whole = [...first.flatMap(turns), ...all];
+    // Without an answer they go along, and OpenCode decides.
+    const blind = whole.some((t) => t.files.some(isImage)) && (await this.#blind(dir, place).catch(() => false));
+    return handover(whole, request, first.length > 0, built, blind);
   }
   #ours(dir: string): boolean {
     return `${dir}/`.startsWith(`${this.#config.workspace}/`);
@@ -2156,7 +2204,7 @@ export class OpenCode implements Backend {
     const directory = this.#spot({ repo });
     const command = typed ? await this.#meant(directory, text) : null;
     const pick = this.#store.state.places[place];
-    const earlier = from && along ? await this.#earlier(from, text) : [];
+    const earlier = from && along ? await this.#earlier(from, text, directory, place) : [];
     // Giving it a title saves the model call OpenCode would otherwise make to think of one.
     const title = clean(text.split('\n').find((l) => l.trim()) ?? 'New job', 70);
     const { data } = await this.#api<{ data: Info }>('POST', '/api/session', {

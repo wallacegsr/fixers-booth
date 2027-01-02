@@ -134,6 +134,7 @@ export async function openCodeRig({
     url,
     password,
     work,
+    settings: join(root, 'config', 'opencode', 'opencode.json'),
     api,
     model,
     restart: async () => {

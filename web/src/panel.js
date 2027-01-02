@@ -16,7 +16,7 @@ const span = (ms) => {
   return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
-const bare = (title) => title.replace(/^(?:(?:Build|Fix|Review): +)+(?=\S)/, ''); // or every round would add a word
+const bare = (title) => title.replace(/^(?:(?:Build|Fix|Review|Go on with): +)+(?=\S)/, ''); // or every round would add a word
 /** Where the last answer of a job can go next: from a plan to a build, from there to a review, and back. */
 const HAND_ON = {
   street: {
@@ -38,6 +38,21 @@ const HAND_ON = {
     title: 'Back to Build',
     start: (t) => `Fix: ${bare(t)}\n\nFix what this review found:`,
   },
+};
+/** For a job that OpenCode can't go on with: a new one in the same place, which gets the conversation. */
+const TAKE_OVER = {
+  button: 'Go on in a new job',
+  title: 'Go on in a new job',
+  start: (t) =>
+    `Go on with: ${bare(t)}\n\nThe job before this one was cut off by a fault in OpenCode, not by its work. Look at what is already there, and finish what was asked for.`,
+};
+const handOn = (a) => (a.snag === 'place' ? { ...TAKE_OVER, to: a.place || 'room' } : HAND_ON[a.place]);
+/** Why a job can't go on as it is, and what its button does about it. */
+const SNAGS = {
+  pictures: (a) =>
+    `It was given pictures, but the server of ${a.uses.id} can't read them. OpenCode thinks it can. The button corrects that in OpenCode's settings, for all jobs with this model, and lets this one go on.`,
+  place: () =>
+    'OpenCode lost its place in the conversation with Claude. That is a fault in OpenCode, and this job would stop on it again. A new job can take over with what you both said.',
 };
 const OPEN = { street: 'Open the new job', room: 'Open the build', alley: 'Open the review' };
 /** What you decide about one agent does not wait for something else that is still on its way. */
@@ -681,9 +696,10 @@ export function createPanel(
       live && !(hermes && a.status === 'paused') && button('Stop', 'stop', { type: 'stop', id: a.id }, !up),
       (a.status === 'done' || a.status === 'error') && button('Mark as seen', '', { type: 'seen', id: a.id }, !up),
     ]);
-    section('doing', [a.title, a.now, a.place, a.status, !!a.ask, a.left, up], () => [
+    section('doing', [a.title, a.now, a.place, a.status, !!a.ask, a.left, up, a.snag, a.uses?.id], () => [
       a.title && el('p', { class: 'about' }, say(titleOf(a))),
       a.now && !a.ask && !QUIET.has(a.status) && el('p', { class: 'now' }, say(a.now)),
+      SNAGS[a.snag] && el('p', { class: 'hint' }, SNAGS[a.snag](a)),
       ...(a.left ?? []).map((l) =>
         el(
           'div',
@@ -817,14 +833,20 @@ export function createPanel(
     $('ask').hidden = !a.ask;
     changes.show(a.id === 'hermes' ? '' : a.id, `${a.edited}/${live}`);
     // A build without changes has nothing to review.
-    const made = !!HAND_ON[a.place] && !live && !!answer(a.id) && (a.place !== 'room' || !!changes.now()?.total);
+    const made =
+      a.snag === 'place' ||
+      (!!HAND_ON[a.place] && !live && !!answer(a.id) && (a.place !== 'room' || !!changes.now()?.total));
     // Once its last answer has been handed on, this leads to where it went. A newer answer can be handed on again.
     const next = made && state.jobs.findLast((j) => j.from === a.id && j.started >= a.ended);
     const waits = made && !next && state.cards.find((c) => c.from === a.id && c.lane === 'todo' && c.moved >= a.ended);
-    section('acts', [a.id, up, made, next?.id, waits?.id], () => [
+    section('acts', [a.id, up, made, next?.id, waits?.id, a.snag], () => [
+      a.snag === 'pictures' && button('Go on without pictures', 'main', { type: 'no-pictures', id: a.id }, !up),
       next && button(OPEN[next.place], 'main', () => go(next.id)),
       waits && button('Open the card', 'main', () => void edit(waits)),
-      made && !next && !waits && button(HAND_ON[a.place].button, 'main', () => build(a), !up || hidden),
+      made &&
+        !next &&
+        !waits &&
+        button(handOn(a).button, a.snag === 'pictures' ? '' : 'main', () => build(a), !up || hidden),
     ]);
     section('waiting', [a.id, a.waiting, up], () =>
       a.waiting.length
@@ -936,7 +958,7 @@ export function createPanel(
     const same = card && card.lane === to;
     const job = $('job');
     job.readOnly = !!live;
-    $('fresh-title').textContent = card ? 'Card' : plan ? HAND_ON[plan.place].title : 'New job';
+    $('fresh-title').textContent = card ? 'Card' : plan ? handOn(plan).title : 'New job';
     jobFiles.use(slot());
     $('job-add').hidden = !!live;
     jobSuggest.again();
@@ -1069,16 +1091,17 @@ export function createPanel(
   }
   /** Hands on what a job ended with: a new job with that in it, and what was said before it unless you leave that out. You see it first and can still change it. */
   function build(a) {
-    const text = answer(a.id);
+    const on = handOn(a);
+    const text = on.button === TAKE_OVER.button ? '' : answer(a.id);
     card = null;
     plan = a;
     view = 'new';
     setTime(null);
     note.hidden = true;
-    $('job').value = drafts.get(slot()) ?? `${HAND_ON[a.place].start(titleOf(a), changes.now())}\n\n${text}`;
+    $('job').value = drafts.get(slot()) ?? `${on.start(titleOf(a), changes.now())}\n\n${text}`.trim();
     fresh.querySelector('[value=opencode]').checked = true;
     $('along').checked = true;
-    aim(HAND_ON[a.place].to);
+    aim(on.to);
     render();
     $('repo').value = state.repos.includes(a.repo) ? a.repo : '';
     renderNew();

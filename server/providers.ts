@@ -79,7 +79,7 @@ interface Found {
   id: string;
   providerID: string;
   enabled: boolean;
-  capabilities?: { tools?: boolean };
+  capabilities?: { tools?: boolean; input?: string[] };
   limit?: { context?: number };
 }
 const modelsOf = async ({ api, at }: Reach, id: string): Promise<Found[]> =>
@@ -134,6 +134,64 @@ async function addKey(reach: Reach, id: string, key: string): Promise<string> {
     : `OpenCode has the key, but shows no models from ${p.name} yet.`;
 }
 
+/** OpenCode's settings file as it is, with how to change the part of one provider and how to write it. */
+async function settings(
+  { api, shell, at }: Reach,
+  id: string,
+): Promise<{
+  start: string;
+  change(text: string, path: string[], value: unknown): string;
+  write(text: string): Promise<void>;
+}> {
+  const { code, out } = await shell(FIND, [], 10);
+  const cut = out.indexOf('\n');
+  const file = out.slice(0, cut);
+  const was = out.slice(cut + 1);
+  if (code || !file.startsWith('/')) throw new Refused("OpenCode's settings file could not be read.");
+  return {
+    start: was.trim() ? was : NEW,
+    change(text, path, value) {
+      try {
+        return put(text, ['providers', id, ...path], value);
+      } catch {
+        throw new Refused(
+          `Nothing was changed, because ${file} is not written the way OpenCode's settings usually are.`,
+        );
+      }
+    },
+    write: (text) =>
+      api('POST', `/api/experimental/fs/write?path=${encodeURIComponent(file)}&${at}`, text).catch((e) => {
+        console.error('OpenCode settings:', (e as Error).message);
+        throw new Refused(`OpenCode can't change its settings file, ${file}. It may be read-only.`);
+      }),
+  };
+}
+
+/** What a model is when it can't see pictures. */
+const TEXT_ONLY = { input: ['text'] };
+export const sees = (m?: { capabilities?: { input?: string[] } }): boolean =>
+  !!m?.capabilities?.input?.some((i) => i.startsWith('image'));
+/**
+ * Tells OpenCode that a model can't see pictures. When nobody told it what a model can do, it counts on pictures. Once it
+ * knows, it leaves them out of every request by itself. "there" is the folder of the job, which can have settings of its own.
+ */
+export async function textOnly(reach: Reach, provider: string, id: string, there: string): Promise<void> {
+  const still = async (): Promise<boolean> =>
+    sees((await modelsOf({ ...reach, at: there }, provider)).find((m) => m.id === id));
+  if (!(await still())) return;
+  if (!PLAIN.test(provider) || !PLAIN.test(id)) throw new Refused("This model can't be changed here.");
+  const { start, change, write } = await settings(reach, provider);
+  await write(change(start, ['models', id, 'capabilities', 'input'], TEXT_ONLY.input));
+  for (let i = 0; i < 24; i++) {
+    await sleep(250);
+    if (!(await still())) return;
+  }
+  await write(start);
+  throw new Refused(
+    'OpenCode did not take that up, so its settings are as they were. Give this job another model under More.',
+  );
+}
+
 /** What a server says its models are, or why it doesn't. OpenCode before 2.6 can't ask this itself, and none says what went wrong. */
 async function listOf(url: string, key: string): Promise<{ ids: string[]; status: number }> {
   try {
@@ -159,29 +217,14 @@ async function addServer(reach: Reach, a: Extract<SupplyAction, { url: string }>
   const { host } = new URL(a.url);
   const id = a.from === 'ollama' ? 'ollama' : host.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   await allowed(reach, id);
-  const { code, out } = await reach.shell(FIND, [], 10);
-  const cut = out.indexOf('\n');
-  const file = out.slice(0, cut);
-  const was = out.slice(cut + 1);
-  const start = was.trim() ? was : NEW;
-  if (code || !file.startsWith('/')) throw new Refused("OpenCode's settings file could not be read.");
-  const write = (text: string): Promise<void> =>
-    api('POST', `/api/experimental/fs/write?path=${encodeURIComponent(file)}&${at}`, text).catch((e) => {
-      console.error('Adding models:', (e as Error).message);
-      throw new Refused(`OpenCode can't change its settings file, ${file}. It may be read-only.`);
-    });
-  const change = (text: string, path: string[], value: unknown): string => {
-    try {
-      return put(text, ['providers', id, ...path], value);
-    } catch {
-      throw new Refused(`Nothing was changed, because ${file} is not written the way OpenCode's settings usually are.`);
-    }
-  };
-  // A model with a setting of its own counts as there, whether the server has it or not. So the limits from the last time
-  // go first. Those with more in them are someone else's, and stay.
-  const mine = { limit: { context: 0 } };
-  const own = (v: any): boolean =>
-    isDeepStrictEqual({ limit: { ...v?.limit, context: 0 } }, mine) && Object.keys(v).length === 1;
+  const { start, change, write } = await settings(reach, id);
+  // A model with a setting of its own counts as there, whether the server has it or not. So what was written here the last
+  // time goes first: its limit, and that it can't see pictures. Those with more in them are someone else's, and stay.
+  const own = ({ limit, capabilities, ...more }: any): boolean =>
+    !Object.keys(more).length &&
+    !!(limit || capabilities) &&
+    (!limit || isDeepStrictEqual({ ...limit, context: 0 }, { context: 0 })) &&
+    (!capabilities || isDeepStrictEqual(capabilities, TEXT_ONLY));
   let text = change(start, ['settings', 'baseURL'], a.url);
   for (const [m, v] of Object.entries(parse(text).providers[id].models ?? {}))
     if (own(v)) text = change(text, ['models', m], undefined);

@@ -617,6 +617,7 @@ export class Demo implements Backend {
       waiting: i === 1 ? [{ id: 'demo-wait', text: 'Leave the health check out of the limit.' }] : [],
       ask: null,
       end: '',
+      snag: '',
       edited: 0,
       place,
       from: '',
@@ -784,6 +785,7 @@ export class Demo implements Backend {
           approve: 'Approved',
           deny: 'Denied',
           reply: 'Answered',
+          'no-pictures': 'Goes on without the pictures',
         }[a.type],
       );
       this.#set(

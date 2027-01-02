@@ -19,6 +19,7 @@ interface Sent {
   mime: string;
   name?: string;
 }
+export const isImage = (f: Sent): boolean => f.mime.startsWith('image/');
 export interface Turn {
   who: 'User' | 'Assistant';
   text: string;
@@ -70,9 +71,9 @@ export interface Carried {
 /**
  * Puts it together. "all" starts with the oldest message, and "gap" says that some after the first one are not in it. "request"
  * is what the person sends now. It usually holds the last answer, which is then not sent twice. "built" says that this agent
- * changed files, so who gets it is there to review.
+ * changed files, so who gets it is there to review. "blind" says that who gets it can't see pictures, so those stay behind.
  */
-export function handover(all: Turn[], request: string, gap = false, built = false): Carried[] {
+export function handover(all: Turn[], request: string, gap = false, built = false, blind = false): Carried[] {
   const list = all.filter((t) => t.text || t.files.length);
   const last = list.at(-1);
   let ending = '';
@@ -98,7 +99,12 @@ export function handover(all: Turn[], request: string, gap = false, built = fals
   let bytes = 0;
   let chars = 0;
   const lost: Sent[] = [];
+  const unseen = new Set<Sent>();
   for (const f of [first, ...kept.toReversed()].flatMap((t) => t.files)) {
+    if (blind && isImage(f)) {
+      unseen.add(f);
+      continue;
+    }
     const words = f.mime.startsWith('text/') ? f.data.length * 0.75 : 0;
     if (takes.size >= MOST_FILES || bytes + f.data.length > MOST_BYTES || chars + words > MOST) {
       lost.push(f);
@@ -115,7 +121,7 @@ export function handover(all: Turn[], request: string, gap = false, built = fals
         const n = files.length + 1;
         const name = isEarlier(f.name)
           ? `earlier-conversation-${n}.md`
-          : f.mime.startsWith('image/')
+          : isImage(f)
             ? `earlier-picture-${n}`
             : `earlier-${n}-${before(clean(f.name ?? 'file', 200).replace(/\s+/g, ' '))}`;
         takes.set(f, name);
@@ -127,7 +133,13 @@ export function handover(all: Turn[], request: string, gap = false, built = fals
     [
       t.who === last?.who ? '' : `${mark} ${t.who}:`,
       t.text,
-      ...t.files.map((f) => (takes.get(f) ? `[attached as ${takes.get(f)}]` : '[a file that is not attached here]')),
+      ...t.files.map((f) =>
+        takes.get(f)
+          ? `[attached as ${takes.get(f)}]`
+          : unseen.has(f)
+            ? "[a picture, left out because you can't see pictures]"
+            : '[a file that is not attached here]',
+      ),
     ]
       .filter(Boolean)
       .join('\n');
@@ -140,15 +152,24 @@ export function handover(all: Turn[], request: string, gap = false, built = fals
     ...(cut ? [`${mark} Some messages in between are left out here, because it got too long.`] : []),
     ...kept.map((t, i) => part(t, i ? kept[i - 1] : cut ? undefined : first)),
   ].join('\n\n');
-  const what = lost.every((f) => f.mime.startsWith('image/')) ? 'picture' : 'file';
-  const left = [cut && 'messages in the middle', lost.length && `${lost.length} ${what}${lost.length > 1 ? 's' : ''}`]
+  const many = (n: number, what: string): string => `${n} ${what}${n > 1 ? 's' : ''}`;
+  const left = [
+    cut && 'messages in the middle',
+    lost.length && many(lost.length, lost.every(isImage) ? 'picture' : 'file'),
+  ]
     .filter(Boolean)
     .join(' and ');
+  const description = [
+    left && `Too long to send whole. Left out: ${left}.`,
+    unseen.size && `${many(unseen.size, 'picture')} left out, because this model can't see pictures.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
   return [
     {
       uri: 'data:text/plain;base64,' + Buffer.from(text).toString('base64'),
       name: EARLIER,
-      ...(left ? { description: `Too long to send whole. Left out: ${left}.` } : {}),
+      ...(description ? { description } : {}),
     },
     ...files,
   ];
